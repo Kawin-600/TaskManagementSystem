@@ -69,7 +69,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
         }),
         signal: AbortSignal.timeout(23000),
       });
-      if (!response.ok) throw new Error('Gemini unavailable');
+      if (!response.ok) throw new Error('DeepSeek unavailable');
       const result = await response.json();
       if (typeof result.text !== 'string' || typeof result.model !== 'string') throw new Error('Invalid response');
       setMessages((previous) => [...previous, { question, reply: { text: result.text }, model: result.model }]);
@@ -109,7 +109,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
               <div key={index} className="space-y-2">
                 <p className="ml-auto w-fit max-w-[90%] break-words rounded-xl bg-indigo-600 px-3 py-2 text-white">{question}</p>
                 <div className="rounded-xl bg-slate-50 p-3 text-slate-800">
-                  <p className="mb-1 text-xs text-slate-500">{model ?? 'Gemini ใช้งานไม่ได้ · คำตอบจากกฎในแอป'}</p>
+                  <p className="mb-1 text-xs text-slate-500">{model ?? 'DeepSeek ใช้งานไม่ได้ · คำตอบจากกฎในแอป'}</p>
                   <p className="whitespace-pre-line break-words">{reply.text}</p>
                   {!!reply.tasks?.length && (
                     <ol className="mt-2 space-y-1">
@@ -136,7 +136,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
             {pendingQuestion && (
               <div className="space-y-2">
                 <p className="ml-auto w-fit max-w-[90%] break-words rounded-xl bg-indigo-600 px-3 py-2 text-white">{pendingQuestion}</p>
-                <p className="text-slate-500">Gemini กำลังตอบ…</p>
+                <p className="text-slate-500">DeepSeek กำลังตอบ…</p>
               </div>
             )}
           </div>

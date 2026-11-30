@@ -20,6 +20,7 @@ export interface Project {
   color: string;
   supervisorId: string;
   memberIds: string[];
+  sourceSheetUrl?: string;
 }
 
 export interface TaskComment {
@@ -108,12 +109,14 @@ export interface ImportProjectTaskInput {
 export interface ImportProjectInput {
   name: string;
   tasks: ImportProjectTaskInput[];
+  sourceSheetUrl?: string;
 }
 
 export interface ImportProjectsInput {
   projects: ImportProjectInput[];
   supervisorId: string;
   sourceName: string;
+  syncSheets?: boolean;
 }
 
 export interface ImportProjectsResult {

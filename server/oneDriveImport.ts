@@ -1,0 +1,65 @@
+import type { Connect, Plugin } from 'vite';
+
+export function oneDriveImport(): Plugin {
+  const middleware: Connect.NextHandleFunction = async (req, res, next) => {
+    if (req.url?.split('?')[0] !== '/api/onedrive-import') return next();
+    const fail = (status: number, message: string) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: message }));
+    };
+    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') || req.headers['sec-fetch-site'] === 'cross-site') return fail(403, 'อนุญาตเฉพาะการใช้งานบนเครื่องนี้');
+    if (req.method !== 'POST') return fail(405, 'วิธีเรียกไม่ถูกต้อง');
+    let link: URL;
+    let google = false;
+    try {
+      let body = '';
+      for await (const chunk of req) {
+        body += chunk.toString();
+        if (body.length > 8192) return fail(413, 'ลิงก์ยาวเกินไป');
+      }
+      link = new URL(JSON.parse(body).url);
+      if (link.protocol !== 'https:' || link.username || link.password || link.port) throw new Error();
+      if (link.hostname === 'docs.google.com') {
+        const match = /^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(link.pathname);
+        if (!match) throw new Error();
+        google = true;
+        link = new URL(`https://docs.google.com/spreadsheets/d/${match[1]}/export?format=xlsx`);
+      } else if (link.hostname === '1drv.ms') link.searchParams.set('download', '1');
+      else throw new Error();
+    } catch { return fail(400, 'กรุณาใส่ลิงก์ Google Sheets หรือ OneDrive ที่ถูกต้อง'); }
+    try {
+      let url = link;
+      let response: Response | undefined;
+      for (let redirects = 0; redirects < 6; redirects++) {
+        response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(20000) });
+        if (response.status < 300 || response.status >= 400) break;
+        const location = response.headers.get('location');
+        if (!location) throw new Error('redirect');
+        url = new URL(location, url);
+        const host = url.hostname.toLowerCase();
+        const allowed = google ? host === 'docs.google.com' || host.endsWith('.googleusercontent.com') : ['1drv.ms', 'onedrive.live.com', 'api.onedrive.com'].includes(host) || host.endsWith('.1drv.com') || host.endsWith('.sharepoint.com');
+        if (url.protocol !== 'https:' || url.username || url.password || url.port || !allowed) throw new Error('redirect');
+      }
+      if (!response?.ok) return fail(502, `ดึงไฟล์จาก ${google ? 'Google Sheets' : 'OneDrive'} ไม่สำเร็จ (HTTP ${response?.status ?? 'unknown'}) สาเหตุอาจเกี่ยวกับการเชื่อมต่อหรือการยืนยันตัวตน`);
+      const type = response.headers.get('content-type') ?? '';
+      if (type.includes('text/html') || type.includes('application/json')) return fail(502, 'ลิงก์เปิดหน้าเว็บแทนไฟล์ Excel จึงยังนำเข้าไม่ได้');
+      if (Number(response.headers.get('content-length')) > 10 * 1024 * 1024) return fail(413, 'ไฟล์มีขนาดเกิน 10 MB');
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error('empty');
+      const chunks: Buffer[] = [];
+      let size = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.length;
+        if (size > 10 * 1024 * 1024) { await reader.cancel(); return fail(413, 'ไฟล์มีขนาดเกิน 10 MB'); }
+        chunks.push(Buffer.from(value));
+      }
+      const disposition = response.headers.get('content-disposition') ?? '';
+      const encodedName = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', ...(encodedName ? { 'X-Sheet-Name': encodedName } : {}) });
+      res.end(Buffer.concat(chunks));
+    } catch { return fail(502, `เชื่อมต่อ ${google ? 'Google Sheets' : 'OneDrive'} ไม่สำเร็จ กรุณาลองอีกครั้ง`); }
+  };
+  return { name: 'local-onedrive-import', configureServer(server) { server.middlewares.use(middleware); }, configurePreviewServer(server) { server.middlewares.use(middleware); } };
+}

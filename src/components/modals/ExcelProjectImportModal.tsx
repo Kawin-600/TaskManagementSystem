@@ -1,20 +1,26 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { AlertCircle, FileSpreadsheet, Upload } from 'lucide-react';
+import { AlertCircle, FileSpreadsheet, Link2, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import { parseProjectExcel, splitOwnerNames, type ExcelProjectPreview } from '../../services/excelProjectImport';
 import { Modal } from '../ui/Modal';
+import { readGoogleSheetLinks, saveGoogleSheetLinks, type GoogleSheetLink } from '../../services/googleSheetLinks';
 
 interface ExcelProjectImportModalProps {
   isOpen: boolean;
   onClose: () => void;
+  automatic?: boolean;
+  onSyncSuccess?: () => void;
 }
 
-export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportModalProps) {
+export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, onSyncSuccess }: ExcelProjectImportModalProps) {
   const { currentUser } = useAuth();
   const { importProjects, users } = useWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [link, setLink] = useState('');
+  const [links, setLinks] = useState<GoogleSheetLink[]>(readGoogleSheetLinks);
+  const [sourceName, setSourceName] = useState('');
   const [preview, setPreview] = useState<ExcelProjectPreview | null>(null);
   const [selectedProjectNames, setSelectedProjectNames] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +31,8 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
   useEffect(() => {
     if (!isOpen) return;
     setFile(null);
+    setLinks(readGoogleSheetLinks());
+    setSourceName('');
     setPreview(null);
     setSelectedProjectNames(new Set());
     setError(null);
@@ -33,36 +41,129 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
     setIsImporting(false);
   }, [isOpen]);
 
-  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const selected = event.target.files?.[0] ?? null;
-    setFile(selected);
-    setPreview(null);
-    setSelectedProjectNames(new Set());
-    setError(null);
-    if (!selected) return;
-    setIsReading(true);
-    try {
-      const parsed = await parseProjectExcel(await selected.arrayBuffer());
+  const showPreview = (parsed: ExcelProjectPreview, name: string) => {
       const assignments: Record<string, string> = {};
       for (const project of parsed.projects) for (const task of project.tasks) {
         for (const owner of splitOwnerNames(task.ownerName)) {
-        const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
-        assignments[owner] = matches.length === 1 ? matches[0].id : currentUser?.id ?? '';
+          const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
+          assignments[owner] = matches.length === 1 ? matches[0].id : currentUser?.id ?? '';
         }
       }
       setOwnerAssignments(assignments);
       setPreview(parsed);
+      setSourceName(name);
       setSelectedProjectNames(new Set(parsed.projects.map((project) => project.name)));
+  };
+
+  const readBuffer = async (buffer: ArrayBuffer, name: string) => {
+    setPreview(null);
+    setSelectedProjectNames(new Set());
+    setError(null);
+    setIsReading(true);
+    try {
+      const parsed = await parseProjectExcel(buffer);
+      showPreview(parsed, name);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'อ่านไฟล์ Excel ไม่สำเร็จ');
     } finally {
       setIsReading(false);
-      event.target.value = '';
     }
   };
 
+  const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0] ?? null;
+    setFile(selected);
+    event.target.value = '';
+    if (selected) await readBuffer(await selected.arrayBuffer(), selected.name);
+  };
+
+  const handleLink = async () => {
+    setFile(null);
+    setPreview(null);
+    setSourceName('');
+    setError(null);
+    setIsReading(true);
+    try {
+      if (link.startsWith('https://docs.google.com/spreadsheets/')) localStorage.setItem('taskflow.googleSheetUrl', link);
+      const response = await fetch('/api/onedrive-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: link }) });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || 'ดึงไฟล์ไม่สำเร็จ');
+      }
+      await readBuffer(await response.arrayBuffer(), link.includes('docs.google.com') ? 'Google Sheets' : 'OneDrive');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ดึงไฟล์ไม่สำเร็จ');
+    } finally { setIsReading(false); }
+  };
+
+  const changeLinks = (next: GoogleSheetLink[]) => { setLinks(next); saveGoogleSheetLinks(next); };
+  const addLink = async () => {
+    try {
+      const url = new URL(link.trim());
+      if (url.protocol !== 'https:' || url.hostname !== 'docs.google.com' || !/^\/spreadsheets\/d\/[\w-]+(?:\/|$)/.test(url.pathname)) throw new Error();
+      const match = /^\/spreadsheets\/d\/([\w-]+)/.exec(url.pathname)!;
+      const canonical = `https://docs.google.com/spreadsheets/d/${match[1]}/edit`;
+      if (links.some((item) => item.url.includes(`/d/${match[1]}/`))) throw new Error('ลิงก์นี้อยู่ในรายการแล้ว');
+      setIsReading(true);
+      const response = await fetch('/api/onedrive-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: canonical }) });
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'อ่านชื่อชีตไม่สำเร็จ'); }
+      const name = response.headers.get('X-Sheet-Name');
+      const title = name ? decodeURIComponent(name).replace(/\.xlsx$/i, '') : canonical;
+      await response.body?.cancel();
+      changeLinks([...links, { url: canonical, selected: true, title }]);
+      setLink(''); setError(null);
+    } catch (err) { setError(err instanceof Error && err.message ? err.message : 'กรุณาใส่ลิงก์ Google Sheets ที่ถูกต้อง'); }
+    finally { setIsReading(false); }
+  };
+
+  const handleSelectedLinks = async (sync = false) => {
+    const selected = links.filter((item) => sync ? item.synced : item.selected);
+    if (!selected.length) { setError('กรุณาเลือกลิงก์อย่างน้อยหนึ่งรายการ'); return; }
+    setFile(null); setPreview(null); setSourceName(''); setError(null); setIsReading(true);
+    try {
+      const parsed: ExcelProjectPreview[] = [];
+      const titles = new Map<string, string>();
+      for (const item of selected) {
+        const response = await fetch('/api/onedrive-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: item.url }) });
+        if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'ดึงไฟล์ไม่สำเร็จ'); }
+        const name = response.headers.get('X-Sheet-Name');
+        if (name) titles.set(item.url, decodeURIComponent(name).replace(/\.xlsx$/i, ''));
+        const preview = await parseProjectExcel(await response.arrayBuffer());
+        preview.projects = preview.projects.map((project) => ({ ...project, sourceSheetUrl: item.url }));
+        parsed.push(preview);
+      }
+      changeLinks(links.map((item) => ({ ...item, title: titles.get(item.url) ?? item.title })));
+      const projects = parsed.flatMap((item) => item.projects);
+      if (new Set(projects.map((project) => project.name.trim().toLocaleLowerCase())).size !== projects.length) throw new Error('พบชื่อโปรเจคซ้ำระหว่างลิงก์ กรุณาเลือกลิงก์ทีละรายการ');
+      if (sync) {
+        if (!currentUser) throw new Error('กรุณาเข้าสู่ระบบ');
+        const result = await importProjects({ projects: projects.map((project) => ({ ...project, tasks: project.tasks.map((task) => {
+          const owners = splitOwnerNames(task.ownerName).map((owner) => {
+            const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
+            return matches.length === 1 ? matches[0].id : currentUser.id;
+          });
+          return { ...task, assigneeId: owners[0] ?? currentUser.id, collaboratorIds: owners.slice(1) };
+        }) })), supervisorId: currentUser.id, sourceName: 'Google Sheets', syncSheets: true });
+        if (!result) throw new Error('อัปเดตข้อมูลไม่สำเร็จ');
+        if (automatic) { onSyncSuccess?.(); onClose(); }
+        return;
+      }
+      showPreview({ sheetName: `${selected.length} ลิงก์ Google Sheets`, projects, rowCount: parsed.reduce((sum, item) => sum + item.rowCount, 0) }, 'Google Sheets');
+    } catch (err) { setError(err instanceof Error ? err.message : 'ดึงข้อมูลไม่สำเร็จ'); }
+    finally { setIsReading(false); }
+  };
+
+  const automaticHandled = useRef(false);
+  useEffect(() => {
+    if (!isOpen) { automaticHandled.current = false; return; }
+    if (automatic && links.some((item) => item.synced) && !automaticHandled.current) {
+      automaticHandled.current = true;
+      void handleSelectedLinks(true);
+    }
+  });
+
   const handleImport = async () => {
-    if (!currentUser || !file || !preview) return;
+    if (!currentUser || !sourceName || !preview) return;
     const selectedProjects = preview.projects.filter((project) => selectedProjectNames.has(project.name));
     if (selectedProjects.length === 0) {
       setError('กรุณาเลือกอย่างน้อย 1 โปรเจค');
@@ -76,10 +177,14 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
         collaboratorIds: splitOwnerNames(task.ownerName).slice(1).map((owner) => ownerAssignments[owner] || currentUser.id),
       })) })),
       supervisorId: currentUser.id,
-      sourceName: file.name,
+      sourceName,
     });
     setIsImporting(false);
-    if (result) onClose();
+    if (result) {
+      const importedSources = new Set(selectedProjects.map((project) => project.sourceSheetUrl).filter(Boolean));
+      if (importedSources.size) changeLinks(links.map((item) => importedSources.has(item.url) ? { ...item, synced: true } : item));
+      onClose();
+    }
   };
 
   const selectedProjects = preview?.projects.filter((project) => selectedProjectNames.has(project.name)) ?? [];
@@ -100,11 +205,36 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="นำเข้าโปรเจคจาก Excel"
+      title="นำเข้าโปรเจคจาก Excel หรือ Google Sheets"
       subtitle="ประเภท = ชื่อโปรเจค, Module = Module, Task = งาน, เพิ่มเติม = รายละเอียดเพิ่มเติม"
       size="lg"
     >
       <div className="space-y-4 text-xs">
+        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+          <div>
+            <div className="flex items-start gap-3">
+              <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700"><Link2 className="h-5 w-5" /></span>
+              <div><h3 className="text-sm font-bold text-slate-900">เชื่อมต่อสเปรดชีต</h3><p className="mt-1 text-slate-500">เพิ่มลิงก์ Google Sheets เพื่อเลือกข้อมูลที่ต้องการนำเข้า</p></div>
+            </div>
+            <label htmlFor="onedrive-link" className="mt-4 block font-semibold text-slate-700">ลิงก์สเปรดชีต</label>
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+              <input id="onedrive-link" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="วางลิงก์ Google Sheets ที่นี่" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
+              <button type="button" onClick={addLink} disabled={!link.trim() || isReading || isImporting} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />เพิ่มลิงก์</button>
+            </div>
+            <button type="button" onClick={handleLink} disabled={!link.trim() || isReading || isImporting} className="mt-2 font-semibold text-slate-500 hover:text-indigo-700 disabled:opacity-50">ดึงจากลิงก์โดยไม่บันทึก (รองรับ OneDrive)</button>
+          </div>
+
+          <div className="border-t border-slate-100 pt-4">
+            <div className="mb-2 flex items-center justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-800">รายการที่บันทึกไว้</h4><p className="mt-0.5 text-slate-500">เลือกรายการสำหรับนำเข้าครั้งแรก</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">เลือก {links.filter((item) => item.selected).length}/{links.length}</span></div>
+            {links.length === 0 && <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-slate-400">ยังไม่มีลิงก์ที่บันทึกไว้</p>}
+            <div className="space-y-2">{links.map((item, index) => <div key={item.url} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-3"><label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"><input type="checkbox" checked={item.selected} onChange={(event) => changeLinks(links.map((entry, i) => i === index ? { ...entry, selected: event.target.checked } : entry))} className="h-4 w-4 shrink-0 accent-indigo-600" /><FileSpreadsheet className="h-5 w-5 shrink-0 text-emerald-600" /><span className="min-w-0"><span className="block truncate font-bold text-slate-800" title={item.url}>{item.title || item.url}</span><span className="mt-0.5 block text-slate-500">{item.synced ? 'เชื่อมต่อสำหรับอัปเดตแล้ว' : 'ยังไม่ได้นำเข้า'}</span></span></label><button type="button" onClick={() => changeLinks(links.filter((_, i) => i !== index))} aria-label={`ลบ ${item.title || item.url}`} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></div>)}</div>
+          </div>
+
+          <div className="space-y-2 border-t border-slate-100 pt-4">
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void handleSelectedLinks(false)} disabled={!links.some((item) => item.selected) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"><Upload className="h-4 w-4" />นำเข้ารายการที่เลือก</button><button type="button" onClick={() => void handleSelectedLinks(true)} disabled={!links.some((item) => item.synced) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className="h-4 w-4" />จำลองอัปเดต 07:00</button></div>
+            <p className="leading-relaxed text-slate-500">อ่านข้อมูลจากชีตโดยไม่แก้ไขต้นฉบับ การอัปเดตจะทับงาน Milestone และความคิดเห็นเดิมของโปรเจคที่เชื่อมต่อ</p>
+          </div>
+        </div>
         <input
           ref={inputRef}
           type="file"

@@ -348,19 +348,26 @@ export class LocalStorageRepository implements WorkspaceRepository {
 
     input.projects.forEach((importedProject, projectIndex) => {
       const name = importedProject.name.trim();
-      if (!name || existingNames.has(name.toLowerCase())) {
+      const existing = snap.projects.find((p) => normalizeName(p.name) === normalizeName(name));
+      const canReplace = Boolean(input.syncSheets && importedProject.sourceSheetUrl && existing?.sourceSheetUrl === importedProject.sourceSheetUrl && existing.supervisorId === input.supervisorId);
+      if (!name || (existing && !canReplace)) {
         if (name) skippedProjectNames.push(name);
         return;
       }
       const project: Project = {
-        id: generateId('p'),
+        id: existing?.id ?? generateId('p'),
         name,
         description: `นำเข้าจาก Excel: ${input.sourceName}`,
         color: PROJECT_COLORS[projectIndex % PROJECT_COLORS.length],
         supervisorId: input.supervisorId,
         memberIds: dedupe([input.supervisorId, ...importedProject.tasks.flatMap((task) => [task.assigneeId, ...(task.collaboratorIds ?? [])]).filter((id): id is string => Boolean(id && snap.users.some((user) => user.id === id)))]),
+        sourceSheetUrl: importedProject.sourceSheetUrl,
       };
-      snap.projects.push(project);
+      if (existing && canReplace) {
+        snap.tasks = snap.tasks.filter((task) => task.projectId !== project.id);
+        snap.milestones = snap.milestones.filter((milestone) => milestone.projectId !== project.id);
+        snap.projects = snap.projects.map((item) => item.id === project.id ? project : item);
+      } else snap.projects.push(project);
       existingNames.add(name.toLowerCase());
       projectCount += 1;
 
