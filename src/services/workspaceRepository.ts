@@ -233,6 +233,25 @@ function syncMilestoneDates(snapshot: WorkspaceSnapshot): void {
   });
 }
 
+function syncProjectCompletion(snapshot: WorkspaceSnapshot, today: string): boolean {
+  let changed = false;
+  snapshot.projects = snapshot.projects.map((project) => {
+    const tasks = snapshot.tasks.filter((task) => task.projectId === project.id);
+    const complete = tasks.length > 0 && tasks.every((task) => task.status === 'completed');
+    if (complete && !project.completedSince) {
+      changed = true;
+      return { ...project, completedSince: today };
+    }
+    if (!complete && project.completedSince) {
+      changed = true;
+      const { completedSince: _completedSince, ...rest } = project;
+      return rest;
+    }
+    return project;
+  });
+  return changed;
+}
+
 export class LocalStorageRepository implements WorkspaceRepository {
   private readonly getToday: () => string;
 
@@ -295,11 +314,15 @@ export class LocalStorageRepository implements WorkspaceRepository {
 
     const snapshot = { users, projects, tasks, milestones };
     syncMilestoneDates(snapshot);
+    if (syncProjectCompletion(snapshot, this.getToday())) {
+      localStorage.setItem(STORAGE_KEYS.projects, JSON.stringify(snapshot.projects));
+    }
     return snapshot;
   }
 
   private writeSnapshot(snapshot: WorkspaceSnapshot): void {
     syncMilestoneDates(snapshot);
+    syncProjectCompletion(snapshot, this.getToday());
     for (const task of snapshot.tasks) {
       if (!task.collaboratorIds?.length) continue;
       const project = snapshot.projects.find(p => p.id === task.projectId);
@@ -362,6 +385,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
         supervisorId: input.supervisorId,
         memberIds: dedupe([input.supervisorId, ...importedProject.tasks.flatMap((task) => [task.assigneeId, ...(task.collaboratorIds ?? [])]).filter((id): id is string => Boolean(id && snap.users.some((user) => user.id === id)))]),
         sourceSheetUrl: importedProject.sourceSheetUrl,
+        completedSince: existing?.completedSince,
       };
       if (existing && canReplace) {
         snap.tasks = snap.tasks.filter((task) => task.projectId !== project.id);

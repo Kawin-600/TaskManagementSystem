@@ -1,18 +1,56 @@
 import type { Connect, Plugin } from 'vite';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { taskNotificationMessages, type TaskNotificationEvent } from '../src/domain/taskNotifications';
 import { telegramDigestLabels, telegramDigestLimit } from '../src/domain/telegramDigest';
 
 export function taskNotifications(env: Record<string, string>): Plugin {
-  const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_RECIPIENT_ID } = env;
+  const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
   const storage = resolve('.taskflow-notifications');
   type TelegramAccount = { token: string; chatId: string };
+  const pending = new Map<string, { path: string; expires: number }>();
+  const linePending = new Map<string, { path: string; nonce: string; expires: number }>();
+  let offset = 0;
+  let polling: Promise<void> | undefined;
+  async function api(method: string, body: object = {}) {
+    const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error('Telegram API failed');
+    return data.result;
+  }
+  async function receiveUpdates() {
+    if (polling) return polling;
+    polling = (async () => {
+      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message'] });
+      for (const update of updates) {
+        offset = Math.max(offset, update.update_id + 1);
+        const message = update.message;
+        const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
+        const request = match && pending.get(match[1]);
+        if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||
+            !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0) continue;
+        await mkdir(storage, { recursive: true, mode: 0o700 });
+        const temporary = resolve(storage, `${randomUUID()}.tmp`);
+        try {
+          await writeFile(temporary, JSON.stringify({ chatId: String(message.chat.id) }), { mode: 0o600, flag: 'wx' });
+          await rename(temporary, request.path);
+        } finally { await rm(temporary, { force: true }); }
+        pending.delete(match[1]);
+      }
+      for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
+    })().finally(() => { polling = undefined; });
+    return polling;
+  }
   async function readAccount(path: string): Promise<TelegramAccount | null> {
     try {
-      return JSON.parse(await readFile(path, 'utf8'));
+      const saved = JSON.parse(await readFile(path, 'utf8'));
+      return saved.chatId && (TELEGRAM_BOT_TOKEN || saved.token)
+        ? { token: TELEGRAM_BOT_TOKEN || saved.token, chatId: saved.chatId } : null;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw error;
@@ -42,8 +80,11 @@ export function taskNotifications(env: Record<string, string>): Plugin {
   }
 
   const middleware: Connect.NextHandleFunction = async (req, res, next) => {
-    const settings = req.url === '/api/task-notifications/telegram';
-    if (!settings && req.url !== '/api/task-notifications') return next();
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const settings = url.pathname === '/api/task-notifications/telegram';
+    const lineSettings = url.pathname === '/api/task-notifications/line';
+    const lineCallback = url.pathname === '/api/task-notifications/line/callback';
+    if (!settings && !lineSettings && !lineCallback && url.pathname !== '/api/task-notifications') return next();
 
     const reply = (status: number, data?: object) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -52,7 +93,40 @@ export function taskNotifications(env: Record<string, string>): Plugin {
     const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
     const sameOrigin = !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
     const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '');
-    if (!loopback || !localHost || !sameOrigin || req.headers['sec-fetch-site'] === 'cross-site') return reply(403);
+    // LINE redirects the browser from its own site to this callback. The
+    // one-time state below validates that navigation; other endpoints retain
+    // their same-origin restriction.
+    if (!loopback || !localHost || (!lineCallback && (!sameOrigin || req.headers['sec-fetch-site'] === 'cross-site'))) return reply(403);
+    if (lineCallback) {
+      if (req.method !== 'GET') return reply(405);
+      const state = url.searchParams.get('state') ?? '';
+      const request = linePending.get(state);
+      linePending.delete(state);
+      const code = url.searchParams.get('code');
+      if (!request || request.expires < Date.now() || !code || !LINE_LOGIN_CALLBACK_URL) return reply(400);
+      try {
+        const tokenResponse = await fetch('https://api.line.me/oauth2/v2.1/token', {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: LINE_LOGIN_CALLBACK_URL, client_id: LINE_LOGIN_CHANNEL_ID, client_secret: LINE_LOGIN_CHANNEL_SECRET }), signal: AbortSignal.timeout(8000),
+        });
+        const tokens = await tokenResponse.json();
+        if (!tokenResponse.ok || typeof tokens.id_token !== 'string') throw new Error();
+        const verification = await fetch('https://api.line.me/oauth2/v2.1/verify', {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ id_token: tokens.id_token, client_id: LINE_LOGIN_CHANNEL_ID, nonce: request.nonce }), signal: AbortSignal.timeout(8000),
+        });
+        const identity = await verification.json();
+        if (!verification.ok || typeof identity.sub !== 'string' || !/^U[0-9a-f]{32}$/.test(identity.sub)) throw new Error();
+        await mkdir(storage, { recursive: true, mode: 0o700 });
+        const temporary = resolve(storage, `${randomUUID()}.tmp`);
+        try {
+          await writeFile(temporary, JSON.stringify({ userId: identity.sub }), { mode: 0o600, flag: 'wx' });
+          await rename(temporary, request.path);
+        } finally { await rm(temporary, { force: true }); }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end('<p>เชื่อมต่อ LINE แล้ว กรุณากลับไปหน้าตั้งค่า</p>');
+      } catch { return reply(502, { error: 'LINE login failed' }); }
+    }
     if (req.method !== 'POST') return reply(405);
     if (req.headers['content-type']?.split(';')[0] !== 'application/json') return reply(415);
     let payload: {
@@ -75,18 +149,74 @@ export function taskNotifications(env: Record<string, string>): Plugin {
     const test = payload?.test === true;
     const assigneeId = typeof payload?.assigneeId === 'string' ? payload.assigneeId : '';
     const workspace = req.headers['x-taskflow-workspace'];
-    const accountId = settings ? payload?.userId : assigneeId;
+    const accountId = settings || lineSettings ? payload?.userId : assigneeId;
     const accountPath = typeof workspace === 'string' &&
       /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(workspace) &&
       typeof accountId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(accountId)
       ? resolve(storage, `${workspace}.${Buffer.from(accountId).toString('hex')}.json`)
       : undefined;
+    const linePath = accountPath?.replace(/\.json$/, '.line.json');
+    const readLine = async (): Promise<string | null> => {
+      if (!linePath) return null;
+      try {
+        const saved = JSON.parse(await readFile(linePath, 'utf8'));
+        return typeof saved.userId === 'string' && /^U[0-9a-f]{32}$/.test(saved.userId) ? saved.userId : null;
+      } catch { return null; }
+    };
+    if (lineSettings) {
+      if (!linePath) return reply(400);
+      const ready = Boolean(LINE_LOGIN_CHANNEL_ID && LINE_LOGIN_CHANNEL_SECRET && LINE_LOGIN_CALLBACK_URL && LINE_CHANNEL_ACCESS_TOKEN);
+      if (payload?.action === 'status') return reply(200, { configured: Boolean(await readLine()), ready,
+        pending: [...linePending.values()].some((value) => value.path === linePath && value.expires > Date.now()),
+        qrReady: Boolean(LINE_LOGIN_CALLBACK_URL?.startsWith('https://')) });
+      if (payload?.action === 'connect') {
+        if (!ready) return reply(503);
+        for (const [key, value] of linePending) if (value.expires < Date.now() || value.path === linePath) linePending.delete(key);
+        const state = randomBytes(24).toString('base64url');
+        const nonce = randomBytes(24).toString('base64url');
+        linePending.set(state, { path: linePath, nonce, expires: Date.now() + 600000 });
+        const params = new URLSearchParams({ response_type: 'code', client_id: LINE_LOGIN_CHANNEL_ID, redirect_uri: LINE_LOGIN_CALLBACK_URL, state, nonce, scope: 'openid profile', bot_prompt: 'aggressive' });
+        return reply(200, { url: `https://access.line.me/oauth2/v2.1/authorize?${params}` });
+      }
+      if (payload?.action === 'clear') {
+        for (const [key, value] of linePending) if (value.path === linePath) linePending.delete(key);
+        await rm(linePath, { force: true });
+        return reply(200, { configured: false });
+      }
+      if (payload?.action === 'test') {
+        const id = await readLine();
+        if (!id || !LINE_CHANNEL_ACCESS_TOKEN) return reply(409);
+        try {
+          const response = await fetch('https://api.line.me/v2/bot/message/push', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}` },
+            body: JSON.stringify({ to: id, messages: [{ type: 'text', text: 'TaskFlow Pro · ข้อความทดสอบการแจ้งเตือน' }] }), signal: AbortSignal.timeout(8000),
+          });
+          return reply(200, { result: response.ok ? 'accepted' : 'failed' });
+        } catch { return reply(200, { result: 'failed' }); }
+      }
+      return reply(400);
+    }
     let account: TelegramAccount | null = null;
     try {
       if (accountPath && !test) account = await readAccount(accountPath);
       if (settings) {
         if (!accountPath) return reply(400);
-        if (payload?.action === 'status') return reply(200, { configured: Boolean(account) });
+        if (payload?.action === 'status') {
+          if (TELEGRAM_BOT_TOKEN && pending.size) {
+            await receiveUpdates();
+            account = await readAccount(accountPath);
+          }
+          return reply(200, { configured: Boolean(account), botConfigured: Boolean(TELEGRAM_BOT_TOKEN), pending: [...pending.values()].some((item) => item.path === accountPath && item.expires > Date.now()) });
+        }
+        if (payload?.action === 'connect') {
+          if (!TELEGRAM_BOT_TOKEN) return reply(503);
+          const bot = await api('getMe');
+          if (typeof bot.username !== 'string' || !/^[A-Za-z0-9_]{1,32}$/.test(bot.username)) return reply(502);
+          for (const [key, request] of pending) if (request.path === accountPath || request.expires < Date.now()) pending.delete(key);
+          const code = randomBytes(24).toString('base64url');
+          pending.set(code, { path: accountPath, expires: Date.now() + 600000 });
+          return reply(200, { url: `https://t.me/${bot.username}?start=${code}` });
+        }
         if (payload?.action === 'test') {
           if (!account) return reply(409);
           try {
@@ -117,28 +247,18 @@ export function taskNotifications(env: Record<string, string>): Plugin {
           return reply(200, { result: await sendTelegram(account, message).catch(() => 'failed') });
         }
         if (payload?.action === 'clear') {
+          for (const [key, request] of pending) if (request.path === accountPath) pending.delete(key);
           await rm(accountPath, { force: true });
           return reply(200, { configured: false });
         }
-        if (payload?.action !== 'save') return reply(400);
-        const token = typeof payload.token === 'string' ? payload.token.trim() : '';
-        const chatId = typeof payload.chatId === 'string' ? payload.chatId.trim() : '';
-        if (!/^\d{1,20}:[a-zA-Z0-9_-]{15,100}$/.test(token) || !/^[1-9]\d{0,15}$/.test(chatId)) return reply(400);
-        await mkdir(storage, { recursive: true, mode: 0o700 });
-        const temporary = resolve(storage, `${randomUUID()}.tmp`);
-        try {
-          await writeFile(temporary, JSON.stringify({ token, chatId }), { mode: 0o600, flag: 'wx' });
-          await rename(temporary, accountPath);
-        } finally {
-          await rm(temporary, { force: true });
-        }
-        return reply(200, { configured: true });
+        return reply(400);
       }
     } catch {
       if (settings) return reply(500);
     }
     const telegramChatId = test ? TELEGRAM_CHAT_ID : personalChats.get(assigneeId);
-    const sendToLine = !test && LINE_CHANNEL_ACCESS_TOKEN && LINE_RECIPIENT_ID;
+    const lineRecipient = !test ? await readLine() : null;
+    const sendToLine = !test && LINE_CHANNEL_ACCESS_TOKEN && lineRecipient;
     if (!account && TELEGRAM_BOT_TOKEN && telegramChatId) {
       account = { token: TELEGRAM_BOT_TOKEN, chatId: telegramChatId };
     }
@@ -193,7 +313,7 @@ export function taskNotifications(env: Record<string, string>): Plugin {
         : 'disabled',
       sendToLine
         ? send('https://api.line.me/v2/bot/message/push', {
-          to: LINE_RECIPIENT_ID,
+          to: lineRecipient,
           messages: [{ type: 'text', text: message(events) }],
         }, LINE_CHANNEL_ACCESS_TOKEN)
         : 'disabled',

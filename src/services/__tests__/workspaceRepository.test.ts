@@ -8,6 +8,22 @@ describe('LocalStorageRepository', () => {
     localStorage.clear();
   });
 
+  it('records when all project tasks become complete and resets when work reopens', async () => {
+    let today = '2026-11-20';
+    const repo = new LocalStorageRepository(() => today);
+    const snapshot = await repo.loadAll();
+    const tasks = snapshot.tasks.filter((task) => task.projectId === 'p1');
+    for (const task of tasks) await repo.updateTask(task.id, { status: 'completed' });
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(today);
+    today = '2026-11-28';
+    await repo.updateTask(tasks[0].id, { title: 'Changed' });
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe('2026-11-20');
+    await repo.updateTask(tasks[0].id, { status: 'in_progress' });
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBeUndefined();
+    await repo.updateTask(tasks[0].id, { status: 'completed' });
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(today);
+  });
+
   it('replaces only projects linked to the same sheet during sync', async () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     await repo.loadAll();

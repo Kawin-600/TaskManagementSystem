@@ -21,6 +21,7 @@ export interface Project {
   supervisorId: string;
   memberIds: string[];
   sourceSheetUrl?: string;
+  completedSince?: string;
 }
 
 export interface TaskComment {

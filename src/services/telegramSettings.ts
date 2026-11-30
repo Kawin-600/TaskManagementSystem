@@ -15,8 +15,8 @@ export function telegramHeaders() {
 
 export async function requestTelegramSettings(
   userId: string,
-  action: 'status' | 'save' | 'test' | 'clear' | 'digest',
-  fields?: { token: string; chatId: string } | (ReturnType<typeof buildTelegramDigest> & { simulated?: boolean }),
+  action: 'status' | 'connect' | 'test' | 'clear' | 'digest',
+  fields?: ReturnType<typeof buildTelegramDigest> & { simulated?: boolean },
   signal?: AbortSignal,
 ) {
   const response = await fetch('/api/task-notifications/telegram', {

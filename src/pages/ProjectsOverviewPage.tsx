@@ -29,11 +29,19 @@ export function ProjectsOverviewPage({
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [automaticImport, setAutomaticImport] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [previewCompleted, setPreviewCompleted] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!currentUser || !canCreateProject(currentUser)) return;
     const check = () => {
-      if (!readGoogleSheetLinks().some((item) => item.synced) || isImportOpen) return;
+      if (!readGoogleSheetLinks().some((item) => item.synced && item.selected) || isImportOpen) return;
       const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
       const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
       const today = `${get('year')}-${get('month')}-${get('day')}`;
@@ -47,6 +55,14 @@ export function ProjectsOverviewPage({
   }, [currentUser, isImportOpen]);
 
   if (!currentUser) return null;
+
+  const today = getTodayStr();
+  const todayTime = Date.parse(`${today}T00:00:00Z`);
+  const isArchived = (project: Project) => Boolean(project.completedSince &&
+    (previewCompleted || todayTime - Date.parse(`${project.completedSince}T00:00:00Z`) >= 7 * 86400000));
+  void now;
+  const archivedProjects = visibleProjects.filter(isArchived);
+  const displayedProjects = visibleProjects.filter((project) => isArchived(project) === showCompleted);
 
   const handleConfirmDelete = async () => {
     if (!deletingProject) return;
@@ -115,13 +131,26 @@ export function ProjectsOverviewPage({
         )}
       </div>
 
-      {visibleProjects.length === 0 ? (
+      <div className="flex flex-wrap gap-2" aria-label="ประเภทโปรเจค">
+        <button type="button" onClick={() => setShowCompleted(false)} aria-pressed={!showCompleted} className={`rounded-xl px-4 py-2 text-xs font-semibold ${!showCompleted ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'}`}>
+          โปรเจคปัจจุบัน ({visibleProjects.length - archivedProjects.length})
+        </button>
+        <button type="button" onClick={() => setShowCompleted(true)} aria-pressed={showCompleted} className={`rounded-xl px-4 py-2 text-xs font-semibold ${showCompleted ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'}`}>
+          โปรเจคที่ดำเนินการเรียบร้อยแล้ว ({archivedProjects.length})
+        </button>
+        <button type="button" onClick={() => { setPreviewCompleted((value) => !value); setShowCompleted(true); }} aria-pressed={previewCompleted} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100">
+          {previewCompleted ? 'ปิดโหมดทดลอง' : 'ทดลองแสดงโปรเจคที่เสร็จแล้ว'}
+        </button>
+      </div>
+      {previewCompleted && <p className="text-xs text-amber-700">โหมดทดลอง: แสดงโปรเจคที่งานเสร็จครบแล้วโดยไม่ต้องรอ 7 วัน ข้อมูลจริงไม่เปลี่ยนแปลง</p>}
+
+      {displayedProjects.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-400">
-          ยังไม่มีโปรเจคที่คุณมีสิทธิ์เข้าถึง
+          {showCompleted ? 'ยังไม่มีโปรเจคที่ดำเนินการเรียบร้อยแล้ว' : 'ยังไม่มีโปรเจคปัจจุบันที่คุณมีสิทธิ์เข้าถึง'}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {visibleProjects.map((project) => {
+          {displayedProjects.map((project) => {
             const prjTasks = visibleTasks.filter((t) => t.projectId === project.id);
             const doneTasks = prjTasks.filter((t) => t.status === 'completed').length;
             const reviewCount = prjTasks.filter((t) => t.status === 'review').length;
