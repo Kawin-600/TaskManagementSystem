@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { STORAGE_KEYS } from '../../src/config/appConfig';
 import { taskNotifications } from '../taskNotifications';
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const workspace = {
   [STORAGE_KEYS.users]: [{ id: 'u1', name: 'A', role: 'admin' }, { id: 'u2', name: 'B', role: 'staff' }],
@@ -182,4 +182,34 @@ it('maps group members to their linked TaskFlow users and keeps that data out of
   expect(json.tasks.asker).toBe('B');
   expect(sent[1].text).toContain('Pertuch Kogbang — chat id: 9176079538 — TaskFlow: A');
   expect(sent[1].text).toContain('Guest — chat id: 5 — ยังไม่เชื่อม TaskFlow');
+});
+
+it('/members is plain text, ignores other bots, is rate limited and reflects demotions and restricted leavers', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  await writeFile(join(storageDir, 'group-members.json'), JSON.stringify({ '-100777': [{ id: 1, name: 'Former', status: 'admin', firstSeen: 0, lastSeen: 0 }] }));
+  const group = { id: -100777, type: 'supergroup', title: 'ทีม' };
+  const batches: unknown[][] = [[
+    { update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'A*b*', last_name: '_c_' }, text: 'hi' } },
+    { update_id: 2, chat_member: { chat: group, new_chat_member: { status: 'restricted', is_member: false, user: { id: 44, first_name: 'Restricted' } } } },
+    { update_id: 3, message: { message_id: 3, chat: group, from: { id: 22, first_name: 'Bob' }, text: '/members@otherbot' } },
+    { update_id: 4, message: { message_id: 4, chat: group, from: { id: 22, first_name: 'Bob' }, text: '/members@taskbot' } },
+    { update_id: 5, message: { message_id: 5, chat: group, from: { id: 22, first_name: 'Bob' }, text: '/members' } },
+  ]];
+  const { sent } = fakeTelegram(batches, { getChatAdministrators: [], getChatMemberCount: 3 });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id) }, { groupAssistant: true, storageDir });
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].parse_mode).toBeUndefined();
+  expect(sent[0].reply_parameters.message_id).toBe(4);
+  expect(sent[0].text).toContain('A*b* _c_ — chat id: 11');
+  expect(sent[0].text).toContain('Former — chat id: 1');
+  expect(sent[0].text).not.toContain('(แอดมิน)');
+  expect(sent[0].text).not.toContain('Restricted');
+
+  await vi.advanceTimersByTimeAsync(30000);
+  batches.push([{ update_id: 6, message: { message_id: 6, chat: group, from: { id: 22, first_name: 'Bob' }, text: '/members' } }]);
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(sent).toHaveLength(2); }, { timeout: 8000, interval: 10 });
 });

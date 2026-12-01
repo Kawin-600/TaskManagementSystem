@@ -134,7 +134,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     adminsFetched.set(chatId, Date.now());
     try {
       const [admins, count] = await Promise.all([api('getChatAdministrators', { chat_id: chatId }), api('getChatMemberCount', { chat_id: chatId })]);
-      if (Array.isArray(admins)) for (const admin of admins) if (groupMembers.record(chatId, admin?.user, memberStatus(admin?.status))) membersDirty = true;
+      if (Array.isArray(admins)) {
+        for (const admin of admins) if (groupMembers.record(chatId, admin?.user, memberStatus(admin?.status))) membersDirty = true;
+        // Without chat_member updates (bot not an admin) demotions are only visible here.
+        if (groupMembers.syncAdmins(chatId, admins.map((admin) => admin?.user?.id).filter(Number.isSafeInteger))) membersDirty = true;
+      }
       if (Number.isSafeInteger(count)) memberCounts.set(chatId, count);
     } catch { adminsFetched.delete(chatId); }
   }
@@ -150,7 +154,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       if (message.left_chat_member) changed = groupMembers.record(chatId, message.left_chat_member, 'left') || changed;
     }
     const member = update?.chat_member?.new_chat_member;
-    if (member) changed = groupMembers.record(chatId, member.user, memberStatus(member.status)) || changed;
+    if (member) changed = groupMembers.record(chatId, member.user, memberStatus(member.status, member.is_member)) || changed;
     if (changed) membersDirty = true;
   }
   const groupRoster = async (chatId: string) => {
@@ -246,31 +250,47 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       await api('sendMessage', { chat_id: message.chat.id, text: 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาตรวจสอบการตั้งค่า AI แล้วลองอีกครั้ง', reply_parameters: { message_id: message.message_id } }).catch(() => {});
     }
   }
+  const membersShownAt = new Map<string, number>();
+  /** Loads and caches the bot's username and first name; returns the username ('' when unavailable). */
+  async function botIdentity() {
+    if (!botUsername) {
+      const bot = await api('getMe');
+      botUsername = typeof bot.username === 'string' ? bot.username : '';
+      botFirstName = typeof bot.first_name === 'string' ? bot.first_name : '';
+    }
+    return botUsername;
+  }
   async function answerMessage(message: any) {
     if (message?.from?.is_bot || typeof message?.text !== 'string') return;
     const isPrivate = message.chat?.type === 'private';
     if (!isPrivate && (!['group', 'supergroup'].includes(message.chat?.type) || !groups.has(String(message.chat.id)))) return;
-    if (!isPrivate && /^\/clearai(?:@\w+)?\s*$/i.test(message.text.trim())) {
-      groupHistory.clear(String(message.chat.id));
-      await api('sendMessage', { chat_id: message.chat.id, text: 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว' }).catch(() => {});
-      return;
-    }
-    if (!isPrivate && /^\/members(?:@\w+)?\s*$/i.test(message.text.trim())) {
-      const chatId = String(message.chat.id);
-      await refreshGroupAdmins(chatId, true);
-      await sendRich(message.chat.id, `${await groupRoster(chatId)}\n\n*บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่ม เข้ากลุ่มหลังบอท หรือเป็นแอดมิน*`, message.message_id);
-      return;
+    if (!isPrivate) {
+      const command = /^\/(clearai|members)(?:@(\w+))?\s*$/i.exec(message.text.trim());
+      if (command) {
+        // `/members@OtherBot` is meant for another bot in the group.
+        if (command[2] && (await botIdentity()).toLowerCase() !== command[2].toLowerCase()) return;
+        const chatId = String(message.chat.id);
+        if (command[1].toLowerCase() === 'clearai') {
+          groupHistory.clear(chatId);
+          await api('sendMessage', { chat_id: message.chat.id, text: 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว' }).catch(() => {});
+          return;
+        }
+        if (Date.now() - (membersShownAt.get(chatId) ?? 0) < 15000) return;
+        membersShownAt.set(chatId, Date.now());
+        await refreshGroupAdmins(chatId, true);
+        // Plain text: member names are user-chosen and must not be read as Markdown.
+        const roster = `${await groupRoster(chatId)}\n\nบอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่ม เข้ากลุ่มหลังบอท หรือเป็นแอดมิน`;
+        for (const [index, chunk] of splitTelegramText(roster).entries()) {
+          await api('sendMessage', { chat_id: message.chat.id, text: chunk, ...(index === 0 ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {}) }).catch(() => {});
+        }
+        return;
+      }
     }
     if (message.text.trim().startsWith('/')) return;
     let prompt = message.text;
     let addressed = true;
     if (!isPrivate) {
-      if (!botUsername) {
-        const bot = await api('getMe');
-        botUsername = typeof bot.username === 'string' ? bot.username : '';
-        botFirstName = typeof bot.first_name === 'string' ? bot.first_name : '';
-      }
-      if (!botUsername) return;
+      if (!(await botIdentity())) return;
       const mention = new RegExp(`@${botUsername}\\b`, 'ig');
       const isReply = message.reply_to_message?.from?.username?.toLowerCase() === botUsername.toLowerCase();
       const called = nameCall(prompt, [botFirstName, botUsername, 'บอท']);

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { STORAGE_KEYS } from '../../src/config/appConfig';
 import { taskNotifications } from '../taskNotifications';
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const workspace = {
   [STORAGE_KEYS.users]: [{ id: 'u1', name: 'Admin', role: 'admin' }],
@@ -60,7 +60,7 @@ it('drops an answer that was being written while the group project links changed
 
   batches.push([{ update_id: 2, message: { message_id: 2, chat: group, from: { id: 11, first_name: 'A' }, text: 'บอท แล้วตอนนี้ล่ะ' } }]);
   await vi.advanceTimersByTimeAsync(3000);
-  await vi.waitFor(() => expect(deepseekBodies).toHaveLength(2), { timeout: 2000, interval: 10 });
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(deepseekBodies).toHaveLength(2); }, { timeout: 8000, interval: 10 });
   expect(JSON.stringify(deepseekBodies[1].messages)).not.toContain('OLD-ANSWER');
   expect(JSON.stringify(deepseekBodies[1].messages)).not.toContain('linked');
 });

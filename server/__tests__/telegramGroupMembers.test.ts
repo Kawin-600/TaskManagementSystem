@@ -143,3 +143,23 @@ describe('TaskFlow mapping and prompt data', () => {
     expect(withAssistant[1].content).toBe('DATA');
   });
 });
+
+describe('member status corrections', () => {
+  it('demotes recorded admins who are no longer in the admin list', () => {
+    const r = new GroupMemberRegistry();
+    r.record('-1', { id: 1, first_name: 'Old' }, 'admin', 0);
+    r.record('-1', { id: 2, first_name: 'Still' }, 'admin', 0);
+    r.record('-1', { id: 3, first_name: 'Gone' }, 'left', 0);
+    expect(r.syncAdmins('-1', [2], 10)).toBe(true);
+    expect(r.list('-1').find((m) => m.id === 2)?.status).toBe('admin');
+    expect(r.list('-1').find((m) => m.id === 1)?.status).toBe('member');
+    expect(r.list('-1', true).find((m) => m.id === 3)?.status).toBe('left');
+    expect(r.syncAdmins('-1', [2], 20)).toBe(false);
+  });
+
+  it('treats a restricted user who is no longer a member as left', () => {
+    expect(memberStatus('restricted', false)).toBe('left');
+    expect(memberStatus('restricted', true)).toBe('member');
+    expect(memberStatus('restricted')).toBe('member');
+  });
+});

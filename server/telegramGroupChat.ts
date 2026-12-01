@@ -206,9 +206,11 @@ export type GroupMember = {
 type MemberStatus = GroupMember['status'];
 
 /** Maps a Telegram ChatMember status (creator, administrator, member, restricted, left, kicked) to ours. */
-export function memberStatus(status: unknown): MemberStatus | null {
+export function memberStatus(status: unknown, isMember?: unknown): MemberStatus | null {
   if (status === 'creator' || status === 'administrator') return 'admin';
-  if (status === 'member' || status === 'restricted') return 'member';
+  // A restricted user can also be outside the chat; Telegram says so with is_member: false.
+  if (status === 'restricted') return isMember === false ? 'left' : 'member';
+  if (status === 'member') return 'member';
   if (status === 'left' || status === 'kicked') return 'left';
   return null;
 }
@@ -251,6 +253,19 @@ export class GroupMemberRegistry {
     return [...(this.groups.get(chatId)?.values() ?? [])]
       .filter((member) => includeLeft || member.status !== 'left')
       .sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, 'th'));
+  }
+
+  /** Demotes recorded admins missing from the current admin list; returns true when anything changed. */
+  syncAdmins(chatId: string, adminIds: number[], now = Date.now()) {
+    let changed = false;
+    for (const member of this.groups.get(chatId)?.values() ?? []) {
+      if (member.status === 'admin' && !adminIds.includes(member.id)) {
+        member.status = 'member';
+        member.lastSeen = Math.max(member.lastSeen, now);
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   forget(chatId: string) { this.groups.delete(chatId); }
