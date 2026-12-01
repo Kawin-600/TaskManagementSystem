@@ -34,7 +34,7 @@ export function RoadmapList({
     <div className="overflow-x-auto">
       <table className="w-full min-w-[820px] text-left text-xs">
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+          <tr className="border-b border-slate-200/80 bg-gradient-to-b from-slate-50 to-slate-100/60 text-[11px] uppercase tracking-wide text-slate-500">
             <th className="px-4 py-3 font-semibold">เฟส</th>
             <th className="px-3 py-3 font-semibold">ชื่อ Milestone</th>
             <th className="px-3 py-3 font-semibold">ผู้ดูแล</th>
@@ -48,15 +48,15 @@ export function RoadmapList({
           const manageable = canManageProject(project.id);
           return (
             <tbody key={project.id}>
-              <tr className="border-b border-slate-200 bg-slate-50/70">
+              <tr className="border-b border-slate-200/80 bg-gradient-to-r from-indigo-50/70 via-slate-50/60 to-transparent">
                 <td colSpan={7} className="px-4 py-2.5">
                   <div className="flex items-center gap-2">
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      className="h-3 w-3 shrink-0 rounded-full shadow-sm ring-2 ring-white"
                       style={{ backgroundColor: project.color }}
                     />
                     <span className="font-bold text-slate-800">{project.name}</span>
-                    <span className="font-bold text-indigo-600">
+                    <span className="rounded-full bg-white px-2 py-0.5 font-bold text-indigo-600 shadow-sm ring-1 ring-indigo-100">
                       {getProjectProgress(projectMilestones)}%
                     </span>
                   </div>
@@ -69,12 +69,12 @@ export function RoadmapList({
                   <tr
                     key={m.id}
                     data-testid={`roadmap-list-row-${m.id}`}
-                    className="border-b border-slate-100"
+                    className="border-b border-slate-100 transition-colors hover:bg-indigo-50/30"
                   >
-                    <td className="whitespace-nowrap px-4 py-2.5 font-bold text-slate-600">
+                    <td className="whitespace-nowrap px-4 py-3 font-bold text-indigo-700">
                       {m.phase === null ? 'ยังไม่จัด Phase' : `Phase ${m.phase}`}
                     </td>
-                    <td className="px-3 py-2.5 font-semibold text-slate-800">{m.title}</td>
+                    <td className="px-3 py-3 font-semibold text-slate-800">{m.title}</td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-slate-600">
                       {userNames.get(m.ownerId) ?? '-'}
                     </td>
@@ -83,14 +83,14 @@ export function RoadmapList({
                     </td>
                     <td className="px-3 py-2.5">
                       <span
-                        className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${styles.badge}`}
+                        className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${styles.badge}`}
                       >
                         {MILESTONE_STATUS_LABELS[status]}
                       </span>
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex items-center gap-2">
-                        <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-2.5 w-24 overflow-hidden rounded-full bg-slate-100 shadow-inner">
                           <div
                             className={`h-full rounded-full ${styles.dot}`}
                             style={{ width: `${m.progress}%` }}
@@ -108,7 +108,7 @@ export function RoadmapList({
                             type="button"
                             aria-label={`แก้ไข ${m.title}`}
                             onClick={() => onMilestoneClick(m)}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
+                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-700 hover:shadow-sm"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -116,7 +116,7 @@ export function RoadmapList({
                             type="button"
                             aria-label={`ลบ ${m.title}`}
                             onClick={() => onDelete(m)}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-700 hover:shadow-sm"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>

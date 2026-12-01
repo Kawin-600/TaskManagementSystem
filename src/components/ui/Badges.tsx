@@ -8,10 +8,17 @@ const STATUS_NAMES: Record<TaskStatus, string> = {
 };
 
 const STATUS_STYLES: Record<TaskStatus, string> = {
-  todo: 'bg-slate-100 text-slate-700 border-slate-200',
-  in_progress: 'bg-indigo-100 text-indigo-700 border-indigo-200',
-  review: 'bg-amber-100 text-amber-700 border-amber-200',
-  completed: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  todo: 'bg-slate-50 text-slate-600 border-slate-200',
+  in_progress: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  review: 'bg-amber-50 text-amber-700 border-amber-200',
+  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+};
+
+const STATUS_DOTS: Record<TaskStatus, string> = {
+  todo: 'bg-slate-400',
+  in_progress: 'bg-indigo-500',
+  review: 'bg-amber-500',
+  completed: 'bg-emerald-500',
 };
 
 const PRIORITY_NAMES: Record<TaskPriority, string> = {
@@ -22,10 +29,10 @@ const PRIORITY_NAMES: Record<TaskPriority, string> = {
 };
 
 const PRIORITY_STYLES: Record<TaskPriority, string> = {
-  low: 'bg-slate-100 text-slate-600',
-  medium: 'bg-sky-100 text-sky-700',
-  high: 'bg-amber-100 text-amber-700',
-  urgent: 'bg-rose-100 text-rose-700',
+  low: 'bg-slate-100 text-slate-600 ring-slate-200',
+  medium: 'bg-sky-50 text-sky-700 ring-sky-200',
+  high: 'bg-amber-50 text-amber-700 ring-amber-200',
+  urgent: 'bg-rose-50 text-rose-700 ring-rose-200',
 };
 
 const ROLE_NAMES: Record<UserRole, string> = {
@@ -43,12 +50,12 @@ const ROLE_STYLES: Record<UserRole, string> = {
 };
 
 const AVATAR_BG: Record<string, string> = {
-  purple: 'bg-purple-600',
-  indigo: 'bg-indigo-600',
-  emerald: 'bg-emerald-600',
-  amber: 'bg-amber-600',
-  rose: 'bg-rose-600',
-  sky: 'bg-sky-600',
+  purple: 'bg-gradient-to-br from-purple-500 to-fuchsia-600',
+  indigo: 'bg-gradient-to-br from-indigo-500 to-violet-600',
+  emerald: 'bg-gradient-to-br from-emerald-500 to-teal-600',
+  amber: 'bg-gradient-to-br from-amber-400 to-orange-500',
+  rose: 'bg-gradient-to-br from-rose-500 to-pink-600',
+  sky: 'bg-gradient-to-br from-sky-500 to-cyan-600',
 };
 
 export function getThaiStatusName(status: TaskStatus): string {
@@ -62,8 +69,9 @@ export function getThaiRoleName(role: UserRole): string {
 export function StatusBadge({ status }: { status: TaskStatus }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-none ${STATUS_STYLES[status]}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-none ${STATUS_STYLES[status]}`}
     >
+      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${STATUS_DOTS[status]}`} />
       {STATUS_NAMES[status]}
     </span>
   );
@@ -72,7 +80,7 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
 export function PriorityBadge({ priority }: { priority: TaskPriority }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none ${PRIORITY_STYLES[priority]}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none ring-1 ring-inset ${PRIORITY_STYLES[priority]}`}
     >
       {PRIORITY_NAMES[priority]}
     </span>
@@ -106,7 +114,7 @@ export function AvatarCircle({
   };
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white shadow-sm ${AVATAR_BG[color] ?? 'bg-indigo-600'} ${sizes[size]}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white shadow-sm ring-2 ring-white ${AVATAR_BG[color] ?? AVATAR_BG.indigo} ${sizes[size]}`}
     >
       {avatar}
     </span>

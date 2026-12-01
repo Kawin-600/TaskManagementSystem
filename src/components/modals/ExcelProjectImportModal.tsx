@@ -210,28 +210,28 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
       size="lg"
     >
       <div className="space-y-4 text-xs">
-        <div className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="surface space-y-5 p-4 sm:p-5">
           <div>
             <div className="flex items-start gap-3">
-              <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700"><Link2 className="h-5 w-5" /></span>
-              <div><h3 className="text-sm font-bold text-slate-900">เชื่อมต่อสเปรดชีต</h3><p className="mt-1 text-slate-500">เพิ่มลิงก์ Google Sheets เพื่อเลือกข้อมูลที่ต้องการนำเข้า</p></div>
+              <span className="icon-chip bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100"><Link2 className="h-5 w-5" /></span>
+              <div><h3 className="section-title text-sm">เชื่อมต่อสเปรดชีต</h3><p className="mt-1 text-slate-500">เพิ่มลิงก์ Google Sheets เพื่อเลือกข้อมูลที่ต้องการนำเข้า</p></div>
             </div>
-            <label htmlFor="onedrive-link" className="mt-4 block font-semibold text-slate-700">ลิงก์สเปรดชีต</label>
+            <label htmlFor="onedrive-link" className="mt-4 block text-xs font-semibold text-slate-700">ลิงก์สเปรดชีต</label>
             <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-              <input id="onedrive-link" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="วางลิงก์ Google Sheets ที่นี่" className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100" />
-              <button type="button" onClick={addLink} disabled={!link.trim() || isReading || isImporting} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"><Plus className="h-4 w-4" />เพิ่มลิงก์</button>
+              <input id="onedrive-link" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="วางลิงก์ Google Sheets ที่นี่" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
+              <button type="button" onClick={addLink} disabled={!link.trim() || isReading || isImporting} className="btn-primary py-2.5"><Plus className="h-4 w-4" />เพิ่มลิงก์</button>
             </div>
-            <button type="button" onClick={handleLink} disabled={!link.trim() || isReading || isImporting} className="mt-2 font-semibold text-slate-500 hover:text-indigo-700 disabled:opacity-50">ดึงจากลิงก์โดยไม่บันทึก (รองรับ OneDrive)</button>
+            <button type="button" onClick={handleLink} disabled={!link.trim() || isReading || isImporting} className="mt-2 font-semibold text-slate-500 underline-offset-2 transition hover:text-indigo-700 hover:underline disabled:opacity-50">ดึงจากลิงก์โดยไม่บันทึก (รองรับ OneDrive)</button>
           </div>
 
           <div className="border-t border-slate-100 pt-4">
-            <div className="mb-2 flex items-center justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-800">รายการที่บันทึกไว้</h4><p className="mt-0.5 text-slate-500">ติ๊กเลือกลิงก์ที่ต้องการนำเข้าและอัปเดต</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">เลือก {links.filter((item) => item.selected).length}/{links.length}</span></div>
-            {links.length === 0 && <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-slate-400">ยังไม่มีลิงก์ที่บันทึกไว้</p>}
-            <div className="space-y-2">{links.map((item, index) => <div key={item.url} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-3"><label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"><input type="checkbox" checked={item.selected} onChange={(event) => changeLinks(links.map((entry, i) => i === index ? { ...entry, selected: event.target.checked } : entry))} className="h-4 w-4 shrink-0 accent-indigo-600" /><FileSpreadsheet className="h-5 w-5 shrink-0 text-emerald-600" /><span className="min-w-0"><span className="block truncate font-bold text-slate-800" title={item.url}>{item.title || item.url}</span><span className="mt-0.5 block text-slate-500">{item.synced ? 'เชื่อมต่อสำหรับอัปเดตแล้ว' : 'ยังไม่ได้นำเข้า'}</span></span></label><button type="button" onClick={() => changeLinks(links.filter((_, i) => i !== index))} aria-label={`ลบ ${item.title || item.url}`} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button></div>)}</div>
+            <div className="mb-2 flex items-center justify-between gap-2"><div><h4 className="text-sm font-bold text-slate-800">รายการที่บันทึกไว้</h4><p className="mt-0.5 text-slate-500">ติ๊กเลือกลิงก์ที่ต้องการนำเข้าและอัปเดต</p></div><span className="rounded-full bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 ring-1 ring-indigo-100">เลือก {links.filter((item) => item.selected).length}/{links.length}</span></div>
+            {links.length === 0 && <p className="empty-state py-6 text-xs">ยังไม่มีลิงก์ที่บันทึกไว้</p>}
+            <div className="space-y-2">{links.map((item, index) => <div key={item.url} className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white px-3.5 py-3 shadow-sm transition hover:border-indigo-200 hover:shadow-card-hover"><label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"><input type="checkbox" checked={item.selected} onChange={(event) => changeLinks(links.map((entry, i) => i === index ? { ...entry, selected: event.target.checked } : entry))} className="h-4 w-4 shrink-0 accent-indigo-600" /><FileSpreadsheet className="h-5 w-5 shrink-0 text-emerald-600" /><span className="min-w-0"><span className="block truncate font-bold text-slate-800" title={item.url}>{item.title || item.url}</span><span className="mt-0.5 block text-slate-500">{item.synced ? 'เชื่อมต่อสำหรับอัปเดตแล้ว' : 'ยังไม่ได้นำเข้า'}</span></span></label><button type="button" onClick={() => changeLinks(links.filter((_, i) => i !== index))} aria-label={`ลบ ${item.title || item.url}`} className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button></div>)}</div>
           </div>
 
           <div className="space-y-2 border-t border-slate-100 pt-4">
-            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void handleSelectedLinks(false)} disabled={!links.some((item) => item.selected) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"><Upload className="h-4 w-4" />นำเข้ารายการที่เลือก</button><button type="button" onClick={() => void handleSelectedLinks(true)} disabled={!links.some((item) => item.synced && item.selected) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2.5 font-bold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className="h-4 w-4" />จำลองอัปเดต 07:00</button></div>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void handleSelectedLinks(false)} disabled={!links.some((item) => item.selected) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"><Upload className="h-4 w-4" />นำเข้ารายการที่เลือก</button><button type="button" onClick={() => void handleSelectedLinks(true)} disabled={!links.some((item) => item.synced && item.selected) || isReading || isImporting} className="btn-secondary py-2.5"><RefreshCw className="h-4 w-4" />จำลองอัปเดต 07:00</button></div>
             <p className="leading-relaxed text-slate-500">อ่านข้อมูลจากชีตโดยไม่แก้ไขต้นฉบับ การอัปเดตจะทับงาน Milestone และความคิดเห็นเดิมของโปรเจคที่เชื่อมต่อ</p>
           </div>
         </div>
@@ -248,9 +248,9 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={isReading || isImporting}
-          className="flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/50 px-4 py-7 text-indigo-700 transition hover:border-indigo-400 hover:bg-indigo-50 disabled:opacity-60"
+          className="group flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-indigo-200 bg-gradient-to-br from-indigo-50/70 to-violet-50/50 px-4 py-8 text-indigo-700 transition hover:border-indigo-400 hover:shadow-glow disabled:opacity-60"
         >
-          <FileSpreadsheet className="h-8 w-8" />
+          <FileSpreadsheet className="h-10 w-10 rounded-2xl bg-white p-2 shadow-sm transition group-hover:-translate-y-0.5" />
           <span className="font-bold">{isReading ? 'กำลังอ่านไฟล์...' : 'เลือกไฟล์ Excel'}</span>
           <span className="text-[11px] text-indigo-500">รองรับไฟล์ .xlsx และ .xls</span>
         </button>
@@ -258,14 +258,14 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
         {file && <p className="truncate text-slate-500">ไฟล์: {file.name}</p>}
 
         {error && (
-          <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+          <div role="alert" className="flex animate-fade-in items-center gap-2.5 rounded-xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50/60 px-3.5 py-2.5 text-sm font-medium text-rose-700 shadow-sm">
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {preview && (
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <div className="animate-fade-up rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="font-bold text-slate-800">ตัวอย่างข้อมูลจากชีต {preview.sheetName}</p>
@@ -295,9 +295,9 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
               {preview.projects.map((project) => (
                 <label
                   key={project.name}
-                  className={`flex cursor-pointer items-start gap-3 rounded-xl border bg-white px-3 py-2 transition ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border bg-white px-3.5 py-2.5 transition ${
                     selectedProjectNames.has(project.name)
-                      ? 'border-indigo-300 ring-1 ring-indigo-100'
+                      ? 'border-indigo-300 shadow-sm ring-2 ring-indigo-100'
                       : 'border-slate-200 opacity-70 hover:opacity-100'
                   }`}
                 >
@@ -324,7 +324,7 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
         )}
 
         {preview && ownerNames.length > 0 && (
-          <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+          <div className="animate-fade-up space-y-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
             <p className="font-bold text-slate-800">จับคู่ Owner จาก Excel</p>
             <p className="text-slate-500">Owner คนแรกเป็นผู้รับผิดชอบหลัก คนที่เหลือเป็นผู้มีส่วนร่วม โดยคั่นชื่อด้วย , ; / หรือขึ้นบรรทัดใหม่ ชื่อที่ไม่พบหรือซ้ำกันกำหนดเป็นผู้นำเข้า โปรดตรวจสอบก่อนนำเข้า</p>
             <div className="max-h-56 space-y-2 overflow-y-auto">
@@ -332,7 +332,7 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
                 const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
                 return <label key={owner} className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-slate-700">{owner} {matches.length !== 1 && <span className="text-amber-700">({matches.length ? 'ชื่อซ้ำ' : 'ไม่พบชื่อ'})</span>}</span>
-                  <select aria-label={`ผู้รับผิดชอบสำหรับ ${owner}`} value={ownerAssignments[owner] ?? currentUser?.id ?? ''} onChange={(event) => setOwnerAssignments((current) => ({ ...current, [owner]: event.target.value }))} className="rounded-lg border border-slate-200 px-2 py-1.5">
+                  <select aria-label={`ผู้รับผิดชอบสำหรับ ${owner}`} value={ownerAssignments[owner] ?? currentUser?.id ?? ''} onChange={(event) => setOwnerAssignments((current) => ({ ...current, [owner]: event.target.value }))} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100">
                     {users.map((user) => <option key={user.id} value={user.id}>{user.name}{user.excelAlias ? ` (${user.excelAlias})` : ''}</option>)}
                   </select>
                 </label>;
@@ -341,15 +341,15 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
           </div>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600">
+        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-5">
+          <button type="button" onClick={onClose} className="btn-secondary">
             ยกเลิก
           </button>
           <button
             type="button"
             onClick={handleImport}
             disabled={!preview || selectedProjects.length === 0 || isImporting}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Upload className="h-4 w-4" />
             {isImporting ? 'กำลังนำเข้า...' : 'ยืนยันนำเข้า'}

@@ -7,6 +7,7 @@ import { taskNotifications } from './taskNotifications';
 import { oneDriveImport } from './oneDriveImport';
 import type { Plugin } from 'vite';
 import { MongoWorkspaceStore } from './mongoWorkspaceStore';
+import { lineAssistant } from './lineAssistant';
 
 const app = express();
 const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017');
@@ -46,7 +47,7 @@ app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) =
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
-for (const plugin of [oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env)] as Plugin[]) {
+for (const plugin of [lineAssistant(process.env, { loadWorkspace: () => store.load() }), oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, { groupAssistant: true, loadWorkspace: () => store.load() })] as Plugin[]) {
   const hook = plugin.configureServer;
   if (typeof hook === 'function') hook({ middlewares: app } as never);
 }

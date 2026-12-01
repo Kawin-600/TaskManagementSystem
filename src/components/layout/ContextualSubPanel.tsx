@@ -26,12 +26,12 @@ export function ContextualSubPanel({
   return (
     <aside
       data-testid="contextual-subpanel"
-      className="flex h-full w-56 shrink-0 flex-col border-r border-slate-200 bg-slate-50/90"
+      className="flex h-full w-60 shrink-0 animate-slide-in-left flex-col border-r border-slate-200/70 bg-white/70 backdrop-blur-xl"
     >
       {mode === 'projects' ? (
         <>
-          <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+          <div className="flex h-16 items-center justify-between border-b border-slate-200/70 px-4">
+            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
               โปรเจคของฉัน
             </span>
             <div className="flex items-center gap-1">
@@ -64,7 +64,7 @@ export function ContextualSubPanel({
               onClick={onNavigate}
               className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
                 location.pathname === '/projects'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
                   : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
               }`}
             >
@@ -90,8 +90,8 @@ export function ContextualSubPanel({
                           onClick={onNavigate}
                           className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs transition ${
                             active
-                              ? 'bg-white font-semibold text-indigo-700 shadow-sm ring-1 ring-indigo-200'
-                              : 'font-medium text-slate-600 hover:bg-white hover:text-slate-900'
+                              ? 'bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-indigo-200/80'
+                              : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                           }`}
                         >
                           <span className="flex min-w-0 items-center gap-2">
@@ -117,8 +117,8 @@ export function ContextualSubPanel({
         </>
       ) : (
         <>
-          <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-4">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+          <div className="flex h-16 items-center justify-between border-b border-slate-200/70 px-4">
+            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
               {canAccessAdmin(currentUser) ? 'จัดการระบบ' : 'จัดการผู้ใช้'}
             </span>
             <button
@@ -138,8 +138,8 @@ export function ContextualSubPanel({
               onClick={onNavigate}
               className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                 location.pathname === '/admin/users'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
               <UserCog className="h-4 w-4 shrink-0" />
@@ -151,8 +151,8 @@ export function ContextualSubPanel({
                 onClick={onNavigate}
                 className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   location.pathname === '/admin/rbac'
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
                 <Shield className="h-4 w-4 shrink-0" />

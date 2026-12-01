@@ -30,34 +30,49 @@ const COLUMNS: Array<{
   Icon: typeof CircleDot;
   iconColor: string;
   badgeStyle: string;
+  accent: string;
+  tint: string;
+  chip: string;
 }> = [
   {
     id: 'todo',
     title: 'รอดำเนินการ',
     Icon: CircleDot,
     iconColor: 'text-slate-500',
-    badgeStyle: 'bg-slate-200 text-slate-700',
+    badgeStyle: 'bg-white text-slate-700 ring-1 ring-slate-200',
+    accent: 'from-slate-400 to-slate-500',
+    tint: 'bg-slate-100/70',
+    chip: 'bg-white text-slate-500 ring-1 ring-slate-200',
   },
   {
     id: 'in_progress',
     title: 'กำลังทำ',
     Icon: Loader2,
     iconColor: 'text-indigo-500',
-    badgeStyle: 'bg-indigo-100 text-indigo-700',
+    badgeStyle: 'bg-white text-indigo-700 ring-1 ring-indigo-200',
+    accent: 'from-indigo-500 to-violet-500',
+    tint: 'bg-indigo-50/50',
+    chip: 'bg-white text-indigo-500 ring-1 ring-indigo-100',
   },
   {
     id: 'review',
     title: 'รอตรวจสอบ',
     Icon: Clock,
     iconColor: 'text-amber-500',
-    badgeStyle: 'bg-amber-100 text-amber-700',
+    badgeStyle: 'bg-white text-amber-700 ring-1 ring-amber-200',
+    accent: 'from-amber-400 to-orange-500',
+    tint: 'bg-amber-50/50',
+    chip: 'bg-white text-amber-500 ring-1 ring-amber-100',
   },
   {
     id: 'completed',
     title: 'เสร็จสิ้น',
     Icon: CheckCircle2,
     iconColor: 'text-emerald-500',
-    badgeStyle: 'bg-emerald-100 text-emerald-700',
+    badgeStyle: 'bg-white text-emerald-700 ring-1 ring-emerald-200',
+    accent: 'from-emerald-400 to-teal-500',
+    tint: 'bg-emerald-50/50',
+    chip: 'bg-white text-emerald-500 ring-1 ring-emerald-100',
   },
 ];
 
@@ -100,7 +115,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
 
   return (
     <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4">
-      {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle }) => {
+      {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle, accent, tint, chip }) => {
         const colTasks = tasks.filter((t) => t.status === id);
         const isOver = dragOverCol === id;
 
@@ -111,17 +126,20 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
             onDragOver={(e) => handleDragOver(e, id)}
             onDragLeave={handleDragLeave}
             onDrop={(e) => handleDrop(e, id)}
-            className={`kanban-col flex min-h-[460px] min-w-0 flex-col rounded-2xl border border-slate-200/80 bg-slate-100/80 p-3.5 transition ${
+            className={`kanban-col relative flex min-h-[460px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 ${tint} p-3.5 pt-4 shadow-sm transition ${
               isOver ? 'drag-over' : ''
             }`}
           >
-            <div className="mb-3 flex items-center justify-between border-b border-slate-200/80 pb-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-700">
-                <Icon className={`h-4 w-4 ${iconColor}`} />
+            <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accent}`} />
+            <div className="mb-3 flex items-center justify-between border-b border-slate-200/60 pb-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <span className={`flex h-7 w-7 items-center justify-center rounded-lg shadow-sm ${chip}`}>
+                  <Icon className={`h-4 w-4 ${iconColor}`} />
+                </span>
                 <span>{title}</span>
               </div>
               <span
-                className={`flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-xs font-bold ${badgeStyle}`}
+                className={`flex h-6 min-w-[24px] items-center justify-center rounded-full px-2 text-xs font-bold shadow-sm ${badgeStyle}`}
               >
                 {colTasks.length}
               </span>
@@ -129,7 +147,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
 
             <div className="flex-1 space-y-2.5">
               {colTasks.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300/70 py-8 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 py-10 text-center text-xs text-slate-400">
                   ไม่มีงานในสถานะนี้
                 </div>
               ) : (
@@ -154,7 +172,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                       }}
                       onDragEnd={() => { setDraggedTaskId(null); setDragOverCol(null); }}
                       onClick={() => onTaskClick(task.id)}
-                      className={`group space-y-2.5 bg-white p-3.5 transition hover:bg-slate-50 ${
+                      className={`group space-y-2.5 rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${
                         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       }`}
                     >
@@ -188,14 +206,14 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                           {lockedForStaff && (
                             <span
                               title="งานที่อนุมัติแล้วถูกล็อกสำหรับเจ้าหน้าที่"
-                              className="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700"
+                              className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
                             >
                               <Lock className="h-2.5 w-2.5" />
                               ล็อก
                             </span>
                           )}
                           {overdue && (
-                            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                            <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
                               เลยกำหนด
                             </span>
                           )}
@@ -210,7 +228,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                           <button
                             type="button"
                             onClick={() => approveTask(task.id)}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 py-1.5 text-xs font-semibold text-white shadow-sm shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500"
                           >
                             <Check className="h-3.5 w-3.5" />
                             <span>อนุมัติ</span>
@@ -218,7 +236,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                           <button
                             type="button"
                             onClick={() => onTaskClick(task.id)}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-rose-600 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-700"
+                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-rose-500 to-pink-600 py-1.5 text-xs font-semibold text-white shadow-sm shadow-rose-600/25 transition hover:from-rose-400 hover:to-pink-500"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             <span>ส่งแก้ไข</span>

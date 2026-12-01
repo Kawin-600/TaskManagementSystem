@@ -31,7 +31,7 @@ export function AppShell({
       : null;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50">
+    <div className="flex h-screen overflow-hidden">
       {/* Desktop Dual-Rail */}
       <div className="hidden h-full shrink-0 md:flex">
         <IconRail />
@@ -48,11 +48,11 @@ export function AppShell({
       {mobileDrawerOpen && (
         <div
           onClick={() => setMobileDrawerOpen(false)}
-          className="fixed inset-0 z-40 flex bg-slate-900/50 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-40 flex animate-fade-in bg-slate-900/50 backdrop-blur-sm md:hidden"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative flex h-full bg-white shadow-2xl"
+            className="relative flex h-full animate-slide-in-left bg-white shadow-2xl"
           >
             <IconRail onNavigate={() => setMobileDrawerOpen(false)} />
             {subPanelMode && (
@@ -88,8 +88,10 @@ export function AppShell({
           onOpenCreateTask={onOpenCreateTask}
           onOpenTaskDetail={onOpenTaskDetail}
         />
-        <main className="relative flex-1 overflow-y-auto p-4 md:p-6">
-          <Outlet />
+        <main className="relative flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
+          <div key={location.pathname} className="page-enter mx-auto w-full max-w-[1600px]">
+            <Outlet />
+          </div>
         </main>
       </div>
       {currentUser && (

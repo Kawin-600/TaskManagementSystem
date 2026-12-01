@@ -62,11 +62,11 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
       subtitle="สร้างบัญชีพร้อมกำหนดสิทธิ์การใช้งานในระบบ"
       size="md"
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5 text-xs">
         {formError && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700"
+            className="flex animate-fade-in items-center gap-2.5 rounded-xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50/60 px-3.5 py-2.5 text-sm font-medium text-rose-700 shadow-sm"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{formError}</span>
@@ -74,7 +74,7 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
         )}
 
         <div>
-          <label htmlFor="user-name" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="user-name" className="mb-1.5 block text-xs font-semibold text-slate-700">
             ชื่อ-นามสกุล *
           </label>
           <input
@@ -83,12 +83,12 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="เช่น อภิสิทธิ์ ขยันทำ"
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold text-slate-800 outline-none focus:border-indigo-500"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           />
         </div>
 
         <div>
-          <label htmlFor="user-email" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="user-email" className="mb-1.5 block text-xs font-semibold text-slate-700">
             อีเมลสำหรับเข้าสู่ระบบ *
           </label>
           <input
@@ -97,13 +97,13 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@taskflow.local"
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 font-medium text-slate-800 outline-none focus:border-indigo-500"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           />
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="user-role" className="mb-1 block font-semibold text-slate-700">
+            <label htmlFor="user-role" className="mb-1.5 block text-xs font-semibold text-slate-700">
               บทบาทสิทธิ์ใช้งาน
             </label>
             {canChooseRole ? (
@@ -111,7 +111,7 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
                 id="user-role"
                 value={role}
                 onChange={(e) => setRole(e.target.value as UserRole)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-800"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
               >
                 <option value="staff">เจ้าหน้าที่ (Staff)</option>
                 <option value="supervisor">หัวหน้างาน (Supervisor)</option>
@@ -119,14 +119,14 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
                 <option value="admin">Admin (ผู้ดูแลระบบ)</option>
               </select>
             ) : (
-              <div className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 font-medium text-slate-600">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm font-medium text-slate-500">
                 เจ้าหน้าที่ (Staff)
               </div>
             )}
           </div>
 
           <div>
-            <label htmlFor="user-password" className="mb-1 block font-semibold text-slate-700">
+            <label htmlFor="user-password" className="mb-1.5 block text-xs font-semibold text-slate-700">
               รหัสผ่านเริ่มต้น
             </label>
             <input
@@ -135,22 +135,22 @@ export function CreateUserModal({ isOpen, onClose }: CreateUserModalProps) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="1234"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-medium text-slate-800 outline-none focus:border-indigo-500"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
             />
           </div>
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
+        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50"
+            className="btn-secondary"
           >
             ยกเลิก
           </button>
           <button
             type="submit"
-            className="rounded-xl bg-indigo-600 px-5 py-2 font-semibold text-white shadow-sm hover:bg-indigo-700"
+            className="btn-primary px-5"
           >
             เพิ่มสมาชิก
           </button>

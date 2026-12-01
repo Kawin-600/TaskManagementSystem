@@ -11,14 +11,11 @@ import {
   AlertTriangle,
   Folder,
   CheckCircle2,
-  Send,
 } from 'lucide-react';
 import { formatThaiDateFull, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../../domain/dates';
 import { canCreateTask, canAccessAdmin, canManageUsers } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
-import { useToast } from '../../state/ToastContext';
-import { requestTelegramSettings } from '../../services/telegramSettings';
 
 interface TopbarProps {
   hasSubPanelRoute: boolean;
@@ -41,24 +38,6 @@ export function Topbar({
   const { visibleProjects, visibleTasks, users } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
-  const { showToast } = useToast();
-  const [testingTelegram, setTestingTelegram] = useState(false);
-
-  async function testTelegram() {
-    if (!currentUser) return;
-    setTestingTelegram(true);
-    try {
-      const { result } = await requestTelegramSettings(currentUser.id, 'test');
-      if (result === 'accepted') showToast('Telegram ตอบรับข้อความทดสอบแล้ว ลองเปิดแชตกับบอต', 'success');
-      else if (result === 'unconfigured') showToast('บัญชีนี้ยังไม่ได้ตั้งค่า Telegram', 'warning');
-      else showToast('ส่งข้อความทดสอบไป Telegram ไม่สำเร็จ', 'error');
-    } catch {
-      showToast('ติดต่อระบบแจ้งเตือนไม่ได้', 'error');
-    } finally {
-      setTestingTelegram(false);
-    }
-  }
-
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -181,7 +160,7 @@ export function Topbar({
     : undefined;
 
   return (
-    <header className="z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 shadow-sm shadow-slate-900/[0.02]">
+    <header className="glass z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-b-slate-200/70 px-4 md:px-6">
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
@@ -205,7 +184,7 @@ export function Topbar({
         )}
 
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-bold text-slate-800 md:text-base">
+          <h2 className="truncate text-sm font-bold tracking-tight text-slate-900 md:text-lg">
             {pageHeader.title}
           </h2>
           {pageHeader.subtitle && (
@@ -229,11 +208,11 @@ export function Topbar({
               setSearchFocused(true);
             }}
             placeholder="ค้นหางานหรือโปรเจค..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs text-slate-700 outline-none transition focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-100"
+            className="w-full rounded-xl border border-slate-200 bg-white/80 py-2 pl-8 pr-3 text-xs text-slate-700 shadow-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
           />
 
           {searchFocused && query.trim() && (
-            <div className="absolute right-0 top-10 z-50 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="absolute right-0 top-11 z-50 w-80 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
               {searchResults.projects.length === 0 && searchResults.tasks.length === 0 ? (
                 <p className="p-4 text-center text-xs text-slate-400">ไม่พบงานหรือโปรเจคที่ตรงกัน</p>
               ) : (
@@ -312,7 +291,7 @@ export function Topbar({
             {reviewOpen && (
               <div
                 data-testid="review-queue-popover"
-                className="absolute right-0 top-10 z-50 w-80 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                className="absolute right-0 top-11 z-50 w-80 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
               >
                 <div className="flex items-center justify-between border-b border-slate-100 bg-amber-50/70 px-4 py-2.5">
                   <span className="text-xs font-bold text-amber-900">
@@ -377,26 +356,13 @@ export function Topbar({
           <span>วันนี้: {formatThaiDateFull(todayStr)}</span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void testTelegram()}
-          disabled={testingTelegram}
-          title="ทดสอบ Telegram"
-          aria-label="ทดสอบ Telegram"
-          aria-busy={testingTelegram}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-        >
-          <Send className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">{testingTelegram ? 'กำลังส่ง…' : 'ทดสอบ Telegram'}</span>
-        </button>
-
         {/* Quick Create Task Button */}
         {canCreateTask(currentUser) && (
           <button
             type="button"
             disabled={visibleProjects.length === 0}
             onClick={() => onOpenCreateTask({ projectId: currentProjectId })}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-600/25 transition hover:from-indigo-500 hover:to-violet-500 hover:shadow-lg hover:shadow-indigo-600/30 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">สร้างงาน</span>

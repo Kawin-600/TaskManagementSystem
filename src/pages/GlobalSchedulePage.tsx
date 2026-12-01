@@ -136,18 +136,18 @@ export function GlobalSchedulePage({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 animate-fade-up">
       {/* Controls & Filters */}
-      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="surface space-y-4 p-4 md:p-5">
         <div className="flex flex-col items-start justify-between gap-3 md:flex-row md:items-center">
-          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+          <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-inset ring-slate-200/60">
             <button
               type="button"
               onClick={() => setMode('calendar')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 mode === 'calendar'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
+                  : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
               }`}
             >
               <CalendarIcon className="h-3.5 w-3.5" />
@@ -158,8 +158,8 @@ export function GlobalSchedulePage({
               onClick={() => setMode('timeline')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 mode === 'timeline'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
+                  : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
               }`}
             >
               <GanttChart className="h-3.5 w-3.5" />
@@ -170,8 +170,8 @@ export function GlobalSchedulePage({
               onClick={() => setMode('roadmap')}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
                 isRoadmap
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
+                  : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
               }`}
             >
               <MapIcon className="h-3.5 w-3.5" />
@@ -184,12 +184,12 @@ export function GlobalSchedulePage({
               type="button"
               aria-label="เดือนก่อนหน้า"
               onClick={() => setYearMonth((m) => shiftMonth(m, -1))}
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <span
-              className={`text-center text-sm font-bold text-slate-800 ${
+              className={`rounded-xl bg-gradient-to-r from-indigo-50 to-violet-50 px-3 py-1.5 text-center text-sm font-bold text-indigo-900 ring-1 ring-inset ring-indigo-100 ${
                 isRoadmap ? 'min-w-[210px]' : 'min-w-[136px]'
               }`}
             >
@@ -199,14 +199,14 @@ export function GlobalSchedulePage({
               type="button"
               aria-label="เดือนถัดไป"
               onClick={() => setYearMonth((m) => shiftMonth(m, 1))}
-              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100"
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => setYearMonth(getMonthYearStr(todayStr))}
-              className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+              className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-600/25 transition hover:from-indigo-500 hover:to-violet-500"
             >
               เดือนนี้
             </button>
@@ -214,8 +214,8 @@ export function GlobalSchedulePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 text-xs">
-          <span className="flex items-center gap-1 font-semibold text-slate-500">
-            <Filter className="h-3.5 w-3.5" />
+          <span className="flex items-center gap-1.5 font-semibold text-slate-500">
+            <span className="icon-chip h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600"><Filter className="h-3.5 w-3.5" /></span>
             ตัวกรอง:
           </span>
 
@@ -223,7 +223,7 @@ export function GlobalSchedulePage({
             aria-label="กรองโปรเจค"
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
           >
             <option value="all">ทุกโปรเจคของฉัน</option>
             {visibleProjects.map((p) => (
@@ -239,7 +239,7 @@ export function GlobalSchedulePage({
             aria-label="กรองสถานะ"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
           >
             <option value="all">ทุกสถานะ</option>
             <option value="todo">รอดำเนินการ</option>
@@ -252,7 +252,7 @@ export function GlobalSchedulePage({
             aria-label="กรองผู้รับผิดชอบ"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-medium text-slate-700"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
           >
             <option value="all">ทุกคนในทีม</option>
             {visibleTeamUsers.map((u) => (
@@ -270,17 +270,17 @@ export function GlobalSchedulePage({
         <>
           <RoadmapStats stats={milestoneStats} />
 
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div className="flex flex-col items-start justify-between gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+          <div className="surface overflow-hidden">
+            <div className="flex flex-col items-start justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 to-white p-4 sm:flex-row sm:items-center">
+              <div className="flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-inset ring-slate-200/60">
                 <button
                   type="button"
                   aria-pressed={roadmapView === 'gantt'}
                   onClick={() => setRoadmapView('gantt')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     roadmapView === 'gantt'
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
+                      : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
                   }`}
                 >
                   <GanttChart className="h-3.5 w-3.5" />
@@ -292,8 +292,8 @@ export function GlobalSchedulePage({
                   onClick={() => setRoadmapView('list')}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                     roadmapView === 'list'
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
+                      : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
                   }`}
                 >
                   <ListChecks className="h-3.5 w-3.5" />
@@ -306,8 +306,8 @@ export function GlobalSchedulePage({
                     onClick={() => setRoadmapView('board')}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
                       roadmapView === 'board'
-                        ? 'bg-white text-indigo-700 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200/70'
+                        : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
                     }`}
                   >
                     <Columns3 className="h-3.5 w-3.5" />
@@ -320,7 +320,7 @@ export function GlobalSchedulePage({
                 <button
                   type="button"
                   onClick={() => setMilestoneModal({ isOpen: true, milestone: null })}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+                  className="btn-primary text-xs"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>เพิ่ม Milestone ใหม่</span>
@@ -329,40 +329,40 @@ export function GlobalSchedulePage({
             </div>
 
             <div className="flex flex-col items-start justify-between gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center">
-              <div className="flex items-center gap-2 font-bold text-slate-800">
-                <CalendarIcon className="h-4 w-4 text-indigo-600" />
+              <div className="flex items-center gap-2.5 font-bold text-slate-800">
+                <span className="icon-chip h-8 w-8 bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30"><CalendarIcon className="h-4 w-4" /></span>
                 <span>กรอบเวลาแผนงาน: {getRoadmapRangeLabel(yearMonth)}</span>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
                 {MILESTONE_STATUS_ORDER.map((status) => (
-                  <span key={status} className="inline-flex items-center gap-1">
+                  <span key={status} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2 py-0.5 ring-1 ring-slate-200/70">
                     <span
-                      className={`h-2 w-2 rounded-full ${MILESTONE_STATUS_STYLES[status].dot}`}
+                      className={`h-2 w-2 rounded-full ring-2 ring-white ${MILESTONE_STATUS_STYLES[status].dot}`}
                     />
                     {MILESTONE_STATUS_LABELS[status]}
                   </span>
                 ))}
-                <span className="inline-flex items-center gap-1 font-semibold text-slate-600">
-                  <span className="h-3 border-l-2 border-dashed border-slate-400" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2 py-0.5 font-semibold text-rose-600 ring-1 ring-rose-100">
+                  <span className="h-3 border-l-2 border-dashed border-rose-400" />
                   วันนี้ ({formatThaiDateShort(todayStr)})
                 </span>
               </div>
             </div>
 
             {roadmapMilestones.length === 0 ? (
-              <p className="border-t border-slate-100 px-4 py-12 text-center text-sm text-slate-500">
+              <p className="empty-state m-4 py-12">
                 ยังไม่มี Milestone ในโปรเจคที่เลือก
               </p>
             ) : roadmapView === 'gantt' || (roadmapView === 'board' && !canViewPhaseBoard) ? (
-              <div className="border-t border-slate-200">
+              <div className="border-t border-slate-100">
                 <RoadmapBoard yearMonth={yearMonth} {...roadmapViewProps} />
               </div>
             ) : roadmapView === 'list' ? (
-              <div className="border-t border-slate-200">
+              <div className="border-t border-slate-100">
                 <RoadmapList {...roadmapViewProps} onDelete={handleDeleteMilestone} />
               </div>
             ) : (
-              <div className="border-t border-slate-200">
+              <div className="border-t border-slate-100">
                 <RoadmapPhaseBoard
                   {...roadmapViewProps}
                   onMovePhase={(milestone, phase) => void updateMilestone(milestone.id, { phase })}
@@ -388,7 +388,7 @@ export function GlobalSchedulePage({
 
       {/* Shared Calendar or Gantt Component */}
       {!isRoadmap && (
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="surface p-3 md:p-4">
         {mode === 'calendar' ? (
           <CalendarBoard
             yearMonth={yearMonth}

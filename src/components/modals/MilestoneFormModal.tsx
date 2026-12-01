@@ -18,7 +18,7 @@ interface MilestoneFormModalProps {
 }
 
 const FIELD_CLASS =
-  'w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold text-slate-800 outline-none focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-500';
+  'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none';
 
 export function MilestoneFormModal({
   isOpen,
@@ -161,11 +161,11 @@ export function MilestoneFormModal({
       subtitle="กำหนดเฟสงาน ผู้ดูแล และช่วงเวลาของโปรเจค"
       headerAccent={project?.color}
     >
-      <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5 text-xs">
         {formError && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700"
+            className="flex animate-fade-in items-center gap-2.5 rounded-xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50/60 px-3.5 py-2.5 text-sm font-medium text-rose-700 shadow-sm"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{formError}</span>
@@ -173,7 +173,7 @@ export function MilestoneFormModal({
         )}
 
         <div>
-          <label htmlFor="ms-project" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="ms-project" className="mb-1.5 block text-xs font-semibold text-slate-700">
             โปรเจค *
           </label>
           <select
@@ -195,7 +195,7 @@ export function MilestoneFormModal({
         </div>
 
         <div>
-          <label htmlFor="ms-title" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="ms-title" className="mb-1.5 block text-xs font-semibold text-slate-700">
             ชื่อ Milestone *
           </label>
           <input
@@ -209,7 +209,7 @@ export function MilestoneFormModal({
         </div>
 
         <div>
-          <label htmlFor="ms-phase" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="ms-phase" className="mb-1.5 block text-xs font-semibold text-slate-700">
             Phase
           </label>
           <select
@@ -228,7 +228,7 @@ export function MilestoneFormModal({
         </div>
 
         <div>
-          <label htmlFor="ms-owner" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="ms-owner" className="mb-1.5 block text-xs font-semibold text-slate-700">
             ผู้ดูแล *
           </label>
           <select
@@ -247,7 +247,7 @@ export function MilestoneFormModal({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="ms-start" className="mb-1 block font-semibold text-slate-700">
+            <label htmlFor="ms-start" className="mb-1.5 block text-xs font-semibold text-slate-700">
               วันเริ่มต้น *
             </label>
             <input
@@ -260,7 +260,7 @@ export function MilestoneFormModal({
             />
           </div>
           <div>
-            <label htmlFor="ms-end" className="mb-1 block font-semibold text-slate-700">
+            <label htmlFor="ms-end" className="mb-1.5 block text-xs font-semibold text-slate-700">
               วันสิ้นสุด *
             </label>
             <input
@@ -274,14 +274,14 @@ export function MilestoneFormModal({
             />
           </div>
         </div>
-        {datesFromTasks && <p className="text-xs text-slate-500">วันที่คำนวณจากช่วงวันของ Task ที่เชื่อมกับ Milestone นี้</p>}
+        {datesFromTasks && <p className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-indigo-700">วันที่คำนวณจากช่วงวันของ Task ที่เชื่อมกับ Milestone นี้</p>}
 
-        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-4">
+        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-5">
           {milestone ? (
             <button
               type="button"
               onClick={handleDelete}
-              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold text-rose-600 transition hover:bg-rose-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-transparent px-3 py-2 text-sm font-semibold text-rose-600 transition hover:border-rose-200 hover:bg-rose-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
               ลบ Milestone
@@ -293,14 +293,14 @@ export function MilestoneFormModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 transition hover:bg-slate-50"
+              className="btn-secondary"
             >
               ยกเลิก
             </button>
             <button
               type="submit"
               disabled={isSaving}
-              className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+              className="btn-primary px-5"
             >
               {milestone ? 'บันทึกการแก้ไข' : 'เพิ่ม Milestone'}
             </button>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, Trash2, X } from 'lucide-react';
+import { ListChecks, Search, Trash2, X } from 'lucide-react';
 import {
   calculateDaysBetween,
   formatThaiDateShort,
@@ -60,13 +60,16 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
   };
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="font-bold text-slate-800">รายการงาน</h3>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            แสดง {filteredTasks.length} จาก {tasks.length} งาน
-          </p>
+    <div className="surface overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <span aria-hidden="true" className="icon-chip bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30"><ListChecks className="h-5 w-5" /></span>
+          <div>
+            <h3 className="text-base font-bold tracking-tight text-slate-800">รายการงาน</h3>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              แสดง {filteredTasks.length} จาก {tasks.length} งาน
+            </p>
+          </div>
         </div>
         <div className="relative w-full sm:w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -76,7 +79,7 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="ค้นหางาน, Feature, รายละเอียด, ผู้รับผิดชอบ..."
             aria-label="ค้นหารายการงาน"
-            className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-9 text-xs text-slate-800 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2.5 pl-9 pr-9 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
           />
           {searchQuery && (
             <button
@@ -92,23 +95,23 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-600">
+          <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs font-semibold text-slate-500">
             <tr>
-              <th className="px-4 py-3">Module</th>
-              <th className="px-4 py-3">Task</th>
-              <th className="px-4 py-3">Feature</th>
-              <th className="px-4 py-3">ผู้รับผิดชอบ</th>
-              <th className="px-4 py-3">วันเริ่มต้น - กำหนดส่ง</th>
-              <th className="px-4 py-3">ระยะเวลา</th>
-              <th className="px-4 py-3">ความสำคัญ</th>
-              <th className="px-4 py-3">สถานะ</th>
-              <th className="px-4 py-3 text-right">การจัดการ</th>
+              <th className="whitespace-nowrap px-4 py-3">Module</th>
+              <th className="whitespace-nowrap px-4 py-3">Task</th>
+              <th className="whitespace-nowrap px-4 py-3">Feature</th>
+              <th className="whitespace-nowrap px-4 py-3">ผู้รับผิดชอบ</th>
+              <th className="whitespace-nowrap px-4 py-3">วันเริ่มต้น - กำหนดส่ง</th>
+              <th className="whitespace-nowrap px-4 py-3">ระยะเวลา</th>
+              <th className="whitespace-nowrap px-4 py-3">ความสำคัญ</th>
+              <th className="whitespace-nowrap px-4 py-3">สถานะ</th>
+              <th className="whitespace-nowrap px-4 py-3 text-right">การจัดการ</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredTasks.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={9} className="px-4 py-14 text-center text-sm text-slate-400">
                   {tasks.length === 0 ? 'ยังไม่มีงานในโปรเจคนี้' : `ไม่พบงานที่ตรงกับ “${searchQuery.trim()}”`}
                 </td>
               </tr>
@@ -126,20 +129,20 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
                   <tr
                     key={task.id}
                     onClick={() => onTaskClick(task.id)}
-                    className="cursor-pointer transition hover:bg-slate-50"
+                    className="cursor-pointer transition-colors hover:bg-indigo-50/40"
                   >
                     {first && <td
                       rowSpan={count}
-                      className="px-4 py-3 align-top font-semibold text-slate-800"
+                      className="border-r border-slate-100 bg-slate-50/40 px-4 py-3 align-top font-semibold text-slate-800"
                     >
                       <span>{task.module?.trim() || 'ไม่ได้ระบุ Module'}</span>
-                      <span className="mt-1 block text-[10px] font-medium text-slate-400">{count} งาน</span>
+                      <span className="mt-1.5 inline-block rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500 ring-1 ring-slate-200">{count} งาน</span>
                     </td>}
-                    <td className={`px-4 py-3 font-semibold ${overdue ? 'text-rose-600' : 'text-slate-800'}`}>
+                    <td className={`px-4 py-3.5 font-semibold ${overdue ? 'text-rose-600' : 'text-slate-800'}`}>
                       <div className="flex items-center gap-2">
                         <span>{task.title}</span>
                         {overdue && (
-                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                          <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
                             เลยกำหนด
                           </span>
                         )}
@@ -152,7 +155,7 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
                     </td>
                     <td className="px-4 py-3">
                       {task.feature?.trim() ? (
-                        <span className="inline-block rounded-lg bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700">
+                        <span className="inline-block rounded-lg bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 ring-1 ring-indigo-100">
                           {task.feature.trim()}
                         </span>
                       ) : (
@@ -191,7 +194,7 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
                           title="ลบงาน"
                           aria-label={`ลบงาน ${task.title}`}
                           onClick={() => setDeletingTask(task)}
-                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 hover:shadow-sm"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -223,14 +226,14 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
             <button
               type="button"
               onClick={() => setDeletingTask(null)}
-              className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600"
+              className="btn-secondary text-xs"
             >
               ยกเลิก
             </button>
             <button
               type="button"
               onClick={handleConfirmDelete}
-              className="rounded-xl bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700"
+              className="rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 px-4 py-2 font-semibold text-white shadow-md shadow-rose-600/25 transition hover:from-rose-500 hover:to-pink-500"
             >
               ยืนยันลบงาน
             </button>

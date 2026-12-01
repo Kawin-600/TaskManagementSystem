@@ -67,15 +67,15 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
       size="md"
     >
       <div className="space-y-4 text-xs">
-        <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-slate-600">
+        <div className="flex items-center justify-between rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-4 py-3 text-slate-600">
           <span className="flex items-center gap-2 font-semibold">
             <Users className="h-4 w-4 text-indigo-500" />
             สมาชิกที่เลือกอยู่
           </span>
-          <span className="font-bold text-slate-800">{selectedIds.length} คน</span>
+          <span className="rounded-full bg-white px-3 py-1 font-bold text-indigo-700 shadow-sm ring-1 ring-indigo-100">{selectedIds.length} คน</span>
         </div>
 
-        <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+        <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200/80 bg-white shadow-sm">
           {displayUsers.map((u) => {
             const isSupervisor = u.id === project.supervisorId;
             const checked = isSupervisor || selectedIds.includes(u.id);
@@ -84,8 +84,8 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
             return (
               <label
                 key={u.id}
-                className={`flex items-center justify-between px-3.5 py-2.5 ${
-                  canManage && !isSupervisor ? 'cursor-pointer hover:bg-slate-50' : ''
+                className={`flex items-center justify-between px-4 py-3 transition-colors ${
+                  canManage && !isSupervisor ? 'cursor-pointer hover:bg-indigo-50/40' : ''
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -95,7 +95,7 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
                       checked={checked}
                       disabled={isSupervisor}
                       onChange={() => toggleMember(u.id)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60"
+                      className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-indigo-600 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
                     />
                   )}
                   <AvatarCircle avatar={u.avatar} color={u.color} size="sm" />
@@ -108,7 +108,7 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
                 </span>
                 <span className="flex items-center gap-1.5">
                   {isSupervisor && (
-                    <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                    <span className="rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
                       หัวหน้าโปรเจค
                     </span>
                   )}
@@ -120,7 +120,7 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
         </div>
 
         {canManage && affectedTasksCount > 0 && (
-          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-800">
+          <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-orange-50/60 p-3.5 text-amber-800">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
             <span>
               งานของสมาชิกที่นำออกจำนวน <strong>{affectedTasksCount} งาน</strong> จะถูกโอนให้หัวหน้าโปรเจคโดยอัตโนมัติเมื่อบันทึก
@@ -128,11 +128,11 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
           </div>
         )}
 
-        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-3">
+        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 hover:bg-slate-50"
+            className="btn-secondary"
           >
             ปิด
           </button>
@@ -140,7 +140,7 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
             <button
               type="button"
               onClick={handleSave}
-              className="rounded-xl bg-indigo-600 px-5 py-2 font-semibold text-white shadow-sm hover:bg-indigo-700"
+              className="btn-primary px-5"
             >
               บันทึกสมาชิก
             </button>

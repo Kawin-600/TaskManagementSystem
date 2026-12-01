@@ -123,11 +123,11 @@ export function CreateTaskModal({
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="สร้างงานใหม่" subtitle="กำหนดรายละเอียด ผู้รับผิดชอบ และระยะเวลาดำเนินงาน">
-      <form onSubmit={handleSubmit} noValidate className="space-y-4 text-xs">
+      <form onSubmit={handleSubmit} noValidate className="space-y-5 text-xs">
         {formError && (
           <div
             role="alert"
-            className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700"
+            className="flex animate-fade-in items-center gap-2.5 rounded-xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50/60 px-3.5 py-2.5 text-sm font-medium text-rose-700 shadow-sm"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{formError}</span>
@@ -135,14 +135,14 @@ export function CreateTaskModal({
         )}
 
         <div>
-          <label htmlFor="create-task-project" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="create-task-project" className="mb-1.5 block text-xs font-semibold text-slate-700">
             โปรเจค *
           </label>
           <select
             id="create-task-project"
             value={effectiveProjectId}
             onChange={(e) => { setProjectId(e.target.value); setCollaboratorIds([]); }}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           >
             {visibleProjects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -153,7 +153,7 @@ export function CreateTaskModal({
         </div>
 
         <div>
-          <label htmlFor="create-task-title" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="create-task-title" className="mb-1.5 block text-xs font-semibold text-slate-700">
             Task *
           </label>
           <input
@@ -162,17 +162,17 @@ export function CreateTaskModal({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="เช่น พัฒนาหน้าชำระเงิน"
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 font-medium text-slate-800 outline-none focus:border-indigo-500"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           />
         </div>
 
         <div>
-          <label htmlFor="create-task-module" className="mb-1 block font-semibold text-slate-700">Module</label>
-          <input id="create-task-module" value={module} onChange={(e) => setModule(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-slate-800" />
+          <label htmlFor="create-task-module" className="mb-1.5 block text-xs font-semibold text-slate-700">Module</label>
+          <input id="create-task-module" value={module} onChange={(e) => setModule(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none" />
         </div>
 
         <div>
-          <label htmlFor="create-task-feature" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="create-task-feature" className="mb-1.5 block text-xs font-semibold text-slate-700">
             Feature
           </label>
           <input
@@ -181,16 +181,16 @@ export function CreateTaskModal({
             value={feature}
             onChange={(e) => setFeature(e.target.value)}
             placeholder="เช่น สมัครใช้งาน หรือ หน้าการเงิน"
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 font-medium text-slate-800 outline-none focus:border-indigo-500"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           />
         </div>
 
-        <p className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-[11px] leading-relaxed text-indigo-800">
+        <p className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-indigo-800">
           เมื่อสร้างงาน ระบบจะสร้าง Milestone ชื่อเดียวกันและวางไว้ใน “ยังไม่จัด Phase” เพื่อให้ย้ายไป Phase ที่ต้องการได้ทันที
         </p>
 
         <div>
-          <label htmlFor="create-task-desc" className="mb-1 block font-semibold text-slate-700">
+          <label htmlFor="create-task-desc" className="mb-1.5 block text-xs font-semibold text-slate-700">
             เพิ่มเติม
           </label>
           <textarea
@@ -199,13 +199,13 @@ export function CreateTaskModal({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="อธิบายรายละเอียดขอบเขตงาน..."
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 font-medium text-slate-800 outline-none focus:border-indigo-500"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           />
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="create-task-assignee" className="mb-1 block font-semibold text-slate-700">
+            <label htmlFor="create-task-assignee" className="mb-1.5 block text-xs font-semibold text-slate-700">
               {defaultUnassigned ? 'ผู้รับผิดชอบหลัก' : 'ผู้รับผิดชอบหลัก *'}
             </label>
             <select
@@ -213,7 +213,7 @@ export function CreateTaskModal({
               value={effectiveAssigneeId}
               disabled={currentUser.role === 'staff'}
               onChange={(e) => setAssigneeId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
             >
               {defaultUnassigned && currentUser.role !== 'staff' && (
                 <option value="">ยังไม่มอบหมาย</option>
@@ -225,19 +225,19 @@ export function CreateTaskModal({
               ))}
             </select>
             {defaultUnassigned && (
-              <p className="mt-1 text-[10px] text-slate-400">
+              <p className="mt-1.5 text-[11px] text-slate-400">
                 งานจะถูกสร้างไว้ในคอลัมน์ “ยังไม่มอบหมาย”
               </p>
             )}
             {currentUser.role === 'staff' && (
-              <p className="mt-1 text-[10px] text-slate-400">
+              <p className="mt-1.5 text-[11px] text-slate-400">
                 เจ้าหน้าที่สามารถสร้างงานให้ตนเองเท่านั้น
               </p>
             )}
           </div>
 
           <div>
-            <label htmlFor="create-task-priority" className="mb-1 block font-semibold text-slate-700">
+            <label htmlFor="create-task-priority" className="mb-1.5 block text-xs font-semibold text-slate-700">
               ความสำคัญ *
             </label>
             <select
@@ -245,7 +245,7 @@ export function CreateTaskModal({
               disabled={!canSetTaskPriority(currentUser)}
               value={priority}
               onChange={(e) => setPriority(e.target.value as TaskPriority)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-800"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
             >
               <option value="low">ต่ำ</option>
               <option value="medium">ปานกลาง</option>
@@ -256,10 +256,10 @@ export function CreateTaskModal({
         </div>
 
         <TaskCollaborators members={assignableMembers} ownerId={effectiveAssigneeId} selected={collaboratorIds} onChange={setCollaboratorIds} />
-        <div className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3.5">
+        <div className="space-y-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/60 p-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="create-task-start" className="mb-1 block font-semibold text-indigo-900">
+              <label htmlFor="create-task-start" className="mb-1.5 block text-xs font-semibold text-indigo-900">
                 วันเริ่มต้น (Start Date) *
               </label>
               <input
@@ -267,11 +267,11 @@ export function CreateTaskModal({
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 font-medium text-slate-800"
+                className="w-full rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50"
               />
             </div>
             <div>
-              <label htmlFor="create-task-due" className="mb-1 block font-semibold text-indigo-900">
+              <label htmlFor="create-task-due" className="mb-1.5 block text-xs font-semibold text-indigo-900">
                 วันกำหนดส่ง (Due Date) *
               </label>
               <input
@@ -279,39 +279,39 @@ export function CreateTaskModal({
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 font-medium text-slate-800"
+                className="w-full rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-1 text-xs font-semibold text-indigo-700">
+          <div className="flex items-center justify-between border-t border-indigo-100/80 pt-3 text-xs font-semibold text-indigo-700">
             <span className="flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5" />
               สรุประยะเวลาทำงาน:
             </span>
             {isInvalidDates ? (
-              <span className="rounded-full bg-rose-600 px-2.5 py-1 font-mono text-[11px] text-white">
+              <span className="rounded-full bg-gradient-to-r from-rose-500 to-pink-500 px-3 py-1 text-[11px] font-semibold text-white shadow-sm shadow-rose-500/30">
                 วันกำหนดส่งต้องไม่น้อยกว่าวันเริ่มต้น
               </span>
             ) : (
-              <span className="rounded-full bg-indigo-600 px-2.5 py-1 font-mono text-[11px] text-white">
+              <span className="rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 px-3 py-1 text-[11px] font-semibold text-white shadow-sm shadow-indigo-500/30">
                 {durationDays} วัน
               </span>
             )}
           </div>
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-4">
+        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-600 transition hover:bg-slate-50"
+            className="btn-secondary"
           >
             ยกเลิก
           </button>
           <button
             type="submit"
-            className="rounded-xl bg-indigo-600 px-5 py-2 font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+            className="btn-primary px-5"
           >
             บันทึกสร้างงาน
           </button>
