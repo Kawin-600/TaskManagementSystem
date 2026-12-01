@@ -15,7 +15,7 @@ export function telegramHeaders() {
 
 export async function requestTelegramSettings(
   userId: string,
-  action: 'status' | 'connect' | 'test' | 'clear' | 'digest',
+  action: 'status' | 'test' | 'clear' | 'digest',
   fields?: ReturnType<typeof buildTelegramDigest> & { simulated?: boolean },
   signal?: AbortSignal,
 ) {

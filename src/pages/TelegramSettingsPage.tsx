@@ -74,8 +74,6 @@ function LineSettings({ userId }: { userId: string }) {
 function TelegramSettings({ userId }: { userId: string }) {
   const [configured, setConfigured] = useState<boolean>();
   const [botConfigured, setBotConfigured] = useState(true);
-  const [connecting, setConnecting] = useState(false);
-  const [qrUrl, setQrUrl] = useState('');
   const [showGroupQr, setShowGroupQr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -85,50 +83,29 @@ function TelegramSettings({ userId }: { userId: string }) {
       .then((result) => {
         setConfigured(result.configured === true);
         setBotConfigured(result.botConfigured !== false);
-        if (result.configured && connecting && !result.pending) { setConnecting(false); setQrUrl(''); setFeedback('เชื่อมต่อ Telegram แล้ว'); }
       }).catch(() => { if (!controller.signal.aborted) { setConfigured(false); setFeedback('โหลดสถานะ Telegram ไม่สำเร็จ กรุณาตรวจสอบเซิร์ฟเวอร์แล้วลองใหม่'); } });
     void check();
-    const timer = connecting ? window.setInterval(() => void check(), 3000) : undefined;
-    return () => { controller.abort(); if (timer) window.clearInterval(timer); };
-  }, [userId, connecting]);
-  useEffect(() => {
-    if (!qrUrl) return;
-    const timer = window.setTimeout(() => {
-      setQrUrl(''); setConnecting(false); setFeedback('QR Code หมดอายุแล้ว กรุณาสร้างใหม่');
-    }, 600000);
-    return () => window.clearTimeout(timer);
-  }, [qrUrl]);
-  async function update(action: 'connect' | 'qr' | 'test' | 'clear') {
+    return () => controller.abort();
+  }, [userId]);
+  async function update(action: 'test' | 'clear') {
     setBusy(true); setFeedback('');
-    const tab = action === 'connect' ? window.open('', '_blank') : null;
     try {
-      const result = await requestTelegramSettings(userId, action === 'qr' ? 'connect' : action);
-      if (action === 'qr') {
-        setQrUrl(result.url); setConnecting(true);
-        setFeedback('สแกน QR Code ด้วยมือถือ แล้วกด Start ใน Telegram ลิงก์ใช้ได้ 10 นาที');
-      } else if (action === 'connect') {
-        setQrUrl('');
-        if (tab) tab.location.href = result.url; else window.location.href = result.url;
-        setConfigured(false); setConnecting(true);
-        setFeedback('กด Start ใน Telegram แล้วกลับมาหน้านี้ ลิงก์ใช้ได้ 10 นาที');
-      } else if (action === 'test') {
+      const result = await requestTelegramSettings(userId, action);
+      if (action === 'test') {
         setFeedback(result.result === 'accepted' ? 'ส่งข้อความทดสอบแล้ว' : 'ส่งข้อความทดสอบไม่สำเร็จ');
-      } else { setConfigured(false); setConnecting(false); setQrUrl(''); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
-    } catch (error) { tab?.close(); setFeedback(error instanceof Error ? error.message : 'เกิดข้อผิดพลาด'); }
+      } else { setConfigured(false); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
+    } catch (error) { setFeedback(error instanceof Error ? error.message : 'เกิดข้อผิดพลาด'); }
     finally { setBusy(false); }
   }
   return <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><h2 className="font-semibold text-slate-900">Telegram</h2>
     <p className="text-sm text-slate-600">{configured === undefined ? 'กำลังตรวจสอบ…' : configured ? 'เชื่อมต่อ Telegram แล้ว' : 'ยังไม่ได้เชื่อมต่อ Telegram'}</p>
     {!botConfigured && <p className="text-sm text-amber-700">ผู้ดูแลต้องตั้งค่า TELEGRAM_BOT_TOKEN บนเซิร์ฟเวอร์ก่อน</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ Telegram'}</button>
       <a href="https://t.me/+o1CnF_CPBCo4ZjBl" target="_blank" rel="noopener noreferrer" className="rounded-lg border border-indigo-300 px-4 py-2 text-sm font-medium text-indigo-700">เข้าร่วมกลุ่ม</a>
-      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="rounded-lg border border-indigo-300 px-4 py-2 text-sm font-medium text-indigo-700 disabled:opacity-50">QR Code ส่วนตัว</button>
       <button type="button" onClick={() => setShowGroupQr(value => !value)} aria-expanded={showGroupQr} className="rounded-lg border border-indigo-300 px-4 py-2 text-sm font-medium text-indigo-700">QR Code กลุ่ม</button>
       {configured && <><button type="button" disabled={busy} onClick={() => void update('test')} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">ส่งข้อความทดสอบ</button>
       <button type="button" disabled={busy} onClick={() => void update('clear')} className="rounded-lg border border-rose-200 px-3 py-2 text-sm text-rose-700 disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button></>}
     </div>
-    {qrUrl && <div className="inline-block rounded-lg border border-slate-200 bg-white p-4"><QRCodeSVG value={qrUrl} size={200} marginSize={2} title="QR Code สำหรับเชื่อมต่อ Telegram" /></div>}
     {showGroupQr && <div className="inline-block rounded-lg border border-slate-200 bg-white p-4"><QRCodeSVG value="https://t.me/+o1CnF_CPBCo4ZjBl" size={200} marginSize={2} title="QR Code เข้าร่วมกลุ่ม Telegram" /><p className="mt-2 text-center text-sm text-slate-600">สแกนเพื่อเข้าร่วมกลุ่ม</p></div>}
     <p role="status" className="text-sm text-slate-700">{feedback}</p>
   </div>;
