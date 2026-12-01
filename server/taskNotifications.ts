@@ -575,11 +575,13 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         if (!accountPath) return reply(400);
         const groupAction = typeof payload?.action === 'string' && ['group-status', 'group-remove', 'group-connect', 'group-projects'].includes(payload.action);
         let workspaceProjects: { id: string; name: string }[] = [];
+        let workspaceSnapshot: Record<string, unknown> = {};
         if (groupAction) {
           // Group management is admin-only. The API has no login session, so this checks the requested
           // userId against the workspace; it guards the UI, consistent with the rest of this API.
           if (!options.loadWorkspace || !options.groupAssistant) return reply(503, { error: 'group_service_unavailable' });
           const snapshot = await options.loadWorkspace();
+          workspaceSnapshot = snapshot;
           const users = snapshot[STORAGE_KEYS.users];
           if (!Array.isArray(users) || !users.some((user: User) => user?.id === payload?.userId && user.role === 'admin')) return reply(403);
           const projects = snapshot[STORAGE_KEYS.projects];
@@ -593,12 +595,15 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         if (payload?.action === 'group-status') {
           refreshGroupNames();
           for (const id of groups.keys()) void refreshGroupAdmins(id);
+          const taskflowNames = await linkedTaskflowNames(workspaceSnapshot).catch(() => new Map<number, string>());
           return reply(200, {
             count: groups.size,
             groups: [...groups].map(([id, config]) => ({
               id, name: config.name, managedByEnv: envGroupIds.has(id), projectIds: config.projectIds,
               memberCount: memberCounts.get(id) ?? null,
-              members: groupMembers.list(id).map(({ id: memberId, name, username, status, isBot }) => ({ id: memberId, name, username, status, isBot })),
+              members: groupMembers.list(id).map(({ id: memberId, name, username, status, isBot }) => ({
+                id: memberId, name, username, status, isBot, taskflowName: isBot ? null : taskflowNames.get(memberId) ?? null,
+              })),
             })),
             projects: workspaceProjects,
             botConfigured: Boolean(TELEGRAM_BOT_TOKEN), aiConfigured: Boolean(env.DEEPSEEK_API_KEY), groupReady: Boolean(options.groupAssistant),

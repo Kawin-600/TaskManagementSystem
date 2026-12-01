@@ -30,7 +30,7 @@ const groupStatus = {
   count: 1,
   groups: [{
     id: '-1', name: 'ทีม', managedByEnv: false, projectIds: ['p1'], memberCount: 5,
-    members: [{ id: 11, name: 'Alice', username: 'alice', status: 'admin' }, { id: 22, name: 'Bob', status: 'member' }],
+    members: [{ id: 11, name: 'Alice', username: 'alice', status: 'admin', taskflowName: 'นพดล ใจดี' }, { id: 22, name: 'Bob', status: 'member', taskflowName: null }],
   }],
   projects: [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }],
   botConfigured: true, aiConfigured: true, groupReady: true,
@@ -90,7 +90,7 @@ it('locks project checkboxes while saving and ignores a stale status poll', asyn
     return json({});
   }));
   const user = userEvent.setup();
-  await mountWithUser('u1', <AdminTelegramPage />);
+  await mountWithUser('u1', <AdminTelegramPage pollIntervalMs={300} />);
   await user.click(await screen.findByRole('checkbox', { name: 'Two' }));
   expect(screen.getByRole('checkbox', { name: 'One' })).toBeDisabled();
   expect(screen.getByRole('checkbox', { name: 'Two' })).toBeChecked();
@@ -102,3 +102,46 @@ it('locks project checkboxes while saving and ignores a stale status poll', asyn
   await waitFor(() => expect(screen.getByRole('checkbox', { name: 'One' })).not.toBeDisabled());
   expect(screen.getByRole('checkbox', { name: 'Two' })).toBeChecked();
 }, 10000);
+
+it('shows which TaskFlow user each member is linked to', async () => {
+  await mountWithUser('u1', <AdminTelegramPage />);
+  expect(await screen.findByText('TaskFlow: นพดล ใจดี')).toBeInTheDocument();
+  expect(screen.getByText('ยังไม่เชื่อม TaskFlow')).toBeInTheDocument();
+});
+
+it('polls every 15 s, and every 3 s while a connect command is waiting to be used', async () => {
+  const spy = vi.spyOn(window, 'setInterval');
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body ?? '{}'));
+    const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+    if (body.action === 'group-connect') return json({ command: '/connectgroup@taskbot abc' });
+    return json(groupStatus);
+  }));
+  await mountWithUser('u1', <AdminTelegramPage />);
+  await screen.findByText('ทีม');
+  expect(spy.mock.calls.map((call) => call[1])).toContain(15000);
+  expect(spy.mock.calls.map((call) => call[1])).not.toContain(3000);
+  await user.click(screen.getByRole('button', { name: 'สร้างคำสั่งเชื่อมกลุ่ม' }));
+  await screen.findByText('/connectgroup@taskbot abc');
+  await waitFor(() => expect(spy.mock.calls.map((call) => call[1])).toContain(3000));
+  spy.mockRestore();
+});
+
+it('asks before removing a group and shows why removal failed', async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body ?? '{}'));
+    requests.push(body);
+    if (body.action === 'group-remove') return { ok: false, status: 403, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => groupStatus };
+  }));
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await mountWithUser('u1', <AdminTelegramPage />);
+  await user.click(await screen.findByRole('button', { name: 'ยกเลิกการเชื่อมต่อกลุ่ม' }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(requests.some((body) => body.action === 'group-remove')).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'ยกเลิกการเชื่อมต่อกลุ่ม' }));
+  expect(await screen.findByText('เฉพาะผู้ดูแลระบบเท่านั้น')).toBeInTheDocument();
+  confirm.mockRestore();
+});

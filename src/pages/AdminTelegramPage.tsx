@@ -3,7 +3,7 @@ import { Bot } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { requestTelegramSettings } from '../services/telegramSettings';
 
-type GroupMember = { id: number; name: string; username?: string; status: 'member' | 'admin' | 'left'; isBot?: boolean };
+type GroupMember = { id: number; name: string; username?: string; status: 'member' | 'admin' | 'left'; isBot?: boolean; taskflowName?: string | null };
 type TelegramGroup = { id: string; name: string; managedByEnv: boolean; projectIds: string[]; memberCount: number | null; members: GroupMember[] };
 type GroupStatus = {
   count: number; groups: TelegramGroup[]; projects: { id: string; name: string }[];
@@ -44,7 +44,10 @@ function GroupCard({ group, projects, saving, onProjects, onRemove }: {
         {group.members.map((member) => <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
           <span className="min-w-0 break-words">{member.name}{member.username ? <span className="text-slate-500"> @{member.username}</span> : null}
             {member.status === 'admin' ? <span className="ml-1 text-xs text-violet-600">แอดมิน</span> : null}
-            {member.isBot ? <span className="ml-1 text-xs text-slate-500">บอท</span> : null}</span>
+            {member.isBot ? <span className="ml-1 text-xs text-slate-500">บอท</span> : null}
+            {!member.isBot && <span className={`block text-xs ${member.taskflowName ? 'text-emerald-700' : 'text-amber-700'}`}>
+              {member.taskflowName ? `TaskFlow: ${member.taskflowName}` : 'ยังไม่เชื่อม TaskFlow'}
+            </span>}</span>
           <code className="select-all rounded bg-slate-100 px-2 py-0.5 text-xs">{member.id}</code>
         </li>)}
       </ul> : <p className="mt-2 text-xs text-slate-500">ยังไม่มีข้อมูล ให้สมาชิกพิมพ์ข้อความในกลุ่ม</p>}
@@ -53,7 +56,11 @@ function GroupCard({ group, projects, saving, onProjects, onRemove }: {
   </article>;
 }
 
-export function AdminTelegramPage() {
+/** Status refresh interval: slow normally, fast while a connect command is waiting to be sent in a group. */
+const SLOW_POLL_MS = 15000;
+const FAST_POLL_MS = 3000;
+
+export function AdminTelegramPage({ pollIntervalMs }: { pollIntervalMs?: number } = {}) {
   const { currentUser } = useAuth();
   const userId = currentUser?.id ?? '';
   const [status, setStatus] = useState<GroupStatus>();
@@ -75,9 +82,9 @@ export function AdminTelegramPage() {
     }).catch((error) => { if (active) setFeedback(error instanceof Error ? error.message : 'ตรวจสอบสถานะกลุ่มไม่สำเร็จ'); });
     };
     check();
-    const timer = window.setInterval(check, 3000);
+    const timer = window.setInterval(check, pollIntervalMs ?? (command ? FAST_POLL_MS : SLOW_POLL_MS));
     return () => { active = false; window.clearInterval(timer); };
-  }, [userId]);
+  }, [userId, command, pollIntervalMs]);
 
   if (!currentUser) return null;
 
@@ -107,12 +114,13 @@ export function AdminTelegramPage() {
       setSavingGroups((current) => { const next = new Set(current); next.delete(groupId); return next; });
     }
   }
-  async function removeGroup(groupId: string) {
+  async function removeGroup(group: TelegramGroup) {
+    if (!window.confirm(`ยกเลิกการเชื่อมต่อกลุ่ม "${group.name || group.id}"? รายชื่อสมาชิกและโครงการที่ผูกไว้ของกลุ่มนี้จะถูกลบ`)) return;
     try {
-      await requestTelegramSettings(userId, 'group-remove', { groupId });
+      await requestTelegramSettings(userId, 'group-remove', { groupId: group.id });
       setStatus(await requestTelegramSettings(userId, 'group-status'));
       setFeedback('ยกเลิกการเชื่อมต่อกลุ่มแล้ว');
-    } catch { setFeedback('ยกเลิกการเชื่อมต่อกลุ่มไม่สำเร็จ กรุณาลองใหม่'); }
+    } catch (error) { setFeedback(error instanceof Error ? error.message : 'ยกเลิกการเชื่อมต่อกลุ่มไม่สำเร็จ กรุณาลองใหม่'); }
   }
 
   return (
@@ -130,7 +138,7 @@ export function AdminTelegramPage() {
         <p role="status" className="text-sm font-medium text-indigo-700 empty:hidden">{feedback}</p>
       </section>
       {status?.groups.map((group) => <GroupCard key={group.id} group={group} projects={status.projects} saving={savingGroups.has(group.id)}
-        onProjects={(projectIds) => void saveProjects(group.id, projectIds)} onRemove={() => void removeGroup(group.id)} />)}
+        onProjects={(projectIds) => void saveProjects(group.id, projectIds)} onRemove={() => void removeGroup(group)} />)}
     </div>
   );
 }

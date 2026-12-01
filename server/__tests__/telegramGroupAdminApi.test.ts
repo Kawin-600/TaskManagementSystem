@@ -144,3 +144,17 @@ it('only links project ids that also survive a reload', async () => {
     expect((await call({ userId: 'u1', action: 'group-status' })).body.projects.map((p: { id: string }) => p.id)).toEqual(['p1', 'p2']);
   } finally { workspace[STORAGE_KEYS.projects].pop(); }
 });
+
+it('reports the linked TaskFlow user of each known member', async () => {
+  const { call, groupFile } = await setup();
+  const dir = groupFile.slice(0, -'ai-groups.json'.length);
+  await writeFile(join(dir, `123e4567-e89b-42d3-a456-426614174000.${Buffer.from('u2').toString('hex')}.json`), JSON.stringify({ chatId: '11' }));
+  await writeFile(join(dir, 'group-members.json'), JSON.stringify({ '-1': [
+    { id: 11, name: 'Alice', status: 'member', firstSeen: 0, lastSeen: 0 }, { id: 12, name: 'Guest', status: 'member', firstSeen: 0, lastSeen: 0 },
+  ] }));
+  const status = await call({ userId: 'u1', action: 'group-status' });
+  expect(status.body.groups[0].members).toEqual([
+    { id: 11, name: 'Alice', status: 'member', taskflowName: 'Sup' },
+    { id: 12, name: 'Guest', status: 'member', taskflowName: null },
+  ]);
+});
