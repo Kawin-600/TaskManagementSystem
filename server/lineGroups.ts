@@ -120,20 +120,25 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     catch { console.error('LINE group reply failed'); }
   }
 
-  /** LINE user id → TaskFlow display name for linked members. */
-  async function taskflowNames() {
+  /** Workspace snapshot (null when unavailable), LINE user id → TaskFlow user id links, and LINE user id → TaskFlow name. */
+  async function taskflowData() {
+    let snapshot: Record<string, unknown> | null = null;
+    let links = new Map<string, string>();
     const names = new Map<string, string>();
-    if (!deps.loadWorkspace) return names;
+    if (!deps.loadWorkspace) return { snapshot, links, names };
     try {
-      const [links, workspace] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]);
-      const users = Array.isArray(workspace[STORAGE_KEYS.users]) ? workspace[STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
+      [links, snapshot] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]);
+      const users = Array.isArray(snapshot[STORAGE_KEYS.users]) ? snapshot[STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
       for (const [lineUserId, taskflowUserId] of links) {
         const name = users.find((user) => user.id === taskflowUserId)?.name;
         if (typeof name === 'string' && name) names.set(lineUserId, name);
       }
-    } catch { /* Show the roster without TaskFlow names. */ }
-    return names;
+    } catch { /* Answer and show the roster without TaskFlow data. */
+      snapshot = null; links = new Map(); names.clear();
+    }
+    return { snapshot, links, names };
   }
+  const taskflowNames = async () => (await taskflowData()).names;
 
   async function connect(event: any, groupId: string, code: string) {
     const expires = pendingCodes.get(code);
@@ -188,41 +193,25 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     return botName;
   }
 
-  /** Workspace snapshot (null when unavailable) with LINE user id → TaskFlow user id links. */
-  async function taskflowContext() {
-    let snapshot: Record<string, unknown> | null = null;
-    let links = new Map<string, string>();
-    if (deps.loadWorkspace) {
-      try { [links, snapshot] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]); } catch { snapshot = null; links = new Map(); }
-    }
-    return { snapshot, links };
-  }
-
   /** Records the user turn and, when the message addresses the bot, answers it from the group's linked projects. */
-  async function answer(event: any, groupId: string, text: string) {
+  async function answer(event: any, groupId: string) {
     const message = event.message;
     const userId = event.source?.userId;
     const epoch = groupEpochs.get(groupId) ?? 0;
     const { addressed, prompt } = lineTrigger(message, [await botDisplayName(), 'บอท'], (id) => sent.has(groupId, id));
+    if (!prompt) return; // Only a mention or the bot's name: nothing to ask.
     // Only an addressed message pays for the workspace lookup; ordinary chatter is stored with the LINE name alone.
-    const { snapshot, links } = addressed ? await taskflowContext() : { snapshot: null, links: new Map<string, string>() };
+    const { snapshot, links, names } = addressed ? await taskflowData() : { snapshot: null, links: new Map<string, string>(), names: new Map<string, string>() };
     const registered = isLineUserId(userId) ? members.list(groupId).find((member) => member.id === userId)?.name : undefined;
     const taskflowId = isLineUserId(userId) ? links.get(userId) : undefined;
-    const users = Array.isArray(snapshot?.[STORAGE_KEYS.users]) ? snapshot![STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
-    const taskflowName = taskflowId ? users.find((user) => user.id === taskflowId)?.name : undefined;
-    const label = lineSpeakerLabel(registered, userId, typeof taskflowName === 'string' ? taskflowName : undefined);
-    history.add(groupId, { role: 'user', content: userTurn(label, prompt || text) }, now());
+    const label = lineSpeakerLabel(registered, userId, isLineUserId(userId) ? names.get(userId) : undefined);
+    history.add(groupId, { role: 'user', content: userTurn(label, prompt) }, now());
     if (!addressed) return;
     const quoteToken = message.quoteToken;
     try {
       if (!deps.ai || !api) throw new Error('Missing AI configuration');
       let taskContext: string | null = null;
-      const names = new Map<string, string>();
       if (snapshot) {
-        for (const [lineUserId, id] of links) {
-          const name = users.find((user) => user.id === id)?.name;
-          if (typeof name === 'string' && name) names.set(lineUserId, name);
-        }
         const projectIds = groups.get(groupId)?.projectIds ?? [];
         try { if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, taskflowId); } catch { taskContext = null; }
       }
@@ -260,7 +249,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     }
     if (command) return showMembers(event, groupId);
     if (text.startsWith('/')) return;
-    await answer(event, groupId, text);
+    await answer(event, groupId);
   }
 
   return {

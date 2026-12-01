@@ -275,4 +275,22 @@ describe('LINE group answers', () => {
     expect(api.replies).toHaveLength(1);
     expect(ai.mock.calls[0][0].map((m) => m.content).join(' ')).toContain('ไม่ทราบชื่อ');
   });
+
+  it('a bare mention or bare bot name gets no AI call and no reply', async () => {
+    const ai = aiFake();
+    const { api, service } = await answerSetup(ai);
+    await service.handleEvent(text('@TaskBot', { mention: { mentionees: [{ index: 0, length: 8, isSelf: true }] } }));
+    await service.handleEvent(text('บอท'));
+    expect(ai).not.toHaveBeenCalled();
+    expect(api.replies).toHaveLength(0);
+  });
+
+  it('the history turn holds the stripped prompt, not the mention text', async () => {
+    const ai = aiFake();
+    const { service } = await answerSetup(ai);
+    await service.handleEvent(text('@TaskBot สรุปงาน', mention));
+    const joined = ai.mock.calls[0][0].map((m) => m.content).join(' ');
+    expect(joined).toContain(']: สรุปงาน');
+    expect(joined).not.toContain('@TaskBot');
+  });
 });
