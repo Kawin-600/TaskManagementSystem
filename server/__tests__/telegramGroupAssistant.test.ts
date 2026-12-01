@@ -110,10 +110,11 @@ it('answers a name call with tasks of linked projects only', async () => {
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
-  const system = deepseekBodies[0].messages[0].content as string;
-  expect(system).toContain('linked');
-  expect(system).not.toContain('secret');
-  expect(system).toContain('chat id: 11');
+  const data = deepseekBodies[0].messages[1].content as string;
+  expect(data).toContain('linked');
+  expect(data).not.toContain('secret');
+  expect(data).toContain('"chatId":11');
+  expect(deepseekBodies[0].messages[0].content).not.toContain('linked');
   expect(deepseekBodies[0].messages.at(-1).content).toContain('งานค้างมีอะไร');
   expect(sent[0].reply_parameters.message_id).toBe(5);
 });
@@ -143,8 +144,42 @@ it('moves a migrated group with its project links', async () => {
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
-  expect(deepseekBodies[0].messages[0].content).toContain('linked');
+  expect(deepseekBodies[0].messages[1].content).toContain('linked');
   const saved = JSON.parse(await readFile(join(storageDir, 'ai-groups.json'), 'utf8'));
   expect(Object.keys(saved)).toEqual(['-1007']);
   expect(saved['-1007'].projectIds).toEqual(['p1']);
+});
+
+it('maps group members to their linked TaskFlow users and keeps that data out of the system prompt', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  const ws = '123e4567-e89b-42d3-a456-426614174000';
+  await writeFile(join(storageDir, `${ws}.${Buffer.from('u1').toString('hex')}.json`), JSON.stringify({ chatId: '9176079538' }));
+  await writeFile(join(storageDir, `${ws}.${Buffer.from('u2').toString('hex')}.json`), JSON.stringify({ chatId: '8122652295' }));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1', 'p2'] } }));
+  const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+  const { sent, deepseekBodies } = fakeTelegram([[
+    { update_id: 1, message: { message_id: 1, chat: group, from: { id: 9176079538, first_name: 'Pertuch', last_name: 'Kogbang' }, text: 'สวัสดี' } },
+    { update_id: 2, message: { message_id: 2, chat: group, from: { id: 5, first_name: 'Guest' }, text: 'hi' } },
+    { update_id: 3, message: { message_id: 3, chat: group, from: { id: 8122652295, first_name: 'Robin', last_name: 'Bird' }, text: 'บอท งานของ Pertuch มีอะไร' } },
+    { update_id: 4, message: { message_id: 4, chat: group, from: { id: 8122652295, first_name: 'Robin', last_name: 'Bird' }, text: '/members' } },
+  ]]);
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
+
+  const [system, data] = deepseekBodies[0].messages;
+  expect(system.role).toBe('system');
+  expect(system.content).not.toContain('Pertuch');
+  expect(system.content).not.toContain('linked');
+  expect(data.role).toBe('user');
+  const json = JSON.parse(data.content.slice(data.content.indexOf('{'), data.content.indexOf('\n\n')));
+  expect(json.members).toEqual(expect.arrayContaining([
+    { name: 'Pertuch Kogbang', chatId: 9176079538, taskflow: 'A' },
+    { name: 'Robin Bird', chatId: 8122652295, taskflow: 'B' },
+    { name: 'Guest', chatId: 5, taskflow: null },
+  ]));
+  expect(json.tasks.asker).toBe('B');
+  expect(sent[1].text).toContain('Pertuch Kogbang — chat id: 9176079538 — TaskFlow: A');
+  expect(sent[1].text).toContain('Guest — chat id: 5 — ยังไม่เชื่อม TaskFlow');
 });

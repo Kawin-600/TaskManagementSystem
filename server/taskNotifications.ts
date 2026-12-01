@@ -9,7 +9,7 @@ import { getVisibleTasks } from '../src/domain/rbac';
 import type { Project, Task, User } from '../src/types/models';
 import {
   GroupChatHistory, GroupMemberRegistry, buildGroupMessages, buildGroupTaskContext, groupSystemPrompt, markdownToTelegramHtml,
-  memberRoster, memberStatus, nameCall, speakerLabel, splitTelegramText, stripSpeakerPrefix, userTurn,
+  groupDataMessage, memberRoster, memberStatus, nameCall, rosterForPrompt, speakerLabel, splitTelegramText, stripSpeakerPrefix, userTurn,
 } from './telegramGroupChat';
 import { parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 import { createJsonWriter } from './jsonFileQueue';
@@ -74,6 +74,33 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     }
     return matches.size === 1 ? [...matches][0] : null;
   }
+  /**
+   * Telegram chat id → TaskFlow display name for every personally linked account (one directory scan).
+   * A chat linked to more than one TaskFlow user is left out, like `linkedUser`.
+   */
+  async function linkedTaskflowNames(snapshot?: Record<string, unknown>): Promise<Map<number, string>> {
+    const usersByChat = new Map<string, Set<string>>();
+    const add = (chatId: string, userId: string) => usersByChat.set(chatId, (usersByChat.get(chatId) ?? new Set()).add(userId));
+    for (const [userId, chatId] of personalChats) add(chatId, userId);
+    try {
+      for (const file of await readdir(storage)) {
+        if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[a-f0-9]+\.json$/.test(file)) continue;
+        try {
+          const saved = JSON.parse(await readFile(resolve(storage, file), 'utf8'));
+          if (typeof saved.chatId === 'string') add(saved.chatId, Buffer.from(file.split('.')[1], 'hex').toString('utf8'));
+        } catch { /* Ignore an unavailable or invalid account file. */ }
+      }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const workspace = snapshot ?? (options.loadWorkspace ? await options.loadWorkspace() : {});
+    const users = Array.isArray(workspace[STORAGE_KEYS.users]) ? workspace[STORAGE_KEYS.users] as User[] : [];
+    const names = new Map<number, string>();
+    for (const [chatId, userIds] of usersByChat) {
+      if (userIds.size !== 1) continue;
+      const name = users.find((user) => user.id === [...userIds][0])?.name;
+      if (name && /^[1-9]\d{0,15}$/.test(chatId)) names.set(Number(chatId), name);
+    }
+    return names;
+  }
   const groupHistory = new GroupChatHistory();
   /** Bumped whenever a group's links or identity change; an answer started under an older epoch is dropped. */
   const groupEpochs = new Map<string, number>();
@@ -126,7 +153,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     if (member) changed = groupMembers.record(chatId, member.user, memberStatus(member.status)) || changed;
     if (changed) membersDirty = true;
   }
-  const groupRoster = (chatId: string) => memberRoster(groupMembers.list(chatId), memberCounts.get(chatId));
+  const groupRoster = async (chatId: string) => {
+    let names = new Map<number, string>();
+    try { names = await linkedTaskflowNames(); } catch { /* Show the roster without TaskFlow names. */ }
+    return memberRoster(groupMembers.list(chatId), memberCounts.get(chatId), options.loadWorkspace ? names : undefined);
+  };
   /** Group → supergroup migration: Telegram gives the group a new id; keep its links, members and connection. */
   async function migrateGroup(fromChatId: string, toChatId: string) {
     const config = groups.get(fromChatId);
@@ -179,16 +210,24 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');
       await refreshGroupAdmins(chatId);
       let taskContext: string | null = null;
+      let taskflowNames = new Map<number, string>();
       const epoch = groupEpochs.get(chatId) ?? 0;
       const projectIds = groups.get(chatId)?.projectIds ?? [];
-      if (projectIds.length && options.loadWorkspace) {
-        try { taskContext = buildGroupTaskContext(await options.loadWorkspace(), projectIds, await linkedUser(String(sender))); }
-        catch { taskContext = null; }
+      if (options.loadWorkspace) {
+        try {
+          const snapshot = await options.loadWorkspace();
+          taskflowNames = await linkedTaskflowNames(snapshot);
+          if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, await linkedUser(String(sender)));
+        } catch { taskContext = null; }
       }
-      const system = groupSystemPrompt(message.chat.title ?? '', { roster: groupRoster(chatId), taskContext });
+      const known = groupMembers.list(chatId);
+      const data = groupDataMessage({
+        members: rosterForPrompt(known, taskflowNames), membersKnown: known.length, memberCount: memberCounts.get(chatId), taskContext,
+      });
+      const system = groupSystemPrompt(message.chat.title ?? '', { hasRoster: true, hasTasks: Boolean(taskContext) });
       const response = await fetch('https://api.deepseek.com/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
-        body: JSON.stringify({ model: 'deepseek-flash', messages: buildGroupMessages(system, groupHistory.get(chatId)),
+        body: JSON.stringify({ model: 'deepseek-flash', messages: buildGroupMessages(system, groupHistory.get(chatId), data),
           thinking: { type: 'disabled' }, max_tokens: 2500, temperature: 0.7 }), signal: AbortSignal.timeout(45000),
       });
       if (!response.ok) throw new Error('AI request failed');
@@ -219,7 +258,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     if (!isPrivate && /^\/members(?:@\w+)?\s*$/i.test(message.text.trim())) {
       const chatId = String(message.chat.id);
       await refreshGroupAdmins(chatId, true);
-      await sendRich(message.chat.id, `${groupRoster(chatId)}\n\n*บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่ม เข้ากลุ่มหลังบอท หรือเป็นแอดมิน*`, message.message_id);
+      await sendRich(message.chat.id, `${await groupRoster(chatId)}\n\n*บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่ม เข้ากลุ่มหลังบอท หรือเป็นแอดมิน*`, message.message_id);
       return;
     }
     if (message.text.trim().startsWith('/')) return;
