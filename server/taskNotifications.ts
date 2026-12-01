@@ -4,13 +4,15 @@ import { resolve } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { taskNotificationMessages, type TaskNotificationEvent } from '../src/domain/taskNotifications';
 import { telegramDigestLabels, telegramDigestLimit } from '../src/domain/telegramDigest';
+import type { Task } from '../src/types/models';
 
-export function taskNotifications(env: Record<string, string>): Plugin {
+export function taskNotifications(env: Record<string, string>, loadTasks?: () => Promise<Task[]>): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
   const storage = resolve('.taskflow-notifications');
   type TelegramAccount = { token: string; chatId: string };
   const pending = new Map<string, { path: string; expires: number }>();
+  const groupPath = resolve(storage, 'telegram-group.json');
   const linePending = new Map<string, { path: string; nonce: string; expires: number }>();
   let offset = 0;
   let polling: Promise<void> | undefined;
@@ -26,10 +28,55 @@ export function taskNotifications(env: Record<string, string>): Plugin {
   async function receiveUpdates() {
     if (polling) return polling;
     polling = (async () => {
-      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message'] });
+      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'my_chat_member'] });
       for (const update of updates) {
         offset = Math.max(offset, update.update_id + 1);
+        const membership = update.my_chat_member;
+        if ((membership?.chat?.type === 'group' || membership?.chat?.type === 'supergroup') &&
+            Number.isSafeInteger(membership.chat.id) && membership.chat.id < 0 &&
+            ['member', 'administrator'].includes(membership.new_chat_member?.status) &&
+            ['left', 'kicked'].includes(membership.old_chat_member?.status)) {
+          await linkFirstGroup(String(membership.chat.id));
+        }
         const message = update.message;
+        if ((message?.chat?.type === 'group' || message?.chat?.type === 'supergroup') && Number.isSafeInteger(message.chat.id) && message.chat.id < 0 && typeof message.text === 'string') {
+          const command = /^\/(tasks|status)(?:@\w+)?\s*$/i.exec(message.text);
+          if (command) {
+            const chatId = String(message.chat.id);
+            let reply = '';
+            {
+              const linked = await linkFirstGroup(chatId);
+              if (!linked) reply = 'บอตเชื่อมต่อกับกลุ่มอื่นอยู่แล้ว';
+              else if (!loadTasks) reply = 'ระบบข้อมูลงานยังไม่พร้อม';
+              else {
+                const tasks = await loadTasks();
+                if (command[1].toLowerCase() === 'status') {
+                  const count = (status: Task['status']) => tasks.filter(task => task.status === status).length;
+                  reply = `📊 สรุปงานทั้งหมด ${tasks.length} งาน\n\n📋 รอดำเนินการ  ${count('todo')}\n🔄 กำลังทำ  ${count('in_progress')}\n🔍 รอตรวจ  ${count('review')}\n✅ เสร็จแล้ว  ${count('completed')}`;
+                } else {
+                  const open = tasks.filter(task => task.status !== 'completed');
+                  const statuses: Record<Task['status'], string> = { todo: 'รอดำเนินการ', in_progress: 'กำลังทำ', review: 'รอตรวจ', completed: 'เสร็จแล้ว' };
+                  const priorities: Record<Task['priority'], string> = { low: 'ต่ำ', medium: 'ปานกลาง', high: 'สูง', urgent: 'เร่งด่วน' };
+                  const cards = open.slice(0, 15).map((task, i) => [
+                    `📌 ${i + 1}. ${String(task.title).replace(/\s+/g, ' ').slice(0, 100)}`,
+                    `   สถานะ: ${statuses[task.status] || 'ไม่ระบุ'}`,
+                    `   ความสำคัญ: ${priorities[task.priority] || 'ไม่ระบุ'}`,
+                    `   กำหนดส่ง: ${task.dueDate || 'ไม่ระบุ'}`,
+                  ].join('\n'));
+                  reply = [`📋 งานที่ยังไม่เสร็จ ${open.length} งาน`, ...(cards.length ? cards : ['🎉 ไม่มีงานค้าง']), ...(open.length > 15 ? ['ดูรายการทั้งหมดในเว็บ'] : [])].join('\n\n');
+                }
+              }
+            }
+            await api('sendMessage', { chat_id: chatId, text: reply }).catch(() => console.warn('Unable to reply to Telegram group'));
+            continue;
+          }
+        }
+        if ((message?.chat?.type === 'group' || message?.chat?.type === 'supergroup') &&
+            Number.isSafeInteger(message.chat.id) && message.chat.id < 0 &&
+            typeof message.text === 'string' && /^\/(?:start|help)(?:@\w+)?(?:\s|$)/i.test(message.text)) {
+          await api('sendMessage', { chat_id: message.chat.id, text: 'TaskFlow Bot\n/tasks — ดูงานที่ยังไม่เสร็จ\n/status — สรุปสถานะงาน' }).catch(() => console.warn('Unable to reply to Telegram group'));
+          continue;
+        }
         const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
         const request = match && pending.get(match[1]);
         if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||
@@ -45,6 +92,14 @@ export function taskNotifications(env: Record<string, string>): Plugin {
       for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
     })().finally(() => { polling = undefined; });
     return polling;
+  }
+  async function linkFirstGroup(chatId: string): Promise<boolean> {
+    await mkdir(storage, { recursive: true, mode: 0o700 });
+    try { await writeFile(groupPath, JSON.stringify({ chatId }), { mode: 0o600, flag: 'wx' }); return true; }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      return JSON.parse(await readFile(groupPath, 'utf8')).chatId === chatId;
+    }
   }
   async function readAccount(path: string): Promise<TelegramAccount | null> {
     try {
@@ -328,7 +383,13 @@ export function taskNotifications(env: Record<string, string>): Plugin {
   return {
     name: 'local-task-notifications',
     config: () => ({ server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.taskflow-notifications/**'] } } }),
-    configureServer(server) { server.middlewares.use(middleware); },
+    configureServer(server) {
+      server.middlewares.use(middleware);
+      if (TELEGRAM_BOT_TOKEN) {
+        const timer = setInterval(() => { void receiveUpdates().catch(() => console.warn('Unable to receive Telegram updates')); }, 3000);
+        timer.unref();
+      }
+    },
     configurePreviewServer(server) { server.middlewares.use(middleware); },
   };
 }

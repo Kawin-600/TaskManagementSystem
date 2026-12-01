@@ -46,7 +46,10 @@ app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) =
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
-for (const plugin of [oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env)] as Plugin[]) {
+for (const plugin of [oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, async () => {
+  const saved = await store.load();
+  return Array.isArray(saved[STORAGE_KEYS.tasks]) ? saved[STORAGE_KEYS.tasks] : [];
+})] as Plugin[]) {
   const hook = plugin.configureServer;
   if (typeof hook === 'function') hook({ middlewares: app } as never);
 }
