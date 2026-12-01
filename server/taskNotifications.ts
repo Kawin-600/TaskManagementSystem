@@ -12,6 +12,7 @@ import {
   memberRoster, memberStatus, nameCall, speakerLabel, splitTelegramText, stripSpeakerPrefix, userTurn,
 } from './telegramGroupChat';
 import { parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
+import { createJsonWriter } from './jsonFileQueue';
 
 export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
@@ -37,27 +38,25 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       }).catch(() => { groupNamesRequested.delete(id); });
     }
   }
-  /** Writes JSON atomically (temporary file + rename) inside the storage directory. */
-  async function writeJson(path: string, data: unknown) {
-    await mkdir(storage, { recursive: true, mode: 0o700 });
-    const temporary = resolve(storage, `${randomUUID()}.tmp`);
-    try {
-      await writeFile(temporary, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
-      await rename(temporary, path);
-    } finally { await rm(temporary, { force: true }); }
-  }
+  /** Atomic JSON writes, one at a time per file, snapshotting state when each write runs. */
+  const writeJson = createJsonWriter(storage);
   const groupPath = resolve(storage, 'ai-groups.json');
   const groupPending = new Map<string, number>();
   let groupsLoaded = false;
   async function loadGroups() {
     if (groupsLoaded) return;
     try {
-      for (const [id, config] of parseGroupFile(JSON.parse(await readFile(groupPath, 'utf8')))) groups.set(id, config);
+      for (const [id, config] of parseGroupFile(JSON.parse(await readFile(groupPath, 'utf8')))) {
+        // An env group stays connected only while the environment still lists it.
+        if (config.fromEnv && !envGroupIds.has(id)) continue;
+        const { fromEnv: _fromEnv, ...rest } = config;
+        groups.set(id, rest);
+      }
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     groupsLoaded = true;
   }
   async function saveGroups() {
-    await writeJson(groupPath, serializeGroupFile(groups, envGroupIds));
+    await writeJson(groupPath, () => serializeGroupFile(groups, envGroupIds));
   }
   let botUsername = '';
   let botFirstName = '';
@@ -76,6 +75,13 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     return matches.size === 1 ? [...matches][0] : null;
   }
   const groupHistory = new GroupChatHistory();
+  /** Bumped whenever a group's links or identity change; an answer started under an older epoch is dropped. */
+  const groupEpochs = new Map<string, number>();
+  /** Forgets a group's conversation and invalidates answers that are still being written. */
+  function resetGroupConversation(chatId: string) {
+    groupHistory.clear(chatId);
+    groupEpochs.set(chatId, (groupEpochs.get(chatId) ?? 0) + 1);
+  }
   const groupMembers = new GroupMemberRegistry();
   const membersPath = resolve(storage, 'group-members.json');
   const memberCounts = new Map<string, number>();
@@ -91,7 +97,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   async function saveMembers() {
     if (!membersDirty) return;
     membersDirty = false;
-    try { await writeJson(membersPath, groupMembers.toJSON()); }
+    try { await writeJson(membersPath, () => groupMembers.toJSON()); }
     catch (error) { membersDirty = true; throw error; }
   }
   /** Seeds the registry with the group's admins and refreshes the member count (at most every 30 minutes unless forced). */
@@ -128,7 +134,8 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     groups.delete(fromChatId);
     groups.set(toChatId, { ...config, projectIds: [...new Set([...(groups.get(toChatId)?.projectIds ?? []), ...config.projectIds])] });
     groupMembers.move(fromChatId, toChatId);
-    groupHistory.clear(fromChatId);
+    resetGroupConversation(fromChatId);
+    resetGroupConversation(toChatId);
     const count = memberCounts.get(fromChatId);
     memberCounts.delete(fromChatId);
     if (count !== undefined) memberCounts.set(toChatId, count);
@@ -172,6 +179,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');
       await refreshGroupAdmins(chatId);
       let taskContext: string | null = null;
+      const epoch = groupEpochs.get(chatId) ?? 0;
       const projectIds = groups.get(chatId)?.projectIds ?? [];
       if (projectIds.length && options.loadWorkspace) {
         try { taskContext = buildGroupTaskContext(await options.loadWorkspace(), projectIds, await linkedUser(String(sender))); }
@@ -188,6 +196,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       const raw = result.choices?.[0]?.message?.content;
       const answer = typeof raw === 'string' ? stripSpeakerPrefix(raw) : '';
       if (!answer) throw new Error('Empty AI response');
+      if ((groupEpochs.get(chatId) ?? 0) !== epoch) {
+        // The group's project links changed while this answer was written; it may quote a project that is no longer linked.
+        await api('sendMessage', { chat_id: message.chat.id, text: 'การตั้งค่าโครงการของกลุ่มนี้เพิ่งเปลี่ยน กรุณาถามใหม่อีกครั้ง', reply_parameters: { message_id: message.message_id } }).catch(() => {});
+        return;
+      }
       groupHistory.add(chatId, { role: 'assistant', content: answer });
       await sendRich(message.chat.id, answer, message.message_id);
     } catch {
@@ -530,7 +543,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
           const changed = projectIds.length !== config.projectIds.length || projectIds.some((id) => !config.projectIds.includes(id));
           config.projectIds = projectIds;
           // Earlier answers may quote a project that is no longer linked; forget them.
-          if (changed) groupHistory.clear(groupId as string);
+          if (changed) resetGroupConversation(groupId as string);
           await saveGroups();
           return reply(200, { projectIds });
         }
@@ -538,7 +551,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
           if (typeof payload.groupId !== 'string' || !/^-\d+$/.test(payload.groupId) || !groups.has(payload.groupId)) return reply(400);
           if (envGroupIds.has(payload.groupId)) return reply(409, { error: 'configured_in_environment' });
           groups.delete(payload.groupId);
-          groupHistory.clear(payload.groupId);
+          resetGroupConversation(payload.groupId);
           groupMembers.forget(payload.groupId);
           memberCounts.delete(payload.groupId);
           membersDirty = true;

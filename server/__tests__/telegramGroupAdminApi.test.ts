@@ -78,3 +78,37 @@ it('removing a group forgets its links', async () => {
   expect(await call({ userId: 'u1', action: 'group-remove', groupId: '-1' })).toEqual({ status: 200, body: { removed: true } });
   expect(JSON.parse(await readFile(groupFile, 'utf8'))).toEqual({});
 });
+
+it('does not keep an env group connected after it is removed from the environment', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, result: {} }) })));
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-api-'));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-9': { name: 'Env', projectIds: ['p1'], fromEnv: true } }));
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  let handler: any;
+  (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ userId: 'u1', action: 'group-status' }))]), {
+    url: '/api/task-notifications/telegram', method: 'POST',
+    headers: { host: 'localhost:5173', 'x-taskflow-workspace': '123e4567-e89b-42d3-a456-426614174000', 'content-type': 'application/json' },
+    socket: { remoteAddress: '127.0.0.1' },
+  });
+  let text = '';
+  await handler(req, { writeHead: vi.fn(), end: (data?: string) => { text = data ?? ''; } }, vi.fn());
+  expect(JSON.parse(text).groups).toEqual([]);
+});
+
+it('keeps env group links across restarts while the env still lists it', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, result: {} }) })));
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-api-'));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-9': { name: 'Env', projectIds: ['p1'], fromEnv: true } }));
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: '-9' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  let handler: any;
+  (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ userId: 'u1', action: 'group-status' }))]), {
+    url: '/api/task-notifications/telegram', method: 'POST',
+    headers: { host: 'localhost:5173', 'x-taskflow-workspace': '123e4567-e89b-42d3-a456-426614174000', 'content-type': 'application/json' },
+    socket: { remoteAddress: '127.0.0.1' },
+  });
+  let text = '';
+  await handler(req, { writeHead: vi.fn(), end: (data?: string) => { text = data ?? ''; } }, vi.fn());
+  expect(JSON.parse(text).groups).toMatchObject([{ id: '-9', managedByEnv: true, projectIds: ['p1'] }]);
+});

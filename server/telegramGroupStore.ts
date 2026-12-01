@@ -1,6 +1,7 @@
 // File format of `ai-groups.json`: connected Telegram groups and the TaskFlow projects linked to each.
 
-export type GroupConfig = { name: string; projectIds: string[] };
+/** `fromEnv` marks a group connected through TELEGRAM_AI_GROUP_IDS whose links are stored here. */
+export type GroupConfig = { name: string; projectIds: string[]; fromEnv?: true };
 
 const groupId = /^-\d+$/;
 const projectId = /^[A-Za-z0-9_-]{1,64}$/;
@@ -20,8 +21,11 @@ export function parseGroupFile(data: unknown): Map<string, GroupConfig> {
     if (!groupId.test(id)) continue;
     if (typeof value === 'string') groups.set(id, { name: value.slice(0, 150), projectIds: [] });
     else if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const entry = value as { name?: unknown; projectIds?: unknown };
-      groups.set(id, { name: typeof entry.name === 'string' ? entry.name.slice(0, 150) : '', projectIds: projectIdsOf(entry.projectIds) });
+      const entry = value as { name?: unknown; projectIds?: unknown; fromEnv?: unknown };
+      groups.set(id, {
+        name: typeof entry.name === 'string' ? entry.name.slice(0, 150) : '', projectIds: projectIdsOf(entry.projectIds),
+        ...(entry.fromEnv === true ? { fromEnv: true as const } : {}),
+      });
     }
   }
   return groups;
@@ -31,5 +35,5 @@ export function parseGroupFile(data: unknown): Map<string, GroupConfig> {
 export function serializeGroupFile(groups: Map<string, GroupConfig>, envIds: Set<string>): Record<string, GroupConfig> {
   return Object.fromEntries([...groups]
     .filter(([id, config]) => !envIds.has(id) || config.projectIds.length > 0)
-    .map(([id, config]) => [id, { name: config.name, projectIds: [...config.projectIds] }]));
+    .map(([id, config]) => [id, { name: config.name, projectIds: [...config.projectIds], ...(envIds.has(id) ? { fromEnv: true as const } : {}) }]));
 }

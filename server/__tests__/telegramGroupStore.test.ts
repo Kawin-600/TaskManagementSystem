@@ -12,5 +12,9 @@ it('reads new, old object and array formats', () => {
 
 it('writes env groups only when they have links', () => {
   const groups = new Map([['-1', { name: 'A', projectIds: [] }], ['-9', { name: 'Env', projectIds: [] }], ['-8', { name: 'Env2', projectIds: ['p1'] }]]);
-  expect(serializeGroupFile(groups, new Set(['-9', '-8']))).toEqual({ '-1': { name: 'A', projectIds: [] }, '-8': { name: 'Env2', projectIds: ['p1'] } });
+  expect(serializeGroupFile(groups, new Set(['-9', '-8']))).toEqual({ '-1': { name: 'A', projectIds: [] }, '-8': { name: 'Env2', projectIds: ['p1'], fromEnv: true } });
+});
+
+it('keeps the env marker when reading', () => {
+  expect([...parseGroupFile({ '-8': { name: 'E', projectIds: ['p1'], fromEnv: true } })]).toEqual([['-8', { name: 'E', projectIds: ['p1'], fromEnv: true }]]);
 });

@@ -77,3 +77,28 @@ it('personal Telegram page no longer shows group settings', async () => {
   expect(screen.queryByText('ถาม AI ในกลุ่ม Telegram')).not.toBeInTheDocument();
   expect(requests.some((body) => body.action === 'group-status')).toBe(false);
 });
+
+it('locks project checkboxes while saving and ignores a stale status poll', async () => {
+  let releaseSave!: () => void;
+  const saveDone = new Promise<void>((resolve) => { releaseSave = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body ?? '{}'));
+    requests.push(body);
+    const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+    if (body.action === 'group-status') return json(groupStatus);
+    if (body.action === 'group-projects') { await saveDone; return json({ projectIds: body.projectIds }); }
+    return json({});
+  }));
+  const user = userEvent.setup();
+  await mountWithUser('u1', <AdminTelegramPage />);
+  await user.click(await screen.findByRole('checkbox', { name: 'Two' }));
+  expect(screen.getByRole('checkbox', { name: 'One' })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: 'Two' })).toBeChecked();
+  const polls = requests.filter((body) => body.action === 'group-status').length;
+  await waitFor(() => expect(requests.filter((body) => body.action === 'group-status').length).toBeGreaterThan(polls), { timeout: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByRole('checkbox', { name: 'Two' })).toBeChecked();
+  releaseSave();
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'One' })).not.toBeDisabled());
+  expect(screen.getByRole('checkbox', { name: 'Two' })).toBeChecked();
+}, 10000);
