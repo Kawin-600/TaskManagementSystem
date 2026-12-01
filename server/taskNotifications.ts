@@ -7,30 +7,44 @@ import { telegramDigestLabels, telegramDigestLimit } from '../src/domain/telegra
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import { getVisibleTasks } from '../src/domain/rbac';
 import type { Project, Task, User } from '../src/types/models';
-import { GroupChatHistory, buildGroupMessages, groupSystemPrompt, markdownToTelegramHtml, speakerLabel, splitTelegramText, stripSpeakerPrefix, userTurn } from './telegramGroupChat';
+import {
+  GroupChatHistory, GroupMemberRegistry, buildGroupMessages, buildGroupTaskContext, groupSystemPrompt, markdownToTelegramHtml,
+  memberRoster, memberStatus, nameCall, speakerLabel, splitTelegramText, stripSpeakerPrefix, userTurn,
+} from './telegramGroupChat';
+import { parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 
-export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>> } = {}): Plugin {
+export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
-  const storage = resolve('.taskflow-notifications');
+  const storage = options.storageDir ?? resolve('.taskflow-notifications');
   type TelegramAccount = { token: string; chatId: string };
   const pending = new Map<string, { path: string; expires: number }>();
   const linePending = new Map<string, { path: string; nonce: string; expires: number }>();
   let offset = 0;
   let polling: Promise<void> | undefined;
   const envGroupIds = new Set((env.TELEGRAM_AI_GROUP_IDS ?? '').split(',').map((id) => id.trim()).filter((id) => /^-\d+$/.test(id)));
-  const groupIds = new Set(envGroupIds);
-  const groupNames = new Map<string, string>();
+  /** Connected groups: name and linked TaskFlow project ids. Env groups are always present. */
+  const groups = new Map<string, GroupConfig>([...envGroupIds].map((id) => [id, { name: '', projectIds: [] }]));
   const groupNamesRequested = new Set<string>();
   function refreshGroupNames() {
     if (!TELEGRAM_BOT_TOKEN) return;
-    for (const id of groupIds) {
-      if (groupNames.get(id) || groupNamesRequested.has(id)) continue;
+    for (const [id, config] of groups) {
+      if (config.name || groupNamesRequested.has(id)) continue;
       groupNamesRequested.add(id);
       void api('getChat', { chat_id: id }).then((chat) => {
-        if (typeof chat?.title === 'string' && groupIds.has(id)) groupNames.set(id, chat.title.slice(0, 150));
+        const current = groups.get(id);
+        if (typeof chat?.title === 'string' && current) current.name = chat.title.slice(0, 150);
       }).catch(() => { groupNamesRequested.delete(id); });
     }
+  }
+  /** Writes JSON atomically (temporary file + rename) inside the storage directory. */
+  async function writeJson(path: string, data: unknown) {
+    await mkdir(storage, { recursive: true, mode: 0o700 });
+    const temporary = resolve(storage, `${randomUUID()}.tmp`);
+    try {
+      await writeFile(temporary, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
+      await rename(temporary, path);
+    } finally { await rm(temporary, { force: true }); }
   }
   const groupPath = resolve(storage, 'ai-groups.json');
   const groupPending = new Map<string, number>();
@@ -38,23 +52,15 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   async function loadGroups() {
     if (groupsLoaded) return;
     try {
-      const ids: unknown = JSON.parse(await readFile(groupPath, 'utf8'));
-      if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string' && /^-\d+$/.test(id)) groupIds.add(id);
-      if (ids && typeof ids === 'object' && !Array.isArray(ids)) for (const [id, name] of Object.entries(ids)) {
-        if (/^-\d+$/.test(id) && typeof name === 'string') { groupIds.add(id); groupNames.set(id, name); }
-      }
+      for (const [id, config] of parseGroupFile(JSON.parse(await readFile(groupPath, 'utf8')))) groups.set(id, config);
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     groupsLoaded = true;
   }
   async function saveGroups() {
-    await mkdir(storage, { recursive: true, mode: 0o700 });
-    const temporary = resolve(storage, `${randomUUID()}.tmp`);
-    try {
-      await writeFile(temporary, JSON.stringify(Object.fromEntries([...groupIds].filter((id) => !envGroupIds.has(id)).map((id) => [id, groupNames.get(id) ?? ''] ))), { mode: 0o600, flag: 'wx' });
-      await rename(temporary, groupPath);
-    } finally { await rm(temporary, { force: true }); }
+    await writeJson(groupPath, serializeGroupFile(groups, envGroupIds));
   }
   let botUsername = '';
+  let botFirstName = '';
   async function linkedUser(chatId: string): Promise<string | null> {
     const matches = new Set([...personalChats.entries()].filter(([, id]) => id === chatId).map(([user]) => user));
     let files: string[];
@@ -70,6 +76,65 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     return matches.size === 1 ? [...matches][0] : null;
   }
   const groupHistory = new GroupChatHistory();
+  const groupMembers = new GroupMemberRegistry();
+  const membersPath = resolve(storage, 'group-members.json');
+  const memberCounts = new Map<string, number>();
+  const adminsFetched = new Map<string, number>();
+  let membersLoaded = false;
+  let membersDirty = false;
+  async function loadMembers() {
+    if (membersLoaded) return;
+    try { groupMembers.load(JSON.parse(await readFile(membersPath, 'utf8'))); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Invalid Telegram group member file'); }
+    membersLoaded = true;
+  }
+  async function saveMembers() {
+    if (!membersDirty) return;
+    membersDirty = false;
+    try { await writeJson(membersPath, groupMembers.toJSON()); }
+    catch (error) { membersDirty = true; throw error; }
+  }
+  /** Seeds the registry with the group's admins and refreshes the member count (at most every 30 minutes unless forced). */
+  async function refreshGroupAdmins(chatId: string, force = false) {
+    if (!TELEGRAM_BOT_TOKEN || !groups.has(chatId)) return;
+    if (!force && Date.now() - (adminsFetched.get(chatId) ?? 0) < 30 * 60 * 1000) return;
+    adminsFetched.set(chatId, Date.now());
+    try {
+      const [admins, count] = await Promise.all([api('getChatAdministrators', { chat_id: chatId }), api('getChatMemberCount', { chat_id: chatId })]);
+      if (Array.isArray(admins)) for (const admin of admins) if (groupMembers.record(chatId, admin?.user, memberStatus(admin?.status))) membersDirty = true;
+      if (Number.isSafeInteger(count)) memberCounts.set(chatId, count);
+    } catch { adminsFetched.delete(chatId); }
+  }
+  /** Learns members of connected groups from messages, joins/leaves and chat_member updates. */
+  function trackMembers(update: any) {
+    const message = update?.message;
+    const chatId = String(message?.chat?.id ?? update?.chat_member?.chat?.id ?? '');
+    if (!groups.has(chatId)) return;
+    let changed = false;
+    if (message) {
+      if (!message.sender_chat) changed = groupMembers.record(chatId, message.from) || changed;
+      if (Array.isArray(message.new_chat_members)) for (const user of message.new_chat_members) changed = groupMembers.record(chatId, user, 'member') || changed;
+      if (message.left_chat_member) changed = groupMembers.record(chatId, message.left_chat_member, 'left') || changed;
+    }
+    const member = update?.chat_member?.new_chat_member;
+    if (member) changed = groupMembers.record(chatId, member.user, memberStatus(member.status)) || changed;
+    if (changed) membersDirty = true;
+  }
+  const groupRoster = (chatId: string) => memberRoster(groupMembers.list(chatId), memberCounts.get(chatId));
+  /** Group → supergroup migration: Telegram gives the group a new id; keep its links, members and connection. */
+  async function migrateGroup(fromChatId: string, toChatId: string) {
+    const config = groups.get(fromChatId);
+    if (!config || fromChatId === toChatId) return;
+    groups.delete(fromChatId);
+    groups.set(toChatId, { ...config, projectIds: [...new Set([...(groups.get(toChatId)?.projectIds ?? []), ...config.projectIds])] });
+    groupMembers.move(fromChatId, toChatId);
+    groupHistory.clear(fromChatId);
+    const count = memberCounts.get(fromChatId);
+    memberCounts.delete(fromChatId);
+    if (count !== undefined) memberCounts.set(toChatId, count);
+    membersDirty = true;
+    await saveGroups();
+  }
   const taskflowNames = new Map<number, { name: string | null; expires: number }>();
   /** Looks up the TaskFlow display name of a linked Telegram user (cached for 10 minutes). */
   async function taskflowName(sender: number) {
@@ -105,9 +170,17 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     if (!addressed) return;
     try {
       if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');
+      await refreshGroupAdmins(chatId);
+      let taskContext: string | null = null;
+      const projectIds = groups.get(chatId)?.projectIds ?? [];
+      if (projectIds.length && options.loadWorkspace) {
+        try { taskContext = buildGroupTaskContext(await options.loadWorkspace(), projectIds, await linkedUser(String(sender))); }
+        catch { taskContext = null; }
+      }
+      const system = groupSystemPrompt(message.chat.title ?? '', { roster: groupRoster(chatId), taskContext });
       const response = await fetch('https://api.deepseek.com/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
-        body: JSON.stringify({ model: 'deepseek-flash', messages: buildGroupMessages(groupSystemPrompt(message.chat.title ?? ''), groupHistory.get(chatId)),
+        body: JSON.stringify({ model: 'deepseek-flash', messages: buildGroupMessages(system, groupHistory.get(chatId)),
           thinking: { type: 'disabled' }, max_tokens: 2500, temperature: 0.7 }), signal: AbortSignal.timeout(45000),
       });
       if (!response.ok) throw new Error('AI request failed');
@@ -124,10 +197,16 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   async function answerMessage(message: any) {
     if (message?.from?.is_bot || typeof message?.text !== 'string') return;
     const isPrivate = message.chat?.type === 'private';
-    if (!isPrivate && (!['group', 'supergroup'].includes(message.chat?.type) || !groupIds.has(String(message.chat.id)))) return;
+    if (!isPrivate && (!['group', 'supergroup'].includes(message.chat?.type) || !groups.has(String(message.chat.id)))) return;
     if (!isPrivate && /^\/clearai(?:@\w+)?\s*$/i.test(message.text.trim())) {
       groupHistory.clear(String(message.chat.id));
       await api('sendMessage', { chat_id: message.chat.id, text: 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว' }).catch(() => {});
+      return;
+    }
+    if (!isPrivate && /^\/members(?:@\w+)?\s*$/i.test(message.text.trim())) {
+      const chatId = String(message.chat.id);
+      await refreshGroupAdmins(chatId, true);
+      await sendRich(message.chat.id, `${groupRoster(chatId)}\n\n*บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่ม เข้ากลุ่มหลังบอท หรือเป็นแอดมิน*`, message.message_id);
       return;
     }
     if (message.text.trim().startsWith('/')) return;
@@ -137,12 +216,14 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       if (!botUsername) {
         const bot = await api('getMe');
         botUsername = typeof bot.username === 'string' ? bot.username : '';
+        botFirstName = typeof bot.first_name === 'string' ? bot.first_name : '';
       }
       if (!botUsername) return;
       const mention = new RegExp(`@${botUsername}\\b`, 'ig');
       const isReply = message.reply_to_message?.from?.username?.toLowerCase() === botUsername.toLowerCase();
-      addressed = mention.test(prompt) || isReply;
-      prompt = prompt.replace(mention, '');
+      const called = nameCall(prompt, [botFirstName, botUsername, 'บอท']);
+      addressed = mention.test(prompt) || isReply || called !== null;
+      prompt = (called ?? prompt).replace(mention, '');
     }
     prompt = prompt.trim().slice(0, 3000);
     if (!prompt) return;
@@ -207,19 +288,27 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   async function receiveUpdates() {
     if (polling) return polling;
     polling = (async () => {
-      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message'] });
+      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'chat_member'] });
       await loadGroups();
+      await loadMembers();
       for (const update of updates) {
         offset = Math.max(offset, update.update_id + 1);
         const message = update.message;
+        if (options.groupAssistant && Number.isSafeInteger(message?.migrate_to_chat_id) && message.migrate_to_chat_id < 0) {
+          await migrateGroup(String(message.chat?.id), String(message.migrate_to_chat_id));
+          continue;
+        }
+        if (options.groupAssistant) trackMembers(update);
         const groupMatch = typeof message?.text === 'string' && /^\/connectgroup(?:@\w+)?\s+([A-Za-z0-9_-]+)$/.exec(message.text.trim());
         const expires = groupMatch && groupPending.get(groupMatch[1]);
         if (groupMatch && expires && expires > Date.now() && ['group', 'supergroup'].includes(message.chat?.type) && Number.isSafeInteger(message.chat.id) && message.chat.id < 0) {
           groupPending.delete(groupMatch[1]);
-          groupIds.add(String(message.chat.id));
-          groupNames.set(String(message.chat.id), typeof message.chat.title === 'string' ? message.chat.title.slice(0, 150) : '');
+          const chatId = String(message.chat.id);
+          groups.set(chatId, { name: typeof message.chat.title === 'string' ? message.chat.title.slice(0, 150) : '', projectIds: groups.get(chatId)?.projectIds ?? [] });
           await saveGroups();
-          await api('sendMessage', { chat_id: message.chat.id, text: 'เชื่อมต่อกลุ่มแล้ว แท็กชื่อบอทเพื่อถาม AI ได้เลย' }).catch(() => {});
+          trackMembers(update);
+          await refreshGroupAdmins(chatId, true);
+          await api('sendMessage', { chat_id: message.chat.id, text: 'เชื่อมต่อกลุ่มแล้ว แท็กชื่อบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อและ chat id ของสมาชิก' }).catch(() => {});
         }
         if (options.groupAssistant && !groupMatch) await answerMessage(message);
         const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
@@ -235,6 +324,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         pending.delete(match[1]);
       }
       for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
+      await saveMembers().catch(() => console.error('Saving Telegram group members failed'));
     })().finally(() => { polling = undefined; });
     return polling;
   }
@@ -404,14 +494,13 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         if (payload?.action === 'group-status') {
           await loadGroups();
           refreshGroupNames();
-          return reply(200, { count: groupIds.size, groups: [...groupIds].map((id) => ({ id, name: groupNames.get(id) || '', managedByEnv: envGroupIds.has(id) })), botConfigured: Boolean(TELEGRAM_BOT_TOKEN), aiConfigured: Boolean(env.DEEPSEEK_API_KEY), groupReady: Boolean(options.groupAssistant) });
+          return reply(200, { count: groups.size, groups: [...groups].map(([id, config]) => ({ id, name: config.name, managedByEnv: envGroupIds.has(id) })), botConfigured: Boolean(TELEGRAM_BOT_TOKEN), aiConfigured: Boolean(env.DEEPSEEK_API_KEY), groupReady: Boolean(options.groupAssistant) });
         }
         if (payload?.action === 'group-remove') {
           await loadGroups();
-          if (typeof payload.groupId !== 'string' || !/^-\d+$/.test(payload.groupId) || !groupIds.has(payload.groupId)) return reply(400);
+          if (typeof payload.groupId !== 'string' || !/^-\d+$/.test(payload.groupId) || !groups.has(payload.groupId)) return reply(400);
           if (envGroupIds.has(payload.groupId)) return reply(409, { error: 'configured_in_environment' });
-          groupIds.delete(payload.groupId);
-          groupNames.delete(payload.groupId);
+          groups.delete(payload.groupId);
           await saveGroups();
           return reply(200, { removed: true });
         }
