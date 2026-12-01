@@ -8,6 +8,8 @@ import type { Task, CreateTaskInput } from '../src/types/models';
 import { groupLauncher, groupView } from './telegramGroupView';
 import { pageItems } from './telegramPagination';
 
+const inlineTitlePrefix = 'ชื่องาน ';
+
 type ProjectOption = { id: string; name: string; assignees: { id: string; name: string }[] };
 type CreateService = { options(userId: string): Promise<ProjectOption[]>; create(userId: string, input: CreateTaskInput): Promise<void> };
 type Draft = { id: string; chatId: number; telegramId: number; userId: string; expires: number; step: number; week?: number; projectPage?: number; projectId?: string; title?: string; assigneeId?: string; dueDate?: string; ephemeralId?: number; busy?: boolean };
@@ -76,8 +78,8 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
       if (navigation.length) rows.push(navigation);
     }
     if (draft.step === 1) {
-      text = '2/5 ระบุชื่องาน\nกดพิมพ์ชื่องาน แล้วพิมพ์ต่อท้ายข้อความที่เติมไว้ เมื่อชื่อบนการ์ดถูกต้อง ให้ปิดช่องพิมพ์แล้วกดใช้ชื่อนี้';
-      rows.push([{ text: 'พิมพ์ชื่องาน', switch_inline_query_current_chat: draft.id + ' ' }]);
+      text = '2/5 ระบุชื่องาน\nกดพิมพ์ชื่องาน แล้วพิมพ์ต่อท้ายคำว่า “ชื่องาน” เมื่อชื่อบนการ์ดถูกต้อง ให้ปิดช่องพิมพ์แล้วกดใช้ชื่อนี้';
+      rows.push([{ text: 'พิมพ์ชื่องาน', switch_inline_query_current_chat: inlineTitlePrefix }]);
       if (draft.title) {
         text += '\n\nชื่องาน: ' + draft.title;
         rows.push([action('ใช้ชื่อนี้', 'use' + projectKey(draft.title))]);
@@ -100,12 +102,13 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
         if (query) {
           // Empty results keep the title out of the group's message history.
           await api('answerInlineQuery', { inline_query_id: query.id, results: [], cache_time: 0, is_personal: true }).catch(() => {});
-          const match = /^([A-Za-z0-9_-]{16})\s+([\s\S]*)$/.exec(query.query);
-          const draft = match && drafts.get(match[1]);
-          if (!match || !draft || !['group', 'supergroup'].includes(query.chat_type) ||
-              draft.telegramId !== query.from?.id || draft.step !== 1 || draft.expires <= Date.now() ||
-              await personalUserId(String(draft.telegramId)) !== draft.userId) continue;
-          const title = match[2].replace(/\s+/g, ' ').trim();
+          if (!['group', 'supergroup'].includes(query.chat_type) || !query.query.startsWith(inlineTitlePrefix)) continue;
+          const active = [...drafts.values()].filter(item => item.telegramId === query.from?.id &&
+            item.step === 1 && item.expires > Date.now());
+          if (active.length !== 1) continue;
+          const [draft] = active;
+          if (await personalUserId(String(draft.telegramId)) !== draft.userId) continue;
+          const title = query.query.slice(inlineTitlePrefix.length).replace(/\s+/g, ' ').trim();
           if (!title || title === draft.title) continue;
           const next = { ...draft, title: title.length <= 150 ? title : undefined };
           const view = draftView(next, []);
