@@ -134,3 +134,100 @@ export function splitTelegramText(text: string, limit = 3500) {
   if (rest) chunks.push(rest);
   return chunks;
 }
+
+export type GroupMember = {
+  id: number; name: string; username?: string; isBot?: boolean;
+  status: 'member' | 'admin' | 'left'; firstSeen: number; lastSeen: number;
+};
+type MemberStatus = GroupMember['status'];
+
+/** Maps a Telegram ChatMember status (creator, administrator, member, restricted, left, kicked) to ours. */
+export function memberStatus(status: unknown): MemberStatus | null {
+  if (status === 'creator' || status === 'administrator') return 'admin';
+  if (status === 'member' || status === 'restricted') return 'member';
+  if (status === 'left' || status === 'kicked') return 'left';
+  return null;
+}
+
+/**
+ * Remembers who has been seen in each group. The Bot API cannot list every member of a group, so the
+ * registry is built from messages, joins/leaves, chat_member updates and getChatAdministrators.
+ */
+export class GroupMemberRegistry {
+  private groups = new Map<string, Map<number, GroupMember>>();
+  constructor(private readonly maxPerGroup = 500) {}
+
+  /** Records a user; returns true when something worth saving changed. */
+  record(chatId: string, user: (TelegramSender & { is_bot?: unknown }) | undefined, status?: MemberStatus | null, now = Date.now()) {
+    if (!user || !Number.isSafeInteger(user.id) || (user.id as number) <= 0) return false;
+    const id = user.id as number;
+    let members = this.groups.get(chatId);
+    if (!members) this.groups.set(chatId, members = new Map());
+    const previous = members.get(id);
+    const name = [clean(user.first_name, 60), clean(user.last_name, 60)].filter(Boolean).join(' ') || previous?.name || 'ไม่ทราบชื่อ';
+    const username = clean(user.username, 40).replace(/[^A-Za-z0-9_]/g, '') || undefined;
+    const next: GroupMember = {
+      id, name, ...(username ? { username } : {}), ...(user.is_bot === true ? { isBot: true } : {}),
+      status: status ?? (previous && previous.status !== 'left' ? previous.status : 'member'),
+      firstSeen: previous?.firstSeen ?? now, lastSeen: now,
+    };
+    const changed = !previous || previous.name !== next.name || previous.username !== next.username || previous.status !== next.status
+      || now - previous.lastSeen > 60 * 60 * 1000;
+    members.set(id, next);
+    if (members.size > this.maxPerGroup) {
+      const oldest = [...members.values()].reduce((a, b) => (b.lastSeen < a.lastSeen ? b : a));
+      members.delete(oldest.id);
+    }
+    return changed;
+  }
+
+  /** Members sorted admins first, then by name. Left members are excluded unless requested. */
+  list(chatId: string, includeLeft = false) {
+    const rank = { admin: 0, member: 1, left: 2 } as const;
+    return [...(this.groups.get(chatId)?.values() ?? [])]
+      .filter((member) => includeLeft || member.status !== 'left')
+      .sort((a, b) => rank[a.status] - rank[b.status] || a.name.localeCompare(b.name, 'th'));
+  }
+
+  forget(chatId: string) { this.groups.delete(chatId); }
+
+  /** Moves a group's members to a new chat id (Telegram group → supergroup migration). */
+  move(fromChatId: string, toChatId: string) {
+    const members = this.groups.get(fromChatId);
+    if (!members) return;
+    this.groups.delete(fromChatId);
+    const target = this.groups.get(toChatId);
+    if (target) for (const [id, member] of members) { if (!target.has(id)) target.set(id, member); }
+    else this.groups.set(toChatId, members);
+  }
+
+  toJSON(): Record<string, GroupMember[]> {
+    return Object.fromEntries([...this.groups].map(([chatId, members]) => [chatId, [...members.values()]]));
+  }
+
+  load(data: unknown) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    for (const [chatId, members] of Object.entries(data)) {
+      if (!/^-\d+$/.test(chatId) || !Array.isArray(members)) continue;
+      const map = new Map<number, GroupMember>();
+      for (const item of members) {
+        if (!item || !Number.isSafeInteger(item.id) || item.id <= 0 || typeof item.name !== 'string' || !['member', 'admin', 'left'].includes(item.status)) continue;
+        const username = typeof item.username === 'string' ? clean(item.username, 40).replace(/[^A-Za-z0-9_]/g, '') : '';
+        map.set(item.id, {
+          id: item.id, name: clean(item.name, 121) || 'ไม่ทราบชื่อ', ...(username ? { username } : {}),
+          ...(item.isBot === true ? { isBot: true } : {}), status: item.status,
+          firstSeen: Number(item.firstSeen) || 0, lastSeen: Number(item.lastSeen) || 0,
+        });
+      }
+      if (map.size) this.groups.set(chatId, map);
+    }
+  }
+}
+
+/** Plain-text roster used for the /members command and the AI system prompt. */
+export function memberRoster(members: GroupMember[], totalCount?: number | null) {
+  const header = `สมาชิกที่บอทรู้จัก ${members.length} คน${typeof totalCount === 'number' ? ` จากทั้งหมด ${totalCount} คน` : ''}`;
+  const lines = members.map((member, index) =>
+    `${index + 1}. ${member.name}${member.username ? ` @${member.username}` : ''} — chat id: ${member.id}${member.status === 'admin' ? ' (แอดมิน)' : ''}${member.isBot ? ' (บอท)' : ''}`);
+  return [header, ...lines].join('\n');
+}
