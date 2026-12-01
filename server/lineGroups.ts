@@ -120,6 +120,17 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     catch { console.error('LINE group reply failed'); }
   }
 
+  /** LINE user id → TaskFlow user name for the linked users found in the snapshot. */
+  function linkedNames(snapshot: Record<string, unknown>, links: Map<string, string>) {
+    const users = Array.isArray(snapshot[STORAGE_KEYS.users]) ? snapshot[STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
+    const names = new Map<string, string>();
+    for (const [lineUserId, taskflowUserId] of links) {
+      const name = users.find((user) => user.id === taskflowUserId)?.name;
+      if (typeof name === 'string' && name) names.set(lineUserId, name);
+    }
+    return names;
+  }
+
   /** Workspace snapshot (null when unavailable), LINE user id → TaskFlow user id links, and LINE user id → TaskFlow name. */
   async function taskflowData() {
     let snapshot: Record<string, unknown> | null = null;
@@ -128,11 +139,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     if (!deps.loadWorkspace) return { snapshot, links, names };
     try {
       [links, snapshot] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]);
-      const users = Array.isArray(snapshot[STORAGE_KEYS.users]) ? snapshot[STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
-      for (const [lineUserId, taskflowUserId] of links) {
-        const name = users.find((user) => user.id === taskflowUserId)?.name;
-        if (typeof name === 'string' && name) names.set(lineUserId, name);
-      }
+      for (const [lineUserId, name] of linkedNames(snapshot, links)) names.set(lineUserId, name);
     } catch { /* Answer and show the roster without TaskFlow data. */
       snapshot = null; links = new Map(); names.clear();
     }
@@ -252,29 +259,81 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     await answer(event, groupId);
   }
 
+  function connectCode() {
+    for (const [code, expires] of pendingCodes) if (expires <= now()) pendingCodes.delete(code);
+    const code = randomBytes(18).toString('base64url');
+    pendingCodes.set(code, now() + CODE_TTL_MS);
+    return code;
+  }
+
+  function setProjects(groupId: string, projectIds: string[]) {
+    const config = groups.get(groupId);
+    if (!config) return null;
+    const next = [...new Set(projectIds.filter(isValidProjectId))];
+    const changed = next.length !== config.projectIds.length || next.some((id) => !config.projectIds.includes(id));
+    config.projectIds = next;
+    if (changed) resetGroupConversation(groupId);
+    void saveGroups().catch(() => console.error('Saving LINE groups failed'));
+    return [...next];
+  }
+
   return {
     isGroupEvent: (event) => event?.source?.type === 'group',
+    connectCode,
+    setProjects,
 
-    connectCode() {
-      for (const [code, expires] of pendingCodes) if (expires <= now()) pendingCodes.delete(code);
-      const code = randomBytes(18).toString('base64url');
-      pendingCodes.set(code, now() + CODE_TTL_MS);
-      return code;
-    },
-
-    setProjects(groupId, projectIds) {
-      const config = groups.get(groupId);
-      if (!config) return null;
-      const next = [...new Set(projectIds.filter(isValidProjectId))];
-      const changed = next.length !== config.projectIds.length || next.some((id) => !config.projectIds.includes(id));
-      config.projectIds = next;
-      if (changed) resetGroupConversation(groupId);
-      void saveGroups().catch(() => console.error('Saving LINE groups failed'));
-      return [...next];
-    },
-
-    async admin() {
-      return { status: 501 };
+    async admin(payload) {
+      // Group management is admin-only. Like the Telegram API, this checks the requested userId against the workspace.
+      if (!deps.loadWorkspace) return { status: 503, body: { error: 'group_service_unavailable' } };
+      const snapshot = await deps.loadWorkspace();
+      const users = snapshot[STORAGE_KEYS.users];
+      if (!Array.isArray(users) || !users.some((user) => user?.id === payload?.userId && user.role === 'admin')) return { status: 403 };
+      const rawProjects = snapshot[STORAGE_KEYS.projects];
+      // Only ids the group file can store, so a saved link never disappears on reload.
+      const projects = Array.isArray(rawProjects)
+        ? rawProjects.filter((project) => isValidProjectId(project?.id)).map((project) => ({ id: project.id as string, name: String(project.name ?? '') }))
+        : [];
+      await ensureLoaded(); // setProjects is synchronous and needs the groups file in memory.
+      const groupId = payload?.groupId;
+      switch (payload?.action) {
+        case 'group-status': {
+          for (const id of groups.keys()) void refreshGroupInfo(id).catch(() => console.error('Refreshing LINE group info failed'));
+          const names = linkedNames(snapshot, await deps.lineLinks().catch(() => new Map<string, string>()));
+          return {
+            status: 200,
+            body: {
+              count: groups.size,
+              groups: [...groups].map(([id, config]) => ({
+                id, name: config.name, projectIds: config.projectIds, memberCount: memberCounts.get(id) ?? null,
+                members: members.list(id).map((member) => ({
+                  id: member.id, name: member.name, status: member.status, taskflowName: names.get(member.id) ?? null,
+                })),
+              })),
+              projects,
+              botConfigured: api !== null, aiConfigured: deps.ai !== undefined,
+            },
+          };
+        }
+        case 'group-connect':
+          if (!api) return { status: 503, body: { error: 'missing_line_token' } };
+          return { status: 200, body: { command: `/connectgroup ${connectCode()}` } };
+        case 'group-projects': {
+          if (typeof groupId !== 'string' || !groups.has(groupId) || !Array.isArray(payload.projectIds)) return { status: 400 };
+          const known = new Set(projects.map((project) => project.id));
+          const projectIds = setProjects(groupId, payload.projectIds.filter((id: unknown): id is string => typeof id === 'string' && known.has(id)));
+          return projectIds ? { status: 200, body: { projectIds } } : { status: 400 };
+        }
+        case 'group-remove': {
+          if (!isLineGroupId(groupId) || !groups.has(groupId)) return { status: 400 };
+          if (!api) return { status: 503, body: { error: 'missing_line_token' } };
+          // Leave LINE first; when LINE is unreachable the group stays so the admin can retry.
+          try { await api.leaveGroup(groupId); } catch { return { status: 502, body: { error: 'line_leave_failed' } }; }
+          await disconnect(groupId);
+          return { status: 200, body: { removed: true } };
+        }
+        default:
+          return { status: 400 };
+      }
     },
 
     async handleEvent(event) {

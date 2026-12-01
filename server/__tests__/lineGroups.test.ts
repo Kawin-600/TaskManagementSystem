@@ -294,3 +294,118 @@ describe('LINE group answers', () => {
     expect(joined).not.toContain('@TaskBot');
   });
 });
+
+describe('LINE group admin', () => {
+  const workspace = {
+    taskflow_v2_users: [{ id: 'admin', name: 'Admin', role: 'admin' }, { id: 'staff', name: 'Staff', role: 'staff' }, { id: 'u2', name: 'TaskFlow B', role: 'staff' }],
+    taskflow_v2_projects: [{ id: 'p1', name: 'Alpha' }, { id: 'p2', name: 'Beta' }, { id: 'bad id!', name: 'Invalid' }],
+    taskflow_v2_tasks: [],
+  };
+
+  async function adminSetup(api: ReturnType<typeof fakeApi> | null = fakeApi()) {
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const service = createLineGroupService({
+      api, storageDir, loadWorkspace: async () => workspace, lineLinks: async () => new Map([[U(1), 'u2']]),
+    });
+    const readJson = async (name: string) => JSON.parse(await readFile(join(storageDir, name), 'utf8'));
+    if (api) {
+      await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+      await vi.waitFor(async () => expect(await readJson('line-group-members.json')).toHaveProperty(G));
+    }
+    return { storageDir, api, service, readJson };
+  }
+
+  it('non-admin gets 403', async () => {
+    const { api, service, readJson } = await adminSetup();
+    const before = await readJson('line-groups.json');
+    for (const action of ['group-status', 'group-connect', 'group-projects', 'group-remove']) {
+      expect(await service.admin({ action, userId: 'staff', groupId: G, projectIds: ['p1'] })).toEqual({ status: 403 });
+    }
+    expect(api!.leaveGroup).not.toHaveBeenCalled();
+    expect(await readJson('line-groups.json')).toEqual(before);
+  });
+
+  it('needs loadWorkspace', async () => {
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const service = createLineGroupService({ api: fakeApi(), storageDir, lineLinks: async () => new Map() });
+    expect(await service.admin({ action: 'group-status', userId: 'admin' })).toEqual({ status: 503, body: { error: 'group_service_unavailable' } });
+  });
+
+  it('group-status lists groups, members with TaskFlow names and projects', async () => {
+    const { service } = await adminSetup();
+    service.setProjects(G, ['p1']);
+    const result = await service.admin({ action: 'group-status', userId: 'admin' });
+    expect(result).toEqual({
+      status: 200,
+      body: {
+        count: 1,
+        groups: [{
+          id: G, name: 'ทีมงาน', projectIds: ['p1'], memberCount: 3,
+          members: [{ id: U(1), name: 'Name-01', status: 'member', taskflowName: 'TaskFlow B' }],
+        }],
+        projects: [{ id: 'p1', name: 'Alpha' }, { id: 'p2', name: 'Beta' }],
+        botConfigured: true, aiConfigured: false,
+      },
+    });
+  });
+
+  it('group-connect returns the command, or 503 without a token', async () => {
+    const { service } = await adminSetup();
+    const result = await service.admin({ action: 'group-connect', userId: 'admin' });
+    expect(result.status).toBe(200);
+    expect((result.body as { command: string }).command).toMatch(/^\/connectgroup [A-Za-z0-9_-]{24}$/);
+    const { service: noToken } = await adminSetup(null);
+    expect(await noToken.admin({ action: 'group-connect', userId: 'admin' })).toEqual({ status: 503, body: { error: 'missing_line_token' } });
+  });
+
+  it('group-projects keeps workspace ids and rejects unknown groups', async () => {
+    const { service, readJson } = await adminSetup();
+    expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: G, projectIds: ['p2', 'gone', 'p2', 5] }))
+      .toEqual({ status: 200, body: { projectIds: ['p2'] } });
+    await vi.waitFor(async () => expect((await readJson('line-groups.json'))[G].projectIds).toEqual(['p2']));
+    expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: `C${'b'.repeat(32)}`, projectIds: [] })).toEqual({ status: 400 });
+    expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: G, projectIds: 'p1' })).toEqual({ status: 400 });
+  });
+
+  it('group-projects loads the groups file before the first event', async () => {
+    const { storageDir } = await adminSetup();
+    const fresh = createLineGroupService({ api: fakeApi(), storageDir, loadWorkspace: async () => workspace, lineLinks: async () => new Map() });
+    expect(await fresh.admin({ action: 'group-projects', userId: 'admin', groupId: G, projectIds: ['p1'] }))
+      .toEqual({ status: 200, body: { projectIds: ['p1'] } });
+  });
+
+  it('group-remove leaves LINE then forgets the group', async () => {
+    const { api, service, readJson } = await adminSetup();
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: 'nope' })).toEqual({ status: 400 });
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 200, body: { removed: true } });
+    expect(api!.leaveGroup).toHaveBeenCalledWith(G);
+    expect(await readJson('line-groups.json')).toEqual({});
+    expect(await readJson('line-group-members.json')).not.toHaveProperty(G);
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 400 });
+  });
+
+  it('group-remove keeps the group when LINE is unreachable', async () => {
+    const leaveGroup = vi.fn(async (): Promise<'left' | 'not_found'> => { throw new Error('network'); });
+    const api = fakeApi({ leaveGroup });
+    const { service, readJson } = await adminSetup(api);
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 502, body: { error: 'line_leave_failed' } });
+    expect(await readJson('line-groups.json')).toHaveProperty(G);
+    leaveGroup.mockImplementation(async () => 'left');
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 200, body: { removed: true } });
+    await expect(service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } })).resolves.toBeUndefined();
+    expect(await readJson('line-groups.json')).toEqual({});
+  });
+
+  it('group-remove treats not_found as removed', async () => {
+    const api = fakeApi({ leaveGroup: vi.fn(async () => 'not_found' as const) });
+    const { service, readJson } = await adminSetup(api);
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 200, body: { removed: true } });
+    expect(await readJson('line-groups.json')).toEqual({});
+  });
+
+  it('group-remove without a token is 503', async () => {
+    const { storageDir } = await adminSetup();
+    const noToken = createLineGroupService({ api: null, storageDir, loadWorkspace: async () => workspace, lineLinks: async () => new Map() });
+    expect(await noToken.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 503, body: { error: 'missing_line_token' } });
+  });
+});
