@@ -4,9 +4,10 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
-import { GroupChatHistory, userTurn, type ChatMessage } from './groupChat';
+import { GroupChatHistory, userTurn, buildGroupMessages, buildGroupTaskContext, groupSystemPrompt, stripSpeakerPrefix, type ChatMessage } from './groupChat';
+import { groupDataMessage } from './telegramGroupChat';
 import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
-import { LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineSpeakerLabel, splitLineText } from './lineGroupChat';
+import { LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineRosterForPrompt, lineSpeakerLabel, lineTrigger, markdownToLinePlain, splitLineText } from './lineGroupChat';
 import type { LineApi, LineText } from './lineApi';
 import { createJsonWriter } from './jsonFileQueue';
 
@@ -31,6 +32,8 @@ export type LineGroupService = {
 const CONNECTED_TEXT = 'เชื่อมต่อกลุ่มแล้ว แท็กบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อสมาชิก';
 const CLEAR_TEXT = 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว';
 const MEMBERS_NOTE = 'บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่มหรือเข้ากลุ่มหลังบอท';
+const APOLOGY_TEXT = 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาตรวจสอบการตั้งค่า AI แล้วลองอีกครั้ง';
+const LINKS_CHANGED_TEXT = 'การตั้งค่าโครงการของกลุ่มนี้เพิ่งเปลี่ยน กรุณาถามใหม่อีกครั้ง';
 const CODE_TTL_MS = 10 * 60 * 1000;
 const INFO_TTL_MS = 30 * 60 * 1000;
 const INFO_RETRY_MS = 5 * 60 * 1000;
@@ -176,8 +179,71 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     await reply(groupId, event.replyToken, `${roster}\n\n${MEMBERS_NOTE}`, event.message?.quoteToken);
   }
 
-  /** The AI answer step for an addressed message; added in Task 5. */
-  async function answer(_event: any, _groupId: string) {}
+  let botName = '';
+  /** The bot's display name, cached after the first success; '' until then. */
+  async function botDisplayName() {
+    if (!botName && api) {
+      try { botName = String((await api.botInfo()).displayName ?? ''); } catch { /* Only "บอท" works until the lookup succeeds. */ }
+    }
+    return botName;
+  }
+
+  /** Workspace snapshot (null when unavailable) with LINE user id → TaskFlow user id links. */
+  async function taskflowContext() {
+    let snapshot: Record<string, unknown> | null = null;
+    let links = new Map<string, string>();
+    if (deps.loadWorkspace) {
+      try { [links, snapshot] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]); } catch { snapshot = null; links = new Map(); }
+    }
+    return { snapshot, links };
+  }
+
+  /** Records the user turn and, when the message addresses the bot, answers it from the group's linked projects. */
+  async function answer(event: any, groupId: string, text: string) {
+    const message = event.message;
+    const userId = event.source?.userId;
+    const epoch = groupEpochs.get(groupId) ?? 0;
+    const { addressed, prompt } = lineTrigger(message, [await botDisplayName(), 'บอท'], (id) => sent.has(groupId, id));
+    // Only an addressed message pays for the workspace lookup; ordinary chatter is stored with the LINE name alone.
+    const { snapshot, links } = addressed ? await taskflowContext() : { snapshot: null, links: new Map<string, string>() };
+    const registered = isLineUserId(userId) ? members.list(groupId).find((member) => member.id === userId)?.name : undefined;
+    const taskflowId = isLineUserId(userId) ? links.get(userId) : undefined;
+    const users = Array.isArray(snapshot?.[STORAGE_KEYS.users]) ? snapshot![STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
+    const taskflowName = taskflowId ? users.find((user) => user.id === taskflowId)?.name : undefined;
+    const label = lineSpeakerLabel(registered, userId, typeof taskflowName === 'string' ? taskflowName : undefined);
+    history.add(groupId, { role: 'user', content: userTurn(label, prompt || text) }, now());
+    if (!addressed) return;
+    const quoteToken = message.quoteToken;
+    try {
+      if (!deps.ai || !api) throw new Error('Missing AI configuration');
+      let taskContext: string | null = null;
+      const names = new Map<string, string>();
+      if (snapshot) {
+        for (const [lineUserId, id] of links) {
+          const name = users.find((user) => user.id === id)?.name;
+          if (typeof name === 'string' && name) names.set(lineUserId, name);
+        }
+        const projectIds = groups.get(groupId)?.projectIds ?? [];
+        try { if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, taskflowId); } catch { taskContext = null; }
+      }
+      const known = members.list(groupId);
+      const data = groupDataMessage({
+        members: lineRosterForPrompt(known, names), membersKnown: known.length, memberCount: memberCounts.get(groupId), taskContext,
+      });
+      const system = groupSystemPrompt(groups.get(groupId)?.name ?? '', { hasRoster: true, hasTasks: Boolean(taskContext), platform: 'line' });
+      const answerText = stripSpeakerPrefix(await deps.ai(buildGroupMessages(system, history.get(groupId), data)));
+      if (!answerText) throw new Error('Empty AI response');
+      if (!groups.has(groupId)) return; // The bot left the group while the answer was written.
+      if ((groupEpochs.get(groupId) ?? 0) !== epoch) {
+        await reply(groupId, event.replyToken, LINKS_CHANGED_TEXT, quoteToken);
+        return;
+      }
+      history.add(groupId, { role: 'assistant', content: answerText }, now());
+      await reply(groupId, event.replyToken, markdownToLinePlain(answerText), quoteToken);
+    } catch {
+      if (groups.has(groupId)) await reply(groupId, event.replyToken, APOLOGY_TEXT, quoteToken);
+    }
+  }
 
   async function handleMessage(event: any, groupId: string) {
     const userId = event.source?.userId;
@@ -194,9 +260,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     }
     if (command) return showMembers(event, groupId);
     if (text.startsWith('/')) return;
-    const name = isLineUserId(userId) ? members.list(groupId).find((member) => member.id === userId)?.name : undefined;
-    history.add(groupId, { role: 'user', content: userTurn(lineSpeakerLabel(name, userId), text) }, now());
-    await answer(event, groupId);
+    await answer(event, groupId, text);
   }
 
   return {

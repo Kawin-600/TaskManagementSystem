@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LineApi, LineText } from '../lineApi';
 import { createLineGroupService } from '../lineGroups';
+import type { ChatMessage } from '../groupChat';
 
 const G = `C${'a'.repeat(32)}`;
 const U = (n: number) => `U${n.toString(16).padStart(32, '0')}`;
@@ -169,5 +170,109 @@ describe('LINE group service', () => {
     const again = createLineGroupService({ api, storageDir, lineLinks: async () => new Map() });
     await Promise.all([again.handleEvent(text('/clearai')), again.handleEvent(text('/unknown'))]);
     expect(api.replies.map((r) => r.messages[0].text)).toEqual(['ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว']);
+  });
+});
+
+describe('LINE group answers', () => {
+  const APOLOGY = 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาตรวจสอบการตั้งค่า AI แล้วลองอีกครั้ง';
+  const CHANGED = 'การตั้งค่าโครงการของกลุ่มนี้เพิ่งเปลี่ยน กรุณาถามใหม่อีกครั้ง';
+  const workspace = {
+    taskflow_v2_users: [{ id: 'u1', name: 'A' }, { id: 'u2', name: 'B' }],
+    taskflow_v2_projects: [{ id: 'p1', name: 'Alpha' }, { id: 'p2', name: 'Beta' }],
+    taskflow_v2_tasks: [
+      { id: 't1', projectId: 'p1', title: 'LinkedTaskTitle', assigneeId: 'u1', status: 'todo' },
+      { id: 't2', projectId: 'p2', title: 'OtherTaskTitle', assigneeId: 'u1', status: 'todo' },
+    ],
+  };
+  const mention = { mention: { mentionees: [{ index: 0, length: 8, isSelf: true }] } };
+
+  async function answerSetup(ai: (messages: ChatMessage[]) => Promise<string>, links = new Map<string, string>()) {
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const api = fakeApi();
+    const service = createLineGroupService({ api, storageDir, ai, lineLinks: async () => links, loadWorkspace: async () => workspace });
+    await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    service.setProjects(G, ['p1']);
+    api.replies.length = 0;
+    return { api, service };
+  }
+  const aiFake = (answer = 'ok') => vi.fn(async (_messages: ChatMessage[]) => answer);
+  const dataOf = (ai: ReturnType<typeof aiFake>, call = 0) => ai.mock.calls[call][0][1].content;
+
+  it('answers a mention with linked-project tasks only', async () => {
+    const ai = aiFake('**ok**');
+    const { api, service } = await answerSetup(ai);
+    await service.handleEvent(text('@TaskBot งานมีอะไรบ้าง', mention));
+    expect(dataOf(ai)).toContain('LinkedTaskTitle');
+    expect(dataOf(ai)).not.toContain('OtherTaskTitle');
+    expect(api.replies).toHaveLength(1);
+    expect(api.replies[0].messages[0]).toMatchObject({ text: 'ok', quoteToken: 'q1' });
+    expect(api.replies[0].messages[0].text).not.toContain('*');
+  });
+
+  it("quoting the bot's message triggers", async () => {
+    const ai = aiFake();
+    const { api, service } = await answerSetup(ai);
+    await service.handleEvent(text('@TaskBot hi', mention));
+    await service.handleEvent(text('ต่อเลย', { quotedMessageId: 'm1' }));
+    expect(ai).toHaveBeenCalledTimes(2);
+    expect(api.replies).toHaveLength(2);
+  });
+
+  it('ordinary message is context only', async () => {
+    const ai = aiFake();
+    const { api, service } = await answerSetup(ai);
+    await service.handleEvent(text('คุยกันเฉยๆ'));
+    expect(ai).not.toHaveBeenCalled();
+    expect(api.replies).toHaveLength(0);
+    await service.handleEvent(text('บอท สรุปหน่อย'));
+    const joined = ai.mock.calls[0][0].map((m) => m.content).join(' ');
+    expect(joined).toContain('คุยกันเฉยๆ');
+  });
+
+  it('asker linked to TaskFlow', async () => {
+    const ai = aiFake();
+    const { service } = await answerSetup(ai, new Map([[U(1), 'u2']]));
+    await service.handleEvent(text('บอท งานของฉัน'));
+    expect(dataOf(ai)).toContain('"asker":"B"');
+  });
+
+  it('apology on AI failure', async () => {
+    const { api, service } = await answerSetup(vi.fn(async () => { throw new Error('boom'); }));
+    await service.handleEvent(text('บอท hi'));
+    expect(api.replies.map((r) => r.messages[0].text)).toEqual([APOLOGY]);
+  });
+
+  it('links changed mid-answer', async () => {
+    let release!: (value: string) => void;
+    const ai = vi.fn(() => new Promise<string>((resolve) => { release = resolve; }));
+    const { api, service } = await answerSetup(ai);
+    const pending = service.handleEvent(text('บอท hi'));
+    await vi.waitFor(() => expect(ai).toHaveBeenCalled());
+    service.setProjects(G, []);
+    release('stale');
+    await pending;
+    expect(api.replies.map((r) => r.messages[0].text)).toEqual([CHANGED]);
+  });
+
+  it('sends nothing when the group is removed mid-answer', async () => {
+    let release!: (value: string) => void;
+    const ai = vi.fn(() => new Promise<string>((resolve) => { release = resolve; }));
+    const { api, service } = await answerSetup(ai);
+    const pending = service.handleEvent(text('บอท hi'));
+    await vi.waitFor(() => expect(ai).toHaveBeenCalled());
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    release('late');
+    await pending;
+    expect(api.replies).toHaveLength(0);
+  });
+
+  it('no source.userId', async () => {
+    const ai = aiFake();
+    const { api, service } = await answerSetup(ai);
+    const event = text('บอท hi');
+    delete (event.source as { userId?: string }).userId;
+    await service.handleEvent(event);
+    expect(api.replies).toHaveLength(1);
+    expect(ai.mock.calls[0][0].map((m) => m.content).join(' ')).toContain('ไม่ทราบชื่อ');
   });
 });
