@@ -13,6 +13,7 @@ import {
 } from './telegramGroupChat';
 import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 import { createJsonWriter } from './jsonFileQueue';
+import { isLocalRequest } from './localRequest';
 
 export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
@@ -458,17 +459,10 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(data ? JSON.stringify(data) : undefined);
     };
-    const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
-    const sameOrigin = !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
-    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '');
     // LINE redirects the browser from its own site to this callback. The
     // one-time state below validates that navigation; other endpoints retain
     // their same-origin restriction.
-    // Docker's published localhost port forwards traffic from its bridge, not
-    // from a loopback address. Only enable this for the loopback-bound Compose service.
-    const dockerForwarded = env.TASKFLOW_DOCKER_LOCAL === '1' &&
-      /^(?:::ffff:)?(?:172\.(?:1[6-9]|2\d|3[01])|192\.168|10)\./.test(req.socket.remoteAddress ?? '');
-    if ((!loopback && !dockerForwarded) || !localHost || (!lineCallback && (!sameOrigin || req.headers['sec-fetch-site'] === 'cross-site'))) return reply(403);
+    if (!isLocalRequest(req, env, { allowCrossSite: lineCallback })) return reply(403);
     if (lineCallback) {
       if (req.method !== 'GET') return reply(405);
       const state = url.searchParams.get('state') ?? '';
