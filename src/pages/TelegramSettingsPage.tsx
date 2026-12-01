@@ -131,51 +131,6 @@ function TelegramSettings({ userId }: { userId: string }) {
   </div>;
 }
 
-function TelegramGroupSettings({ userId }: { userId: string }) {
-  const [status, setStatus] = useState<{ count: number; groups: { id: string; name: string; managedByEnv: boolean }[]; botConfigured: boolean; aiConfigured: boolean }>();
-  const [command, setCommand] = useState('');
-  const [feedback, setFeedback] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let active = true;
-    const check = () => { void requestTelegramSettings(userId, 'group-status').then((result) => {
-      if (active) setStatus(result);
-    }).catch(() => { if (active) setFeedback('ตรวจสอบสถานะกลุ่มไม่สำเร็จ'); }); };
-    check();
-    const timer = window.setInterval(check, 3000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, [userId]);
-  async function connect() {
-    setBusy(true);
-    try {
-      const result = await requestTelegramSettings(userId, 'group-connect');
-      setCommand(result.command);
-      setFeedback('คัดลอกคำสั่งไปส่งในกลุ่มภายใน 10 นาที');
-    } catch (error) { setFeedback(error instanceof Error ? error.message : 'สร้างคำสั่งไม่สำเร็จ'); }
-    finally { setBusy(false); }
-  }
-  async function removeGroup(groupId: string) {
-    try {
-      await requestTelegramSettings(userId, 'group-remove', { groupId });
-      setStatus(await requestTelegramSettings(userId, 'group-status'));
-      setFeedback('ยกเลิกการเชื่อมต่อกลุ่มแล้ว');
-    } catch { setFeedback('ยกเลิกการเชื่อมต่อกลุ่มไม่สำเร็จ กรุณาลองใหม่'); }
-  }
-  return <section className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">
-    <h2 className="section-title border-l-4 border-violet-500 pl-3">ถาม AI ในกลุ่ม Telegram</h2>
-    <p className="text-sm leading-relaxed text-slate-600">เชื่อมต่อแล้ว {status?.count ?? 0} กลุ่ม · เพิ่มบอทเข้ากลุ่มก่อน แล้วส่งคำสั่งด้านล่างในกลุ่ม</p>
-    {status?.groups?.map((group) => <div key={group.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3">
-      <span className="text-sm text-slate-700"><strong>{group.name || 'ไม่พบชื่อกลุ่ม'}</strong><br />Group ID: {group.id}</span>
-      {group.managedByEnv ? <span className="text-xs text-slate-500">ตั้งค่าผ่าน TELEGRAM_AI_GROUP_IDS ในเซิร์ฟเวอร์</span> : <button type="button" onClick={() => void removeGroup(group.id)} className="rounded-lg border border-rose-200 px-3 py-2 text-sm text-rose-700">ยกเลิกการเชื่อมต่อกลุ่ม</button>}
-    </div>)}
-    {status && (!status.botConfigured || !status.aiConfigured) && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ตั้งค่า {!status.botConfigured ? 'Telegram Bot Token' : ''}{!status.botConfigured && !status.aiConfigured ? ' และ ' : ''}{!status.aiConfigured ? 'DeepSeek API Key' : ''} ในเซิร์ฟเวอร์ก่อนใช้งาน</p>}
-    <button type="button" disabled={busy} onClick={() => void connect()} className="btn-primary">{busy ? 'กำลังสร้างคำสั่ง…' : 'สร้างคำสั่งเชื่อมกลุ่ม'}</button>
-    {command && <div className="space-y-2"><p className="select-all break-all rounded-xl border border-slate-200 bg-slate-900 p-3.5 font-mono text-sm text-emerald-300 shadow-inner">{command}</p><button type="button" onClick={() => void navigator.clipboard.writeText(command).then(() => setFeedback('คัดลอกแล้ว นำไปส่งในกลุ่ม Telegram')).catch(() => setFeedback('กรุณาเลือกและคัดลอกคำสั่งด้วยตนเอง'))} className="btn-secondary">คัดลอกคำสั่ง</button></div>}
-    <p className="text-xs text-slate-500">เมื่อเชื่อมต่อแล้ว ให้แท็กชื่อบอทเพื่อถามในกลุ่ม หากต้องการถามข้อมูลงาน ให้เชื่อมบัญชี Telegram ส่วนตัวและถามในแชตส่วนตัว</p>
-    <p role="status" className="text-sm font-medium text-indigo-700 empty:hidden">{feedback}</p>
-  </section>;
-}
-
 function TelegramChecklist<T extends string>({ title, options, labels, selected, onChange }: {
   title: string;
   options: readonly T[];
@@ -303,7 +258,6 @@ export function TelegramSettingsPage() {
         <div><div className="flex items-center gap-2.5"><Bell size={34} className="rounded-xl bg-violet-50 p-2 text-violet-600 ring-1 ring-violet-100" /><h2 id="notifications-heading" className="section-title">การแจ้งเตือน</h2></div><p className="mt-1.5 text-sm text-slate-500">เชื่อมต่อแชตส่วนตัวเพื่อรับการแจ้งเตือนงานของ {currentUser.name}</p></div>
         <div className="grid items-start gap-4">
           <TelegramSettings key={currentUser.id} userId={currentUser.id} />
-          <TelegramGroupSettings key={`group-${currentUser.id}`} userId={currentUser.id} />
           <LineSettings key={`line-${currentUser.id}`} userId={currentUser.id} />
           <div><TelegramConditionSettings key={`conditions-${currentUser.id}`} userId={currentUser.id} /></div>
         </div>

@@ -21,6 +21,7 @@ import { GlobalSchedulePage } from './pages/GlobalSchedulePage';
 import { TeamWorkloadPage } from './pages/TeamWorkloadPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminRbacPage } from './pages/AdminRbacPage';
+import { AdminTelegramPage } from './pages/AdminTelegramPage';
 import { TelegramSettingsPage } from './pages/TelegramSettingsPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
@@ -199,6 +200,14 @@ export function AppRoutes({
             element={
               <AdminRoute>
                 <AdminRbacPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/telegram"
+            element={
+              <AdminRoute>
+                <AdminTelegramPage />
               </AdminRoute>
             }
           />

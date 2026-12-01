@@ -1,0 +1,79 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { LocalStorageRepository } from '../../services/workspaceRepository';
+import { LocalAuthService } from '../../services/authService';
+import { ToastProvider } from '../../state/ToastContext';
+import { AuthProvider } from '../../state/AuthContext';
+import { WorkspaceProvider } from '../../state/WorkspaceContext';
+import { AdminTelegramPage } from '../AdminTelegramPage';
+import { TelegramSettingsPage } from '../TelegramSettingsPage';
+
+async function mountWithUser(userId: string, ui: JSX.Element) {
+  localStorage.clear();
+  const repo = new LocalStorageRepository(() => '2026-12-01');
+  const auth = new LocalAuthService(repo);
+  await auth.loginAsDemoUser(userId);
+  return render(
+    <MemoryRouter>
+      <ToastProvider>
+        <AuthProvider authService={auth}>
+          <WorkspaceProvider repository={repo}>{ui}</WorkspaceProvider>
+        </AuthProvider>
+      </ToastProvider>
+    </MemoryRouter>,
+  );
+}
+
+const groupStatus = {
+  count: 1,
+  groups: [{
+    id: '-1', name: 'ทีม', managedByEnv: false, projectIds: ['p1'], memberCount: 5,
+    members: [{ id: 11, name: 'Alice', username: 'alice', status: 'admin' }, { id: 22, name: 'Bob', status: 'member' }],
+  }],
+  projects: [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }],
+  botConfigured: true, aiConfigured: true, groupReady: true,
+};
+
+let requests: any[] = [];
+beforeEach(() => {
+  requests = [];
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body ?? '{}'));
+    requests.push(body);
+    const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+    if (body.action === 'group-status') return json(groupStatus);
+    if (body.action === 'group-projects') return json({ projectIds: body.projectIds });
+    return json({ configured: false, botConfigured: true });
+  }));
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('AdminTelegramPage', () => {
+  it('shows groups, linked projects and member chat ids', async () => {
+    await mountWithUser('u1', <AdminTelegramPage />);
+    expect(await screen.findByText('ทีม')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'One' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Two' })).not.toBeChecked();
+    expect(screen.getByText('11')).toBeInTheDocument();
+    expect(screen.getByText('22')).toBeInTheDocument();
+    expect(screen.getByText(/จาก 5/)).toBeInTheDocument();
+    expect(screen.getByText(/Privacy Mode/)).toBeInTheDocument();
+  });
+
+  it('saves project links on change', async () => {
+    const user = userEvent.setup();
+    await mountWithUser('u1', <AdminTelegramPage />);
+    await user.click(await screen.findByRole('checkbox', { name: 'Two' }));
+    await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({ action: 'group-projects', groupId: '-1', projectIds: ['p1', 'p2'] })));
+    expect(await screen.findByText('บันทึกโครงการที่เชื่อมกับกลุ่มแล้ว')).toBeInTheDocument();
+  });
+});
+
+it('personal Telegram page no longer shows group settings', async () => {
+  await mountWithUser('u1', <TelegramSettingsPage />);
+  expect(await screen.findByText('ตั้งค่าบัญชีและการแจ้งเตือน')).toBeInTheDocument();
+  expect(screen.queryByText('ถาม AI ในกลุ่ม Telegram')).not.toBeInTheDocument();
+  expect(requests.some((body) => body.action === 'group-status')).toBe(false);
+});
