@@ -3,15 +3,15 @@ import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deepseekAssistant } from '../deepseekAssistant';
 
-function setup(key?: string) {
+function setup(key?: string, options: { dockerLocal?: boolean; address?: string; host?: string; site?: string } = {}) {
   let handler: any;
-  const plugin = deepseekAssistant(key);
+  const plugin = deepseekAssistant(key, { dockerLocal: options.dockerLocal });
   const configure = plugin.configureServer as (server: unknown) => void;
   configure({ middlewares: { use: (value: unknown) => { handler = value; } } });
   return async (body: unknown) => {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), {
-      url: '/api/task-assistant', method: 'POST', headers: { 'content-type': 'application/json' },
-      socket: { remoteAddress: '127.0.0.1' },
+      url: '/api/task-assistant', method: 'POST', headers: { 'content-type': 'application/json', host: options.host ?? 'localhost:3000', 'sec-fetch-site': options.site },
+      socket: { remoteAddress: options.address ?? '127.0.0.1' },
     });
     let status = 0;
     let result: any;
@@ -41,5 +41,13 @@ describe('DeepSeek assistant endpoint', () => {
     expect((await setup()({ prompt: 'งาน' })).result.error).toBe('missing_key');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 401 }));
     expect(await setup('bad-key')({ prompt: 'งาน' })).toEqual({ status: 502, result: { error: 'deepseek_error', status: 401 } });
+  });
+
+  it('accepts local Docker requests while rejecting remote hosts and cross-site requests', async () => {
+    const request = { prompt: 'งาน' };
+    expect((await setup(undefined, { dockerLocal: true, address: '172.18.0.1' })(request)).status).toBe(503);
+    expect((await setup(undefined, { address: '172.18.0.1' })(request)).status).toBe(403);
+    expect((await setup(undefined, { dockerLocal: true, address: '172.18.0.1', host: 'example.com' })(request)).status).toBe(403);
+    expect((await setup(undefined, { dockerLocal: true, address: '172.18.0.1', site: 'cross-site' })(request)).status).toBe(403);
   });
 });

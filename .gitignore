@@ -9,3 +9,4 @@ dist/
 .DS_Store
 cloudflared.exe
 .line-tunnel.log
+.line-tunnel-status/

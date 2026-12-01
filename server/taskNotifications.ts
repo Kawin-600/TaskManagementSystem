@@ -96,7 +96,11 @@ export function taskNotifications(env: Record<string, string>): Plugin {
     // LINE redirects the browser from its own site to this callback. The
     // one-time state below validates that navigation; other endpoints retain
     // their same-origin restriction.
-    if (!loopback || !localHost || (!lineCallback && (!sameOrigin || req.headers['sec-fetch-site'] === 'cross-site'))) return reply(403);
+    // Docker's published localhost port forwards traffic from its bridge, not
+    // from a loopback address. Only enable this for the loopback-bound Compose service.
+    const dockerForwarded = env.TASKFLOW_DOCKER_LOCAL === '1' &&
+      /^(?:::ffff:)?(?:172\.(?:1[6-9]|2\d|3[01])|192\.168|10)\./.test(req.socket.remoteAddress ?? '');
+    if ((!loopback && !dockerForwarded) || !localHost || (!lineCallback && (!sameOrigin || req.headers['sec-fetch-site'] === 'cross-site'))) return reply(403);
     if (lineCallback) {
       if (req.method !== 'GET') return reply(405);
       const state = url.searchParams.get('state') ?? '';

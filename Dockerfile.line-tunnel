@@ -1,0 +1,5 @@
+FROM cloudflare/cloudflared:latest AS cloudflared
+FROM node:22-alpine
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+COPY server/lineTunnelStatus.mjs /app/lineTunnelStatus.mjs
+CMD ["node", "/app/lineTunnelStatus.mjs"]

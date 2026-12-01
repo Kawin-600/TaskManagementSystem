@@ -7,7 +7,14 @@ export function oneDriveImport(): Plugin {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ error: message }));
     };
-    if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') || req.headers['sec-fetch-site'] === 'cross-site') return fail(403, 'อนุญาตเฉพาะการใช้งานบนเครื่องนี้');
+    const address = req.socket.remoteAddress ?? '';
+    const loopback = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
+    // Compose binds the app port to localhost, but forwards requests through its bridge.
+    const dockerForwarded = process.env.TASKFLOW_DOCKER_LOCAL === '1' &&
+      /^(?:::ffff:)?(?:172\.(?:1[6-9]|2\d|3[01])|192\.168|10)\./.test(address);
+    const localHost = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.headers.host ?? '');
+    const sameOrigin = !req.headers.origin || req.headers.origin === `http://${req.headers.host}`;
+    if ((!loopback && !dockerForwarded) || !localHost || !sameOrigin || req.headers['sec-fetch-site'] === 'cross-site') return fail(403, 'อนุญาตเฉพาะการใช้งานบนเครื่องนี้');
     if (req.method !== 'POST') return fail(405, 'วิธีเรียกไม่ถูกต้อง');
     let link: URL;
     let google = false;

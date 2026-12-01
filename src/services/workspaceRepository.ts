@@ -1,4 +1,5 @@
-import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
+﻿import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
+import { mongoRepository } from './mongoRepository';
 import { getTodayStr } from '../domain/dates';
 import { compactPhases, getPhaseCount, getPhaseNumbers } from '../domain/roadmap';
 import type {
@@ -906,4 +907,5 @@ export class LocalStorageRepository implements WorkspaceRepository {
   }
 }
 
-export const defaultRepository = new LocalStorageRepository();
+export const defaultRepository: WorkspaceRepository = mongoRepository;
+

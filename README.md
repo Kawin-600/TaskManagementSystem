@@ -1,28 +1,32 @@
 # TaskManagementSystem
 
-## ทดลองแจ้งเตือน LINE แยกตามผู้รับ
+แอป React / TypeScript ใช้เซิร์ฟเวอร์ Node.js และ MongoDB เก็บข้อมูล workspace กลาง
 
-ฟีเจอร์นี้ใช้ LINE Login เพื่อเชื่อมบัญชี และใช้ Messaging API ส่งข้อความ ไม่ต้องตั้ง webhook สำหรับขั้นตอนนี้ ต้องใช้ LINE Login channel และ Messaging API channel ที่อยู่ใต้ provider เดียวกัน และเชื่อม LINE OA กับ LINE Login channel ใน LINE Developers Console (Linked bot) เพื่อให้แสดงตัวเลือกเพิ่มเพื่อน ผู้ใช้ต้องเพิ่ม LINE OA เป็นเพื่อนจึงจะรับข้อความได้
+## เริ่มด้วย Docker
 
-ตั้งค่า Callback URL ในแท็บ LINE Login ให้ตรงกับค่าด้านล่างทุกตัวอักษร แล้วสร้างหรือเพิ่มค่าใน `.env.local` โดยใช้ข้อมูลของตนเอง:
+ติดตั้ง Docker Desktop แล้วรันจากโฟลเดอร์โปรเจกต์:
 
-```env
-LINE_LOGIN_CHANNEL_ID=your_login_channel_id
-LINE_LOGIN_CHANNEL_SECRET=your_login_channel_secret
-LINE_CHANNEL_ACCESS_TOKEN=your_messaging_api_channel_access_token
-LINE_LOGIN_CALLBACK_URL=http://localhost:5173/api/task-notifications/line/callback
+```sh
+docker compose up --build -d
 ```
 
-เริ่ม `npm run dev` ใหม่ เปิด `http://localhost:5173` แล้วไปที่ตั้งค่าบัญชีและการแจ้งเตือน กดเชื่อมต่อ LINE เข้าสู่ระบบและเพิ่ม LINE OA เป็นเพื่อน จากนั้นกดส่งข้อความทดสอบ หาก channel อยู่ในสถานะ Developing ต้องเพิ่มผู้ทดสอบใน LINE Developers Console ก่อน การส่ง push ใช้โควตาข้อความของ LINE OA
+เปิด http://localhost:3000 และเชื่อม MongoDB Compass ด้วย `mongodb://localhost:27018` เลือกฐานข้อมูล `taskflow` และ collection `workspace` ข้อมูลอยู่ใน Docker volume `mongo_data` จึงยังอยู่เมื่อหยุดหรือสร้าง container ใหม่ ใช้ `docker compose down` เพื่อหยุด และ `docker compose logs -f app` เพื่อดู log อย่าใช้ `docker compose down -v` หากต้องการเก็บข้อมูลไว้
 
-นี่เป็นการทดลองบนเครื่อง local เท่านั้น: ข้อมูลผู้ใช้และ workspace ของแอปอยู่ในเบราว์เซอร์ การเชื่อม LINE ผูกกับ workspace ของเบราว์เซอร์นั้น และ endpoint เปิดเฉพาะ localhost ผู้ใช้หลายคนบนคนละเครื่องยังไม่ใช้ workspace ร่วมกัน ระบบบัญชีปัจจุบันตรวจสอบฝั่งเบราว์เซอร์ จึงยังไม่เหมาะกับข้อมูลจริงหรือการเปิดให้บริการหลายผู้ใช้ การใช้งานจริงต้องมี backend ที่ตรวจสอบตัวตนและสิทธิ์ รวมถึงฐานข้อมูลกลาง ไม่ควรเปิด Vite dev/preview ออกอินเทอร์เน็ต
+## พัฒนาในเครื่อง
 
-### ทดลองเชื่อม LINE ด้วย QR บนมือถือ
+ใช้ Node.js 22 และ MongoDB ที่ทำงานอยู่บนเครื่อง จากนั้นรัน `npm install` และ `npm run dev` เปิด http://localhost:3000 ตั้งค่า `MONGODB_URI` และ `MONGODB_DB` ผ่าน environment หรือ `.env.local` ได้ ค่าเริ่มต้นคือ `mongodb://127.0.0.1:27017` และ `taskflow` รัน `npm run build` และ `npm test` เพื่อตรวจสอบ
 
-ต้องมี HTTPS callback ที่มือถือเข้าถึงได้ สำหรับทดลองสามารถใช้ Cloudflare Quick Tunnel โดยเปิด `node server/lineCallbackProxy.mjs` และ `cloudflared tunnel --url http://127.0.0.1:4178` แยกจาก Vite proxy นี้เปิดเฉพาะ GET callback ไม่ส่งต่อหน้าแอป นำ HTTPS URL ที่ tunnel แสดงมาต่อท้ายด้วย `/api/task-notifications/line/callback` แล้วใส่เป็น `LINE_LOGIN_CALLBACK_URL` ใน `.env.local` และลงทะเบียน URL เดียวกันใน LINE Login channel จากนั้นเริ่ม Vite ใหม่และกดสแกน QR Code ในหน้าตั้งค่า URL ชั่วคราวเปลี่ยนได้เมื่อเริ่ม tunnel ใหม่ และต้องเปิด proxy, tunnel และ Vite ค้างไว้ระหว่างทดลอง QR ใช้ได้ 10 นาที
+ข้อมูลเดิมที่เก็บใน localStorage ของเบราว์เซอร์จะไม่ถูกย้ายโดยอัตโนมัติ ฐานข้อมูลใหม่จะเริ่มด้วยข้อมูลตัวอย่าง แอปยังใช้ระบบเข้าสู่ระบบและสิทธิ์ฝั่งเบราว์เซอร์แบบเดิม รวมถึงรหัสผ่านตัวอย่าง จึงเหมาะสำหรับทดลองในเครื่องเท่านั้น ไม่ควรเปิดให้ผู้อื่นหรืออินเทอร์เน็ตเข้าถึง MongoDB หรือแอปก่อนพัฒนาระบบยืนยันตัวตนและสิทธิ์ฝั่งเซิร์ฟเวอร์ MongoDB Compass เป็นโปรแกรมจัดการฐานข้อมูล ไม่ใช่เซิร์ฟเวอร์ฐานข้อมูล
 
-## ผู้ช่วยงาน DeepSeek
+การจัดเก็บปัจจุบันใช้เอกสาร workspace เดียวและจัดลำดับการเขียนภายในเซิร์ฟเวอร์หนึ่ง instance ไม่รองรับการรันหลาย instance พร้อมกัน และอยู่ภายใต้ขนาดเอกสารสูงสุดของ MongoDB
 
-สร้างไฟล์ `.env.local` ในโฟลเดอร์โปรเจค และตั้งค่า `DEEPSEEK_API_KEY=your_api_key` จากนั้นเริ่มเซิร์ฟเวอร์ใหม่ด้วย `npm run dev` คีย์จะถูกใช้ฝั่งเซิร์ฟเวอร์เท่านั้น ไม่ต้องใส่ในโค้ดหรือส่งให้ผู้อื่น หากยังไม่ได้ตั้งค่าหรือเรียก API ไม่สำเร็จ ผู้ช่วยจะใช้คำตอบจากกฎในแอปแทน
+### LINE QR ผ่าน Docker
 
-ผู้ช่วยส่งคำถามและข้อมูลสรุปของงานที่มองเห็นได้สูงสุด 60 งานไปยัง DeepSeek เพื่อสร้างคำตอบ โดยปัจจุบัน endpoint นี้ทำงานกับ Vite dev/preview บนเครื่อง local; การนำไปใช้งานบนโฮสต์จริงต้องจัดเตรียม backend แยกต่างหาก
+Compose เริ่ม `line-callback` และ Cloudflare Quick Tunnel พร้อมแอป หลังเริ่มแล้วเปิดไฟล์ `.line-tunnel-status/LINE-URL.txt` เพื่อดู Callback URL ล่าสุด หรือตรวจด้วย `docker compose logs line-tunnel` จากนั้นลงทะเบียน URL ใน LINE Login channel และตั้ง `LINE_LOGIN_CALLBACK_URL` ใน `.env.local` ให้ตรงกัน แล้วรัน `docker compose up -d --no-deps app` เพื่อโหลดค่าล่าสุด Tunnel ส่งต่อเฉพาะ callback ไปยังแอป ไฟล์แสดงค่าที่พบล่าสุด หากเครื่องหรือ Docker ปิดกะทันหันไฟล์อาจยังแสดง URL เก่า จึงต้องตรวจว่า container กำลังทำงานด้วย `docker compose ps`
+
+Quick Tunnel เป็น URL ชั่วคราวและอาจเปลี่ยนเมื่อ container เริ่มใหม่ ต้องตรวจ log และอัปเดตทั้งสองที่หาก URL เปลี่ยน แอปและ tunnel จะทำงานต่อเมื่อ Docker Desktop ทำงาน แต่คอมพิวเตอร์ต้องเปิดอยู่ หากต้องการ URL ถาวรต้องตั้ง tunnel แบบ named พร้อมโดเมนและจัดการความปลอดภัยเพิ่มเติม
+
+## การเชื่อมต่อเพิ่มเติม
+
+กำหนด `DEEPSEEK_API_KEY` ใน `.env.local` สำหรับการพัฒนา หรือใน environment ของ Docker Compose สำหรับผู้ช่วย DeepSeek การเชื่อม LINE และการแจ้งเตือนเดิมเป็นฟีเจอร์ทดลองเฉพาะเครื่อง และต้องตั้งค่า channel และ callback แยกตามสภาพแวดล้อม
+

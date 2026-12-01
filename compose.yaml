@@ -1,0 +1,54 @@
+services:
+  app:
+    build: .
+    env_file:
+      - path: .env.local
+        required: false
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      TASKFLOW_DOCKER_LOCAL: "1"
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DB: taskflow
+    volumes:
+      - notification_data:/app/.taskflow-notifications
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+  line-callback:
+    build: .
+    command: ["node", "server/lineCallbackProxy.mjs"]
+    environment:
+      LINE_PROXY_UPSTREAM_HOST: app
+      LINE_PROXY_UPSTREAM_PORT: "3000"
+      LINE_PROXY_LISTEN_HOST: "0.0.0.0"
+    depends_on:
+      - app
+    restart: unless-stopped
+  line-tunnel:
+    build:
+      context: .
+      dockerfile: Dockerfile.line-tunnel
+    volumes:
+      - ./.line-tunnel-status:/status
+    depends_on:
+      - line-callback
+    restart: unless-stopped
+  mongo:
+    image: mongo:7
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  mongo_data:
+  notification_data:
+

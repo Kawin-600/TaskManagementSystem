@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -33,7 +34,7 @@ export function Modal({
 
   const widthClass = size === 'md' ? 'max-w-lg' : 'max-w-2xl';
 
-  return (
+  return createPortal(
     <div
       data-testid="modal-backdrop"
       onClick={onClose}
@@ -70,6 +71,7 @@ export function Modal({
         </div>
         <div className="overflow-y-auto px-6 py-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

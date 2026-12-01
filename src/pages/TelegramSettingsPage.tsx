@@ -85,7 +85,7 @@ function TelegramSettings({ userId }: { userId: string }) {
         setConfigured(result.configured === true);
         setBotConfigured(result.botConfigured !== false);
         if (result.configured && connecting && !result.pending) { setConnecting(false); setQrUrl(''); setFeedback('เชื่อมต่อ Telegram แล้ว'); }
-      }).catch(() => { if (!controller.signal.aborted) setFeedback('โหลดสถานะ Telegram ไม่สำเร็จ'); });
+      }).catch(() => { if (!controller.signal.aborted) { setConfigured(false); setFeedback('โหลดสถานะ Telegram ไม่สำเร็จ กรุณาตรวจสอบเซิร์ฟเวอร์แล้วลองใหม่'); } });
     void check();
     const timer = connecting ? window.setInterval(() => void check(), 3000) : undefined;
     return () => { controller.abort(); if (timer) window.clearInterval(timer); };
