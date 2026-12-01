@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { groupSystemPrompt } from '../telegramGroupChat';
+import { groupSystemPrompt } from '../groupChat';
 
 describe('groupSystemPrompt', () => {
   it('groupSystemPrompt keeps the Telegram wording', () => {
@@ -25,5 +25,14 @@ describe('groupSystemPrompt', () => {
       คุณไม่มีข้อมูล TaskFlow ในกลุ่ม หากถามเกี่ยวกับงาน โครงการ หรือข้อมูลส่วนตัวใน TaskFlow ให้บอกผู้ใช้ไปถามบอทในแชตส่วนตัวหลังเชื่อมบัญชี ห้ามเดาข้อมูลงานหรืออ้างว่าดำเนินการแก้ไขงานได้
       ส่วน members ในข้อมูลอ้างอิงคือสมาชิกที่บอทรู้จัก (name, username, chatId, admin, taskflow) ใช้ตอบเมื่อมีคนถามว่าใครอยู่ในกลุ่ม หรือ chat id ของใคร และบอกด้วยว่ารายชื่ออาจไม่ครบ เพราะบอทรู้จักเฉพาะคนที่เคยพิมพ์ เข้ากลุ่มหลังบอท หรือเป็นแอดมิน ถ้า membersKnown มากกว่าจำนวนใน members ให้แนะนำคำสั่ง /members"
     `);
+  });
+
+  it('LINE prompt wording', () => {
+    const prompt = groupSystemPrompt('ทีม', { hasRoster: true, hasTasks: true, platform: 'line' });
+    expect(prompt).toContain('กลุ่ม LINE');
+    expect(prompt).toContain('ข้อความธรรมดา');
+    expect(prompt).toContain('lineUserId');
+    expect(prompt).not.toContain('Telegram');
+    expect(prompt).not.toContain('Markdown ได้');
   });
 });

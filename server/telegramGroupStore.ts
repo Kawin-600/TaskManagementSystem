@@ -3,7 +3,7 @@
 /** `fromEnv` marks a group connected through TELEGRAM_AI_GROUP_IDS whose links are stored here. */
 export type GroupConfig = { name: string; projectIds: string[]; fromEnv?: true };
 
-const groupId = /^-\d+$/;
+const telegramGroupId = (id: string) => /^-\d+$/.test(id);
 const projectId = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The one rule for project ids stored in the group file, used when saving links and when loading them. */
@@ -13,15 +13,15 @@ const projectIdsOf = (value: unknown) =>
   Array.isArray(value) ? [...new Set(value.filter(isValidProjectId))] : [];
 
 /** Reads the current `{ id: { name, projectIds } }` format and the older `{ id: name }` and `string[]` formats. */
-export function parseGroupFile(data: unknown): Map<string, GroupConfig> {
+export function parseGroupFile(data: unknown, isGroupId: (id: string) => boolean = telegramGroupId): Map<string, GroupConfig> {
   const groups = new Map<string, GroupConfig>();
   if (Array.isArray(data)) {
-    for (const id of data) if (typeof id === 'string' && groupId.test(id)) groups.set(id, { name: '', projectIds: [] });
+    for (const id of data) if (typeof id === 'string' && isGroupId(id)) groups.set(id, { name: '', projectIds: [] });
     return groups;
   }
   if (!data || typeof data !== 'object') return groups;
   for (const [id, value] of Object.entries(data)) {
-    if (!groupId.test(id)) continue;
+    if (!isGroupId(id)) continue;
     if (typeof value === 'string') groups.set(id, { name: value.slice(0, 150), projectIds: [] });
     else if (value && typeof value === 'object' && !Array.isArray(value)) {
       const entry = value as { name?: unknown; projectIds?: unknown; fromEnv?: unknown };

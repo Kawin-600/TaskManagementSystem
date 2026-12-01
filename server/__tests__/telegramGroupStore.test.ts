@@ -18,3 +18,10 @@ it('writes env groups only when they have links', () => {
 it('keeps the env marker when reading', () => {
   expect([...parseGroupFile({ '-8': { name: 'E', projectIds: ['p1'], fromEnv: true } })]).toEqual([['-8', { name: 'E', projectIds: ['p1'], fromEnv: true }]]);
 });
+
+it('parseGroupFile accepts LINE ids with a validator', () => {
+  const lineId = 'C' + 'a'.repeat(32);
+  const groups = parseGroupFile({ [lineId]: { name: 'x', projectIds: ['p1'] }, '-1': 'tg' }, (id) => /^C[0-9a-f]{32}$/.test(id));
+  expect(groups.size).toBe(1);
+  expect(groups.get(lineId)?.projectIds).toEqual(['p1']);
+});
