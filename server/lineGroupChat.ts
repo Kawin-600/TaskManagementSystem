@@ -60,7 +60,7 @@ export function splitLineText(text: string, limit = 5000, maxMessages = 5): stri
 
 export function lineSpeakerLabel(name: string | undefined, userId: string | undefined, taskflowName?: string | null): string {
   const parts = [clean(name, 60) || UNKNOWN_NAME];
-  if (userId) parts.push(`id:${userId.slice(0, 6)}…`);
+  if (isLineUserId(userId)) parts.push(`id:${userId}`);
   if (taskflowName) parts.push(`(TaskFlow: ${clean(taskflowName, 60)})`);
   return parts.join(' ');
 }

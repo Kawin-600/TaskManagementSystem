@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineTrigger, markdownToLinePlain, splitLineText,
+  LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineRosterForPrompt, lineSpeakerLabel, lineTrigger, markdownToLinePlain, splitLineText,
 } from '../lineGroupChat';
 
 const G = `C${'a'.repeat(32)}`;
@@ -94,5 +94,23 @@ describe('lineRoster', () => {
     expect(text).toContain('จากทั้งหมด 7 คน');
     expect(text).toContain('1. ก — TaskFlow: Somchai');
     expect(text).toContain('ยังไม่เชื่อม TaskFlow');
+  });
+});
+
+describe('lineSpeakerLabel', () => {
+  it('uses the full user id', () => {
+    expect(lineSpeakerLabel('สมชาย', U(1))).toBe(`สมชาย id:${U(1)}`);
+  });
+  it('adds the TaskFlow suffix', () => {
+    expect(lineSpeakerLabel('สมชาย', U(1), 'Somchai')).toBe(`สมชาย id:${U(1)} (TaskFlow: Somchai)`);
+  });
+  it('falls back to the unknown name and omits a missing or invalid id', () => {
+    expect(lineSpeakerLabel(undefined, undefined)).toBe('ไม่ทราบชื่อ');
+    expect(lineSpeakerLabel('x', 'bad')).toBe('x');
+  });
+  it('matches lineUserId in the prompt roster', () => {
+    const member = { id: U(3), name: 'ก', status: 'member' as const, firstSeen: 1, lastSeen: 1 };
+    const [entry] = lineRosterForPrompt([member], new Map());
+    expect(lineSpeakerLabel(member.name, member.id)).toContain(`id:${entry.lineUserId}`);
   });
 });
