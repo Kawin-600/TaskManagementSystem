@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -365,6 +365,15 @@ describe('LINE group admin', () => {
     await vi.waitFor(async () => expect((await readJson('line-groups.json'))[G].projectIds).toEqual(['p2']));
     expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: `C${'b'.repeat(32)}`, projectIds: [] })).toEqual({ status: 400 });
     expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: G, projectIds: 'p1' })).toEqual({ status: 400 });
+  });
+
+  it('group-projects answers 500 save_failed when the groups file cannot be written', async () => {
+    const { service, storageDir } = await adminSetup();
+    await vi.waitFor(() => expect(existsSync(join(storageDir, 'line-groups.json'))).toBe(true));
+    await rm(join(storageDir, 'line-groups.json'), { force: true });
+    await mkdir(join(storageDir, 'line-groups.json'));
+    expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: G, projectIds: ['p1'] }))
+      .toEqual({ status: 500, body: { error: 'save_failed' } });
   });
 
   it('group-projects loads the groups file before the first event', async () => {

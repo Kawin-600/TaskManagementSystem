@@ -321,7 +321,10 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
           if (typeof groupId !== 'string' || !groups.has(groupId) || !Array.isArray(payload.projectIds)) return { status: 400 };
           const known = new Set(projects.map((project) => project.id));
           const projectIds = setProjects(groupId, payload.projectIds.filter((id: unknown): id is string => typeof id === 'string' && known.has(id)));
-          return projectIds ? { status: 200, body: { projectIds } } : { status: 400 };
+          if (!projectIds) return { status: 400 };
+          // Report success only once the file is written; the writer queue makes this reflect the current state.
+          try { await saveGroups(); } catch { return { status: 500, body: { error: 'save_failed' } }; }
+          return { status: 200, body: { projectIds } };
         }
         case 'group-remove': {
           if (!isLineGroupId(groupId) || !groups.has(groupId)) return { status: 400 };
