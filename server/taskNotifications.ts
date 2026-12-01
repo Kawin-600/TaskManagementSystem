@@ -1,86 +1,279 @@
 import type { Connect, Plugin } from 'vite';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { taskNotificationMessages, type TaskNotificationEvent } from '../src/domain/taskNotifications';
 import { telegramDigestLabels, telegramDigestLimit } from '../src/domain/telegramDigest';
-import type { Task } from '../src/types/models';
+import type { Task, CreateTaskInput } from '../src/types/models';
+import { groupLauncher, groupView } from './telegramGroupView';
+import { pageItems } from './telegramPagination';
 
-export function taskNotifications(env: Record<string, string>, loadTasks?: () => Promise<Task[]>): Plugin {
+type ProjectOption = { id: string; name: string; assignees: { id: string; name: string }[] };
+type CreateService = { options(userId: string): Promise<ProjectOption[]>; create(userId: string, input: CreateTaskInput): Promise<void> };
+type Draft = { id: string; chatId: number; telegramId: number; userId: string; expires: number; step: number; week?: number; projectPage?: number; projectId?: string; title?: string; assigneeId?: string; dueDate?: string; ephemeralId?: number; busy?: boolean };
+export function taskNotifications(env: Record<string, string>, loadTasks?: () => Promise<Task[]>, taskCreation?: CreateService): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
   const storage = resolve('.taskflow-notifications');
   type TelegramAccount = { token: string; chatId: string };
   const pending = new Map<string, { path: string; expires: number }>();
+  const drafts = new Map<string, Draft>();
   const groupPath = resolve(storage, 'telegram-group.json');
   const linePending = new Map<string, { path: string; nonce: string; expires: number }>();
   let offset = 0;
   let polling: Promise<void> | undefined;
-  async function api(method: string, body: object = {}) {
+  let menuReady = false;
+  let menuSetup: Promise<void> | undefined;
+  async function api(method: string, body: object = {}, timeoutMs = 8000) {
     const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error('Telegram API failed');
+    if (!response.ok || !data.ok) throw new Error('Telegram ' + method + ' failed (' + (data.error_code || response.status) + ')');
     return data.result;
   }
+  async function registerMenu() {
+    if (menuReady || menuSetup) return menuSetup;
+    menuSetup = (async () => {
+      await api('setMyCommands', {
+        scope: { type: 'all_private_chats' }, commands: [
+          { command: 'mytasks', description: 'ดูงานค้างของฉัน' },
+          { command: 'status', description: 'สรุปสถานะงานของฉัน' },
+          { command: 'help', description: 'เปิดเมนูงานส่วนตัว' },
+        ]
+      });
+      await api('setMyCommands', {
+        scope: { type: 'all_group_chats' }, commands: [
+          { command: 'tasks', description: 'ดูงานค้างรวม' },
+          { command: 'status', description: 'สรุปงานรวม' },
+          { command: 'newtask', description: 'เพิ่มงานแบบส่วนตัว' },
+          { command: 'taskname', description: 'ระบุชื่องานแบบส่วนตัว', is_ephemeral: true },
+          { command: 'help', description: 'วิธีใช้บอต' },
+        ]
+      });
+      await api('setChatMenuButton', { menu_button: { type: 'commands' } });
+      menuReady = true;
+    })().finally(() => { menuSetup = undefined; });
+    return menuSetup;
+  }
+  function dateOffset(days: number) {
+    const now = new Date(Date.now() + days * 86400000);
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  }
+  function draftView(draft: Draft, options: ProjectOption[]) {
+    const action = (text: string, value: string) => ({ text, callback_data: `new:${draft.id}:${value}` });
+    const project = options.find(item => item.id === draft.projectId);
+    const member = project?.assignees.find(item => item.id === draft.assigneeId);
+    const rows: ({ text: string; callback_data: string } | { text: string; switch_inline_query_current_chat: string })[][] = [];
+    let text = '';
+    if (draft.step === 0) {
+      const { items, page, pages } = pageItems(options, draft.projectPage || 0);
+      draft.projectPage = page;
+      text = [`1/5 เลือกโครงการ · หน้า ${page + 1}/${pages}`, '', ...items.map((item, i) => `${i + 1}. ${item.name.replace(/\s+/g, ' ').trim().slice(0, 80)}`), '', 'กดหมายเลขเพื่อเลือกโครงการ'].join('\n');
+      if (items.length) rows.push(items.map((item, i) => action(String(i + 1), `p${projectKey(item.id)}`)));
+      const navigation = [...(page > 0 ? [action('‹ ก่อนหน้า', `q${page - 1}`)] : []), ...(page + 1 < pages ? [action('ถัดไป ›', `q${page + 1}`)] : [])];
+      if (navigation.length) rows.push(navigation);
+    }
+    if (draft.step === 1) {
+      text = '2/5 ระบุชื่องาน\nกดพิมพ์ชื่องาน แล้วพิมพ์ต่อท้ายข้อความที่เติมไว้ เมื่อชื่อบนการ์ดถูกต้อง ให้ปิดช่องพิมพ์แล้วกดใช้ชื่อนี้';
+      rows.push([{ text: 'พิมพ์ชื่องาน', switch_inline_query_current_chat: draft.id + ' ' }]);
+      if (draft.title) {
+        text += '\n\nชื่องาน: ' + draft.title;
+        rows.push([action('ใช้ชื่อนี้', 'use' + projectKey(draft.title))]);
+      }
+    }
+    if (draft.step === 2) { text = '3/5 เลือกผู้รับผิดชอบ'; project?.assignees.slice(0, 30).forEach((item, i) => rows.push([action(item.name.slice(0, 50), `a${i}`)])); }
+    if (draft.step === 3) { const week = draft.week || 0; text = `4/5 เลือกวันกำหนดส่ง · สัปดาห์ ${week + 1}`; for (let i = week * 7; i < week * 7 + 7; i++) rows.push([action(`${i === 0 ? 'วันนี้ · ' : i === 1 ? 'พรุ่งนี้ · ' : ''}${dateOffset(i)}`, `d${i}`)]); rows.push([...(week ? [action('สัปดาห์ก่อน', `w${week - 1}`)] : []), ...(week < 51 ? [action('สัปดาห์ถัดไป', `w${week + 1}`)] : [])]); }
+    if (draft.step === 4) { text = `5/5 ตรวจสอบงาน\n\nโครงการ: ${project?.name || 'ไม่พบ'}\nงาน: ${draft.title}\nผู้รับผิดชอบ: ${member?.name || 'ไม่พบ'}\nกำหนดส่ง: ${draft.dueDate}\nความสำคัญ: ปานกลาง`; rows.push([action('ยืนยันสร้างงาน', 'confirm')]); }
+    rows.push([...(draft.step > 0 ? [action('ย้อนกลับ', 'back')] : []), action('ยกเลิก', 'cancel')]);
+    return { text, reply_markup: { inline_keyboard: rows } };
+  }
+  function projectKey(id: string) { return createHash('sha256').update(id).digest('hex').slice(0, 16); }
   async function receiveUpdates() {
     if (polling) return polling;
     polling = (async () => {
-      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'my_chat_member'] });
+      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'my_chat_member', 'callback_query', 'inline_query'] });
       for (const update of updates) {
         offset = Math.max(offset, update.update_id + 1);
+        const query = update.inline_query;
+        if (query) {
+          // Empty results keep the title out of the group's message history.
+          await api('answerInlineQuery', { inline_query_id: query.id, results: [], cache_time: 0, is_personal: true }).catch(() => {});
+          const match = /^([A-Za-z0-9_-]{16})\s+([\s\S]*)$/.exec(query.query);
+          const draft = match && drafts.get(match[1]);
+          if (!match || !draft || !['group', 'supergroup'].includes(query.chat_type) ||
+              draft.telegramId !== query.from?.id || draft.step !== 1 || draft.expires <= Date.now() ||
+              await personalUserId(String(draft.telegramId)) !== draft.userId) continue;
+          const title = match[2].replace(/\s+/g, ' ').trim();
+          if (!title || title === draft.title) continue;
+          const next = { ...draft, title: title.length <= 150 ? title : undefined };
+          const view = draftView(next, []);
+          if (!next.title) view.text += '\nชื่องานยาวเกิน 150 ตัวอักษร';
+          try {
+            await api('editEphemeralMessageText', { chat_id: draft.chatId, receiver_user_id: draft.telegramId, ephemeral_message_id: draft.ephemeralId, ...view });
+            draft.title = next.title;
+          } catch { console.warn('Unable to update inline task title'); }
+          continue;
+        }
+        const callback = update.callback_query;
+        if (callback) {
+          const createMatch = typeof callback.data === 'string' && /^new:(start|[A-Za-z0-9_-]{16}):(open|use[0-9a-f]{16}|next|back|cancel|confirm|p[0-9a-f]{16}|q\d{1,6}|[aw]\d{1,2}|d\d{1,3})$/.exec(callback.data);
+          if (createMatch) {
+            let errorMessage = '';
+            const chat = callback.message?.chat;
+            try {
+              if (!taskCreation || !['group', 'supergroup'].includes(chat?.type) || !Number.isSafeInteger(chat?.id) || chat.id >= 0 || !Number.isSafeInteger(callback.from?.id)) throw new Error('ไม่สามารถเปิดรายการนี้ได้');
+              const linked = JSON.parse(await readFile(groupPath, 'utf8')).chatId === String(chat.id);
+              if (!linked) throw new Error('กลุ่มนี้ไม่ได้เชื่อมต่อกับบอต');
+              const userId = await personalUserId(String(callback.from.id));
+              if (!userId) throw new Error('กรุณาเชื่อมต่อ Telegram ส่วนตัวกับบัญชี TaskFlow ก่อน');
+              let draft: Draft;
+              if (createMatch[1] === 'start' && createMatch[2] === 'open') {
+                for (const [id, item] of drafts) if (item.expires < Date.now() || (item.chatId === chat.id && item.telegramId === callback.from.id)) drafts.delete(id);
+                draft = { id: randomBytes(12).toString('base64url'), chatId: chat.id, telegramId: callback.from.id, userId, expires: Date.now() + 600000, step: 0 };
+                const options = await taskCreation.options(userId);
+                if (!options.length) throw new Error('บัญชีนี้ไม่มีสิทธิ์สร้างงานในโครงการ');
+                const sent = await api('sendMessage', { chat_id: chat.id, ephemeral_message_parameters: { callback_query_id: callback.id, replace_callback_query_message: true }, ...draftView(draft, options) });
+                if (!Number.isSafeInteger(sent?.ephemeral_message_id) || sent.ephemeral_message_id <= 0) throw new Error('Telegram ไม่รองรับหน้าส่วนตัว');
+                draft.ephemeralId = sent.ephemeral_message_id;
+                drafts.set(draft.id, draft);
+              } else {
+                const found = drafts.get(createMatch[1]);
+                if (!found || found.expires < Date.now() || found.userId !== userId || found.telegramId !== callback.from.id || found.chatId !== chat.id || found.ephemeralId !== callback.message?.ephemeral_message_id || callback.message?.receiver_user?.id !== callback.from.id || found.busy) throw new Error('รายการหมดอายุ กรุณาเริ่มใหม่');
+                draft = found;
+                const action = createMatch[2];
+                if (action === 'cancel') {
+                  drafts.delete(draft.id);
+                  await api('deleteEphemeralMessage', { chat_id: chat.id, receiver_user_id: callback.from.id, ephemeral_message_id: draft.ephemeralId });
+                } else {
+                  const options = await taskCreation.options(userId);
+                  if (action === 'back') draft.step = Math.max(0, draft.step - 1);
+                  else if (draft.step === 1 && draft.title && (action === 'next' || action === 'use' + projectKey(draft.title))) draft.step = 2;
+                  else if (/^q\d{1,6}$/.test(action) && draft.step === 0) draft.projectPage = Number(action.slice(1));
+                  else if (/^p[0-9a-f]{16}$/.test(action) && draft.step === 0) { const selected = options.find(item => projectKey(item.id) === action.slice(1)); if (!selected) throw new Error('ไม่พบโครงการหรือสิทธิ์เปลี่ยนแล้ว'); draft.projectId = selected.id; draft.assigneeId = undefined; draft.step = 1; }
+                  else if (/^a\d+$/.test(action) && draft.step === 2) { const member = options.find(item => item.id === draft.projectId)?.assignees[Number(action.slice(1))]; if (!member) throw new Error('ไม่พบผู้รับผิดชอบ'); draft.assigneeId = member.id; draft.step = 3; }
+                  else if (/^w\d{1,2}$/.test(action) && draft.step === 3 && Number(action.slice(1)) <= 51) draft.week = Number(action.slice(1));
+                  else if (/^d\d{1,3}$/.test(action) && draft.step === 3 && Number(action.slice(1)) <= 363) { draft.dueDate = dateOffset(Number(action.slice(1))); draft.step = 4; }
+                  else if (action === 'confirm' && draft.step === 4 && draft.title && draft.projectId && draft.assigneeId && draft.dueDate) {
+                    draft.busy = true;
+                    try { await taskCreation.create(userId, { title: draft.title, projectId: draft.projectId, assigneeId: draft.assigneeId, dueDate: draft.dueDate, startDate: dateOffset(0), priority: 'medium', description: '' }); }
+                    catch { draft.busy = false; throw new Error('สร้างงานไม่สำเร็จ ตรวจสอบสิทธิ์แล้วลองใหม่'); }
+                    drafts.delete(draft.id);
+                    await api('editEphemeralMessageText', { chat_id: chat.id, receiver_user_id: callback.from.id, ephemeral_message_id: draft.ephemeralId, text: 'สร้างงานเรียบร้อยแล้ว' });
+                    await api('answerCallbackQuery', { callback_query_id: callback.id }).catch(() => { });
+                    continue;
+                  } else throw new Error('ขั้นตอนไม่ถูกต้อง กรุณาลองใหม่');
+                  await api('editEphemeralMessageText', { chat_id: chat.id, receiver_user_id: callback.from.id, ephemeral_message_id: draft.ephemeralId, ...draftView(draft, options) });
+                }
+              }
+            } catch (error) { errorMessage = error instanceof Error ? error.message : 'เกิดข้อผิดพลาด'; }
+            await api('answerCallbackQuery', { callback_query_id: callback.id, ...(errorMessage ? { text: errorMessage.slice(0, 180), show_alert: true } : {}) }).catch(() => { });
+            continue;
+          }
+          const personal = typeof callback.data === 'string' && /^private:(tasks|status):(\d{1,6})$/.exec(callback.data);
+          if (personal && callback.message?.chat?.type === 'private' && Number.isSafeInteger(callback.from?.id) && callback.from.id === callback.message.chat.id && Number.isSafeInteger(callback.message.message_id) && loadTasks) {
+            try {
+              const userId = await personalUserId(String(callback.from.id));
+              if (!userId) throw new Error('Account is not linked');
+              const tasks = (await loadTasks()).filter(task => task.assigneeId === userId);
+              await api('editMessageText', { chat_id: callback.from.id, message_id: callback.message.message_id, ...groupView(tasks, personal[1] as 'tasks' | 'status', Number(personal[2]), 'private') });
+              await api('answerCallbackQuery', { callback_query_id: callback.id });
+            } catch {
+              await api('answerCallbackQuery', { callback_query_id: callback.id, text: 'ไม่สามารถเปิดงานได้ กรุณาตรวจสอบการเชื่อมต่อบัญชี', show_alert: true }).catch(() => { });
+            }
+            continue;
+          }
+          const match = typeof callback.data === 'string' && /^group:(tasks|status):(\d{1,6})$/.exec(callback.data);
+          const chat = callback.message?.chat;
+          let callbackError = '';
+          try {
+            if (match && (chat?.type === 'group' || chat?.type === 'supergroup') && Number.isSafeInteger(chat.id) && chat.id < 0 && Number.isSafeInteger(callback.from?.id) && callback.from.id > 0 && loadTasks) {
+              let linked = false;
+              try { linked = JSON.parse(await readFile(groupPath, 'utf8')).chatId === String(chat.id); } catch { /* Group has not been linked. */ }
+              if (linked) {
+                const view = groupView(await loadTasks(), match[1] as 'tasks' | 'status', Number(match[2]));
+                const ephemeralId = callback.message?.ephemeral_message_id;
+                if (Number.isSafeInteger(ephemeralId) && ephemeralId > 0) {
+                  if (callback.message.receiver_user?.id !== callback.from.id) throw new Error('Invalid ephemeral recipient');
+                  await api('editEphemeralMessageText', { chat_id: chat.id, receiver_user_id: callback.from.id, ephemeral_message_id: ephemeralId, ...view });
+                } else {
+                  await api('sendMessage', { chat_id: chat.id, ephemeral_message_parameters: { callback_query_id: callback.id, replace_callback_query_message: true }, ...view });
+                }
+              }
+            }
+          } catch (error) {
+            console.warn('Unable to show private Telegram view:', error instanceof Error ? error.message : 'unknown error');
+            callbackError = 'เปิดมุมมองส่วนตัวไม่สำเร็จ ลองอัปเดต Telegram และกดใหม่';
+          } finally { await api('answerCallbackQuery', { callback_query_id: callback.id, ...(callbackError ? { text: callbackError, show_alert: true } : {}) }).catch(() => { }); }
+          continue;
+        }
         const membership = update.my_chat_member;
         if ((membership?.chat?.type === 'group' || membership?.chat?.type === 'supergroup') &&
-            Number.isSafeInteger(membership.chat.id) && membership.chat.id < 0 &&
-            ['member', 'administrator'].includes(membership.new_chat_member?.status) &&
-            ['left', 'kicked'].includes(membership.old_chat_member?.status)) {
+          Number.isSafeInteger(membership.chat.id) && membership.chat.id < 0 &&
+          ['member', 'administrator'].includes(membership.new_chat_member?.status) &&
+          ['left', 'kicked'].includes(membership.old_chat_member?.status)) {
           await linkFirstGroup(String(membership.chat.id));
         }
         const message = update.message;
+        if ((message?.chat?.type === 'group' || message?.chat?.type === 'supergroup') && typeof message.text === 'string') {
+          if (/^\/newtask(?:@\w+)?\s*$/i.test(message.text)) {
+            await api('sendMessage', { chat_id: message.chat.id, text: 'กดปุ่มเพื่อสร้างงานแบบส่วนตัว', reply_markup: { inline_keyboard: [[{ text: 'เพิ่มงาน', callback_data: 'new:start:open' }]] } }).catch(() => { });
+            continue;
+          }
+          const titleMatch = /^\/taskname(?:@\w+)?\s+([\s\S]+)$/i.exec(message.text);
+          if (titleMatch && Number.isSafeInteger(message.ephemeral_message_id) && message.ephemeral_message_id > 0 && Number.isSafeInteger(message.from?.id) && taskCreation) {
+            const draft = [...drafts.values()].find(item => item.telegramId === message.from.id && item.chatId === message.chat.id && item.step === 1 && item.expires > Date.now());
+            const title = titleMatch[1].replace(/\s+/g, ' ').trim();
+            if (draft && title && title.length <= 150 && await personalUserId(String(message.from.id)) === draft.userId) {
+              draft.title = title;
+              await api('editEphemeralMessageText', { chat_id: draft.chatId, receiver_user_id: draft.telegramId, ephemeral_message_id: draft.ephemeralId, ...draftView(draft, await taskCreation.options(draft.userId)) }).catch(() => { });
+              await api('deleteEphemeralMessage', { chat_id: message.chat.id, receiver_user_id: message.from.id, ephemeral_message_id: message.ephemeral_message_id }).catch(() => { });
+            }
+            continue;
+          }
+        }
+        if (message?.chat?.type === 'private' && Number.isSafeInteger(message.chat.id) && message.chat.id > 0 && message.from?.id === message.chat.id && typeof message.text === 'string' && /^\/(?:start|help|mytasks|tasks|status)(?:@\w+)?\s*$/i.test(message.text)) {
+          const userId = await personalUserId(String(message.chat.id));
+          if (!userId || !loadTasks) {
+            await api('sendMessage', { chat_id: message.chat.id, text: 'กรุณาเชื่อมต่อ Telegram กับบัญชีของคุณที่หน้าตั้งค่าของ TaskFlow ก่อน แล้วส่ง /start อีกครั้ง' }).catch(() => { });
+          } else {
+            const tasks = (await loadTasks()).filter(task => task.assigneeId === userId);
+            const view = /^\/status/i.test(message.text) ? 'status' : 'tasks';
+            await api('sendMessage', { chat_id: message.chat.id, ...groupView(tasks, view, 0, 'private') }).catch(() => { });
+          }
+          continue;
+        }
         if ((message?.chat?.type === 'group' || message?.chat?.type === 'supergroup') && Number.isSafeInteger(message.chat.id) && message.chat.id < 0 && typeof message.text === 'string') {
           const command = /^\/(tasks|status)(?:@\w+)?\s*$/i.exec(message.text);
           if (command) {
             const chatId = String(message.chat.id);
             let reply = '';
+            let markup: ReturnType<typeof groupView>['reply_markup'] | undefined;
             {
               const linked = await linkFirstGroup(chatId);
               if (!linked) reply = 'บอตเชื่อมต่อกับกลุ่มอื่นอยู่แล้ว';
               else if (!loadTasks) reply = 'ระบบข้อมูลงานยังไม่พร้อม';
               else {
-                const tasks = await loadTasks();
-                if (command[1].toLowerCase() === 'status') {
-                  const count = (status: Task['status']) => tasks.filter(task => task.status === status).length;
-                  reply = `📊 สรุปงานทั้งหมด ${tasks.length} งาน\n\n📋 รอดำเนินการ  ${count('todo')}\n🔄 กำลังทำ  ${count('in_progress')}\n🔍 รอตรวจ  ${count('review')}\n✅ เสร็จแล้ว  ${count('completed')}`;
-                } else {
-                  const open = tasks.filter(task => task.status !== 'completed');
-                  const statuses: Record<Task['status'], string> = { todo: 'รอดำเนินการ', in_progress: 'กำลังทำ', review: 'รอตรวจ', completed: 'เสร็จแล้ว' };
-                  const priorities: Record<Task['priority'], string> = { low: 'ต่ำ', medium: 'ปานกลาง', high: 'สูง', urgent: 'เร่งด่วน' };
-                  const cards = open.slice(0, 15).map((task, i) => [
-                    `📌 ${i + 1}. ${String(task.title).replace(/\s+/g, ' ').slice(0, 100)}`,
-                    `   สถานะ: ${statuses[task.status] || 'ไม่ระบุ'}`,
-                    `   ความสำคัญ: ${priorities[task.priority] || 'ไม่ระบุ'}`,
-                    `   กำหนดส่ง: ${task.dueDate || 'ไม่ระบุ'}`,
-                  ].join('\n'));
-                  reply = [`📋 งานที่ยังไม่เสร็จ ${open.length} งาน`, ...(cards.length ? cards : ['🎉 ไม่มีงานค้าง']), ...(open.length > 15 ? ['ดูรายการทั้งหมดในเว็บ'] : [])].join('\n\n');
-                }
+                const view = groupLauncher(command[1].toLowerCase() as 'tasks' | 'status');
+                reply = view.text;
+                markup = view.reply_markup;
               }
             }
-            await api('sendMessage', { chat_id: chatId, text: reply }).catch(() => console.warn('Unable to reply to Telegram group'));
+            await api('sendMessage', { chat_id: chatId, text: reply, ...(markup ? { reply_markup: markup } : {}) }).catch(() => console.warn('Unable to reply to Telegram group'));
             continue;
           }
         }
         if ((message?.chat?.type === 'group' || message?.chat?.type === 'supergroup') &&
-            Number.isSafeInteger(message.chat.id) && message.chat.id < 0 &&
-            typeof message.text === 'string' && /^\/(?:start|help)(?:@\w+)?(?:\s|$)/i.test(message.text)) {
+          Number.isSafeInteger(message.chat.id) && message.chat.id < 0 &&
+          typeof message.text === 'string' && /^\/(?:start|help)(?:@\w+)?(?:\s|$)/i.test(message.text)) {
           await api('sendMessage', { chat_id: message.chat.id, text: 'TaskFlow Bot\n/tasks — ดูงานที่ยังไม่เสร็จ\n/status — สรุปสถานะงาน' }).catch(() => console.warn('Unable to reply to Telegram group'));
           continue;
         }
         const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
         const request = match && pending.get(match[1]);
         if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||
-            !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0) continue;
+          !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0) continue;
         await mkdir(storage, { recursive: true, mode: 0o700 });
         const temporary = resolve(storage, `${randomUUID()}.tmp`);
         try {
@@ -88,10 +281,29 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
           await rename(temporary, request.path);
         } finally { await rm(temporary, { force: true }); }
         pending.delete(match[1]);
+        await api('sendMessage', { chat_id: message.chat.id, text: 'เชื่อมต่อบัญชีแล้ว ส่ง /mytasks เพื่อดูงานของคุณ หรือ /status เพื่อดูสรุป' }).catch(() => { });
       }
       for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
     })().finally(() => { polling = undefined; });
     return polling;
+  }
+  async function personalUserId(chatId: string): Promise<string | null> {
+    const matches = new Set<string>();
+    for (const [userId, id] of personalChats) if (id === chatId) matches.add(userId);
+    let files: string[];
+    try { files = await readdir(storage); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return matches.size === 1 ? [...matches][0] : null;
+      throw error;
+    }
+    for (const file of files) {
+      const match = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.([0-9a-f]{2,128})\.json$/.exec(file);
+      if (!match || match[1].length % 2) continue;
+      const userId = Buffer.from(match[1], 'hex').toString('utf8');
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(userId)) continue;
+      try { if (JSON.parse(await readFile(resolve(storage, file), 'utf8')).chatId === chatId) matches.add(userId); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    }
+    return matches.size === 1 ? [...matches][0] : null;
   }
   async function linkFirstGroup(chatId: string): Promise<boolean> {
     await mkdir(storage, { recursive: true, mode: 0o700 });
@@ -225,9 +437,11 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
     if (lineSettings) {
       if (!linePath) return reply(400);
       const ready = Boolean(LINE_LOGIN_CHANNEL_ID && LINE_LOGIN_CHANNEL_SECRET && LINE_LOGIN_CALLBACK_URL && LINE_CHANNEL_ACCESS_TOKEN);
-      if (payload?.action === 'status') return reply(200, { configured: Boolean(await readLine()), ready,
+      if (payload?.action === 'status') return reply(200, {
+        configured: Boolean(await readLine()), ready,
         pending: [...linePending.values()].some((value) => value.path === linePath && value.expires > Date.now()),
-        qrReady: Boolean(LINE_LOGIN_CALLBACK_URL?.startsWith('https://')) });
+        qrReady: Boolean(LINE_LOGIN_CALLBACK_URL?.startsWith('https://'))
+      });
       if (payload?.action === 'connect') {
         if (!ready) return reply(503);
         for (const [key, value] of linePending) if (value.expires < Date.now() || value.path === linePath) linePending.delete(key);
@@ -261,7 +475,7 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
       if (settings) {
         if (!accountPath) return reply(400);
         if (payload?.action === 'status') {
-          if (TELEGRAM_BOT_TOKEN && pending.size) {
+          if (!loadTasks && TELEGRAM_BOT_TOKEN && pending.size) {
             await receiveUpdates();
             account = await readAccount(accountPath);
           }
@@ -288,8 +502,8 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
           if (!account) return reply(409);
           const { kind, items, total } = payload;
           if ((kind !== 'pending' && kind !== 'newTasks') || !Array.isArray(items) ||
-              items.length > telegramDigestLimit || typeof total !== 'number' ||
-              !Number.isSafeInteger(total) || total < items.length) return reply(400);
+            items.length > telegramDigestLimit || typeof total !== 'number' ||
+            !Number.isSafeInteger(total) || total < items.length) return reply(400);
           const clean = (value: unknown, limit: number) =>
             typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '';
           const lines = items.map((item, index) => {
@@ -326,7 +540,7 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
     }
     const rawEvents = test ? ['created'] : payload?.events;
     if (!Array.isArray(rawEvents) || !rawEvents.length ||
-        rawEvents.some((event) => typeof event !== 'string' || !Object.hasOwn(taskNotificationMessages, event))) {
+      rawEvents.some((event) => typeof event !== 'string' || !Object.hasOwn(taskNotificationMessages, event))) {
       return reply(400);
     }
 
@@ -384,10 +598,34 @@ export function taskNotifications(env: Record<string, string>, loadTasks?: () =>
     name: 'local-task-notifications',
     config: () => ({ server: { fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.taskflow-notifications/**'] } } }),
     configureServer(server) {
+      if (server.config?.server.middlewareMode && !loadTasks) return;
       server.middlewares.use(middleware);
       if (TELEGRAM_BOT_TOKEN) {
-        const timer = setInterval(() => { void receiveUpdates().catch(() => console.warn('Unable to receive Telegram updates')); }, 3000);
-        timer.unref();
+        if (loadTasks) {
+          void registerMenu().catch(() => console.warn('Unable to register Telegram menu'));
+          const menuTimer = setInterval(() => { if (!menuReady) void registerMenu().catch(() => console.warn('Unable to register Telegram menu')); }, 60000);
+          menuTimer.unref();
+        }
+        let stopped = false;
+        let timer: ReturnType<typeof setTimeout>;
+        async function poll() {
+          let delay = loadTasks ? 750 : 3000;
+          try {
+            await receiveUpdates();
+          } catch (error) {
+            console.warn('Unable to receive Telegram updates:', error instanceof Error ? error.message : 'unknown error');
+            delay = 3000;
+          }
+          if (!stopped) {
+            timer = setTimeout(poll, delay);
+            timer.unref();
+          }
+        }
+        void poll();
+        server.httpServer?.once('close', () => {
+          stopped = true;
+          clearTimeout(timer);
+        });
       }
     },
     configurePreviewServer(server) { server.middlewares.use(middleware); },
