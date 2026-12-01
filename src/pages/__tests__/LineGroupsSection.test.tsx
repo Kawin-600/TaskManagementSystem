@@ -83,6 +83,16 @@ describe('LineGroupsSection', () => {
     expect(await screen.findByText('บอทออกจากกลุ่ม LINE ไม่สำเร็จ กรุณาลองใหม่')).toBeInTheDocument();
   });
 
+  it('shows remove_save_failed text and keeps the Remove button for a retry', async () => {
+    stubFetch((body) => (body.action === 'group-remove' ? respond(500, { error: 'remove_save_failed' }) : undefined));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    await mountWithUser('u1');
+    await user.click(await screen.findByRole('button', { name: 'ยกเลิกการเชื่อมต่อกลุ่ม' }));
+    expect(await screen.findByText('บอทออกจากกลุ่ม LINE แล้ว แต่บันทึกการยกเลิกไม่สำเร็จ กรุณาลองกดยกเลิกอีกครั้ง')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ยกเลิกการเชื่อมต่อกลุ่ม' })).toBeEnabled();
+  });
+
   it('saves project links and reports save_failed', async () => {
     stubFetch((body) => (body.action === 'group-projects' ? respond(500, { error: 'save_failed' }) : undefined));
     const user = userEvent.setup();
