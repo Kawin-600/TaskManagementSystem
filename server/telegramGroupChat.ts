@@ -2,7 +2,6 @@
 // Markdown → Telegram HTML conversion. Kept free of I/O so they can be unit tested.
 import { STORAGE_KEYS } from '../src/config/appConfig';
 
-
 export type TelegramSender = { id?: unknown; first_name?: unknown; last_name?: unknown; username?: unknown };
 export type GroupChatEntry = { role: 'user' | 'assistant'; content: string; at: number };
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
