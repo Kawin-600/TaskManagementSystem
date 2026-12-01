@@ -1,0 +1,173 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { LineApi, LineText } from '../lineApi';
+import { createLineGroupService } from '../lineGroups';
+
+const G = `C${'a'.repeat(32)}`;
+const U = (n: number) => `U${n.toString(16).padStart(32, '0')}`;
+const CONNECTED = 'เชื่อมต่อกลุ่มแล้ว แท็กบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อสมาชิก';
+const NOTE = 'บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่มหรือเข้ากลุ่มหลังบอท';
+
+/** A LineApi made of vi.fn fakes; every reply is recorded in `replies`. */
+function fakeApi(overrides: Partial<{ [K in keyof LineApi]: LineApi[K] }> = {}) {
+  const replies: { token: string; messages: LineText[] }[] = [];
+  let sentId = 0;
+  const api = {
+    botInfo: vi.fn(async () => ({ displayName: 'TaskBot' })),
+    groupSummary: vi.fn(async () => ({ groupName: 'ทีมงาน' })),
+    memberCount: vi.fn(async () => 3),
+    memberProfile: vi.fn(async (_groupId: string, userId: string) => ({ displayName: `Name-${userId.slice(-2)}` })),
+    leaveGroup: vi.fn(async () => 'left' as const),
+    reply: vi.fn(async (token: string, messages: LineText[]) => {
+      replies.push({ token, messages });
+      return messages.map(() => `m${++sentId}`);
+    }),
+    ...overrides,
+  };
+  return Object.assign(api, { replies }) as typeof api & LineApi & { replies: typeof replies };
+}
+
+const text = (body: string, extra: Record<string, unknown> = {}, userId: string | undefined = U(1)) => ({
+  type: 'message', replyToken: `rt-${Math.random()}`, source: { type: 'group', groupId: G, ...(userId ? { userId } : {}) },
+  message: { type: 'text', id: '1', text: body, quoteToken: 'q1', ...extra },
+});
+
+async function setup(options: { now?: () => number; api?: ReturnType<typeof fakeApi> } = {}) {
+  const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+  const api = options.api ?? fakeApi();
+  const service = createLineGroupService({ api, storageDir, lineLinks: async () => new Map(), now: options.now });
+  const readJson = async (name: string) => JSON.parse(await readFile(join(storageDir, name), 'utf8'));
+  const connect = async () => { await service.handleEvent(text(`/connectgroup ${service.connectCode()}`)); };
+  return { storageDir, api, service, readJson, connect };
+}
+
+describe('LINE group service', () => {
+  it('connects a group with a valid code', async () => {
+    const { api, readJson, connect } = await setup();
+    await connect();
+    expect(await readJson('line-groups.json')).toEqual({ [G]: { name: 'ทีมงาน', projectIds: [] } });
+    expect(api.replies).toHaveLength(1);
+    expect(api.replies[0].messages[0].text).toBe(CONNECTED);
+    expect((await readJson('line-group-members.json'))[G].map((m: { id: string }) => m.id)).toEqual([U(1)]);
+  });
+
+  it('ignores an expired code', async () => {
+    let time = 1_000_000;
+    const { api, service, storageDir } = await setup({ now: () => time });
+    const code = service.connectCode();
+    time += 601_000;
+    await service.handleEvent(text(`/connectgroup ${code}`));
+    expect(api.reply).not.toHaveBeenCalled();
+    expect(existsSync(join(storageDir, 'line-groups.json'))).toBe(false);
+  });
+
+  it('uses a code only once', async () => {
+    const { api, service } = await setup();
+    const code = service.connectCode();
+    await service.handleEvent(text(`/connectgroup ${code}`));
+    await service.handleEvent(text(`/connectgroup ${code}`));
+    expect(api.replies).toHaveLength(1);
+  });
+
+  it('stays silent in an unconnected group', async () => {
+    const { api, service, storageDir } = await setup();
+    await service.handleEvent(text('@TaskBot hi', { mention: { mentionees: [{ index: 0, length: 8, isSelf: true }] } }));
+    await service.handleEvent(text('บอท ช่วยสรุปงาน'));
+    await service.handleEvent(text('/members'));
+    expect(api.reply).not.toHaveBeenCalled();
+    expect(api.memberProfile).not.toHaveBeenCalled();
+    expect(existsSync(join(storageDir, 'line-group-members.json'))).toBe(false);
+  });
+
+  it('records members from messages and joins/leaves', async () => {
+    const { api, service, readJson, connect } = await setup();
+    await connect();
+    await service.handleEvent(text('hello', {}, U(2)));
+    await service.handleEvent(text('again', {}, U(2)));
+    await service.handleEvent({ type: 'memberJoined', source: { type: 'group', groupId: G }, joined: { members: [{ type: 'user', userId: U(3) }] } });
+    expect(api.memberProfile.mock.calls.map(([, userId]) => userId)).toEqual([U(1), U(2), U(3)]);
+    await service.handleEvent({ type: 'memberLeft', source: { type: 'group', groupId: G }, left: { members: [{ type: 'user', userId: U(2) }] } });
+    const stored = (await readJson('line-group-members.json'))[G] as { id: string; name: string; status: string }[];
+    expect(stored.find((m) => m.id === U(2))).toMatchObject({ name: 'Name-02', status: 'left' });
+    await service.handleEvent(text('/members', {}, U(1)));
+    const roster = api.replies[1].messages.map((m) => m.text).join('\n');
+    expect(roster).toContain('Name-03');
+    expect(roster).not.toContain('Name-02');
+  });
+
+  it('keeps the unknown name when the profile lookup fails', async () => {
+    const api = fakeApi({ memberProfile: vi.fn(async () => { throw new Error('404'); }) });
+    const { readJson, connect } = await setup({ api });
+    await connect();
+    expect((await readJson('line-group-members.json'))[G][0].name).toBe('ไม่ทราบชื่อ');
+  });
+
+  it('/members replies with the roster and the note', async () => {
+    const { api, service, connect } = await setup();
+    await connect();
+    await service.handleEvent(text('/members'));
+    const reply = api.replies[1].messages.map((m) => m.text).join('\n');
+    expect(reply).toContain('จากทั้งหมด 3 คน');
+    expect(reply).toContain('Name-01');
+    expect(reply.endsWith(`\n\n${NOTE}`)).toBe(true);
+    expect(api.memberCount).toHaveBeenCalledTimes(2);
+    // Throttled to once per 15 s per group.
+    await service.handleEvent(text('/members'));
+    expect(api.replies).toHaveLength(2);
+  });
+
+  it('/clearai clears the history and other commands are ignored', async () => {
+    const { api, service, connect } = await setup();
+    await connect();
+    await service.handleEvent(text('/clearai'));
+    await service.handleEvent(text('/unknown'));
+    expect(api.replies.map((r) => r.messages[0].text)).toEqual([CONNECTED, 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว']);
+  });
+
+  it('skips redelivered message events', async () => {
+    const { api, service, connect } = await setup();
+    await connect();
+    await service.handleEvent({ ...text('/clearai'), deliveryContext: { isRedelivery: true } });
+    expect(api.replies).toHaveLength(1);
+  });
+
+  it('leave event disconnects', async () => {
+    const { service, readJson, connect } = await setup();
+    await connect();
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    expect(await readJson('line-groups.json')).toEqual({});
+    expect(await readJson('line-group-members.json')).toEqual({});
+    await expect(service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } })).resolves.toBeUndefined();
+    expect(service.setProjects(G, ['p1'])).toBeNull();
+  });
+
+  it('setProjects keeps valid unique ids and saves them', async () => {
+    const { service, readJson, connect } = await setup();
+    await connect();
+    expect(service.setProjects(G, ['p1', 'p1', 'bad id', 'p2'])).toEqual(['p1', 'p2']);
+    // Reconnecting keeps the links; its awaited save is queued after the setProjects save.
+    await connect();
+    expect((await readJson('line-groups.json'))[G]).toEqual({ name: 'ทีมงาน', projectIds: ['p1', 'p2'] });
+    expect(service.setProjects(G, ['p2', 'p1'])).toEqual(['p2', 'p1']);
+  });
+
+  it('isGroupEvent only accepts group sources', async () => {
+    const { service } = await setup();
+    expect(service.isGroupEvent({ source: { type: 'group' } })).toBe(true);
+    expect(service.isGroupEvent({ source: { type: 'room' } })).toBe(false);
+    expect(service.isGroupEvent(null)).toBe(false);
+  });
+
+  it('restores connected groups from the file for concurrent events', async () => {
+    const { storageDir, connect } = await setup();
+    await connect();
+    const api = fakeApi();
+    const again = createLineGroupService({ api, storageDir, lineLinks: async () => new Map() });
+    await Promise.all([again.handleEvent(text('/clearai')), again.handleEvent(text('/unknown'))]);
+    expect(api.replies.map((r) => r.messages[0].text)).toEqual(['ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว']);
+  });
+});

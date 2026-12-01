@@ -1,0 +1,254 @@
+// Stateful LINE group chatbot service: connected groups, member registry, commands and (Task 5) answers.
+// Groups only use the reply API; the webhook hands every group event to `handleEvent`.
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { STORAGE_KEYS } from '../src/config/appConfig';
+import { GroupChatHistory, userTurn, type ChatMessage } from './groupChat';
+import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
+import { LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineSpeakerLabel, splitLineText } from './lineGroupChat';
+import type { LineApi, LineText } from './lineApi';
+import { createJsonWriter } from './jsonFileQueue';
+
+export type LineGroupDeps = {
+  api: LineApi | null;
+  storageDir: string;
+  loadWorkspace?: () => Promise<Record<string, unknown>>;
+  ai?: (messages: ChatMessage[]) => Promise<string>;
+  /** LINE user id → TaskFlow user id. */
+  lineLinks: () => Promise<Map<string, string>>;
+  now?: () => number;
+};
+
+export type LineGroupService = {
+  handleEvent(event: any): Promise<void>;
+  admin(payload: any): Promise<{ status: number; body?: object }>;
+  isGroupEvent(event: any): boolean;
+  connectCode(): string;
+  setProjects(groupId: string, projectIds: string[]): string[] | null;
+};
+
+const CONNECTED_TEXT = 'เชื่อมต่อกลุ่มแล้ว แท็กบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อสมาชิก';
+const CLEAR_TEXT = 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว';
+const MEMBERS_NOTE = 'บอทรู้จักเฉพาะคนที่เคยพิมพ์ในกลุ่มหรือเข้ากลุ่มหลังบอท';
+const CODE_TTL_MS = 10 * 60 * 1000;
+const INFO_TTL_MS = 30 * 60 * 1000;
+const INFO_RETRY_MS = 5 * 60 * 1000;
+const MEMBERS_THROTTLE_MS = 15 * 1000;
+
+export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
+  const { api } = deps;
+  const now = deps.now ?? Date.now;
+  const writeJson = createJsonWriter(deps.storageDir);
+  const groupPath = resolve(deps.storageDir, 'line-groups.json');
+  const membersPath = resolve(deps.storageDir, 'line-group-members.json');
+
+  /** Connected groups: name and linked TaskFlow project ids. */
+  const groups = new Map<string, GroupConfig>();
+  const members = new LineMemberRegistry();
+  const history = new GroupChatHistory();
+  const sent = new SentMessageLog();
+  const pendingCodes = new Map<string, number>();
+  const memberCounts = new Map<string, number>();
+  const infoFetchedAt = new Map<string, number>();
+  const membersShownAt = new Map<string, number>();
+  /** Bumped whenever a group's links or identity change; an answer started under an older epoch is dropped. */
+  const groupEpochs = new Map<string, number>();
+
+  /** Forgets a group's conversation and invalidates answers that are still being written. */
+  function resetGroupConversation(groupId: string) {
+    history.clear(groupId);
+    groupEpochs.set(groupId, (groupEpochs.get(groupId) ?? 0) + 1);
+  }
+
+  let loading: Promise<void> | undefined;
+  /** Loads both files once; concurrent callers share the same promise. A failed load is retried next time. */
+  function ensureLoaded() {
+    loading ??= (async () => {
+      try {
+        for (const [id, config] of parseGroupFile(JSON.parse(await readFile(groupPath, 'utf8')), isLineGroupId)) {
+          groups.set(id, { name: config.name, projectIds: config.projectIds });
+        }
+      } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      try { members.load(JSON.parse(await readFile(membersPath, 'utf8'))); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Invalid LINE group member file'); }
+    })().catch((error) => { loading = undefined; throw error; });
+    return loading;
+  }
+  const saveGroups = () => writeJson(groupPath, () => serializeGroupFile(groups, new Set()));
+  const saveMembers = () => writeJson(membersPath, () => members.toJSON())
+    .catch(() => console.error('Saving LINE group members failed'));
+
+  /** Re-fetches the group name and member count at most every 30 minutes unless forced; a failure retries after 5 minutes. */
+  async function refreshGroupInfo(groupId: string, force = false) {
+    if (!api || !groups.has(groupId)) return;
+    if (!force && now() - (infoFetchedAt.get(groupId) ?? 0) < INFO_TTL_MS) return;
+    infoFetchedAt.set(groupId, now());
+    const [summary, count] = await Promise.allSettled([api.groupSummary(groupId), api.memberCount(groupId)]);
+    if (summary.status === 'rejected' || count.status === 'rejected') infoFetchedAt.set(groupId, now() - INFO_TTL_MS + INFO_RETRY_MS);
+    if (count.status === 'fulfilled' && Number.isSafeInteger(count.value) && count.value >= 0) memberCounts.set(groupId, count.value);
+    const config = groups.get(groupId);
+    if (summary.status === 'fulfilled' && config) {
+      const name = String(summary.value.groupName ?? '').slice(0, 150);
+      if (name && name !== config.name) {
+        config.name = name;
+        await saveGroups().catch(() => console.error('Saving LINE groups failed'));
+      }
+    }
+  }
+
+  /** Records a member; a user the registry does not know yet gets one profile lookup for the display name. */
+  async function recordMember(groupId: string, userId: unknown, status?: 'member' | 'left') {
+    if (!isLineUserId(userId)) return false;
+    let name: string | undefined;
+    if (status !== 'left' && api && !members.has(groupId, userId)) {
+      try { name = (await api.memberProfile(groupId, userId)).displayName; } catch { /* Keep the unknown name. */ }
+    }
+    return members.record(groupId, userId, { name, ...(status ? { status } : {}) }, now());
+  }
+
+  /** Replies with plain text (≤ 5 messages); the first quotes the asker. Reply failures are logged, never pushed. */
+  async function reply(groupId: string, replyToken: unknown, text: string, quoteToken?: unknown) {
+    if (!api || typeof replyToken !== 'string' || !replyToken) return;
+    const messages: LineText[] = splitLineText(text).map((chunk, index) => ({
+      type: 'text', text: chunk, ...(index === 0 && typeof quoteToken === 'string' ? { quoteToken } : {}),
+    }));
+    try { sent.add(groupId, await api.reply(replyToken, messages)); }
+    catch { console.error('LINE group reply failed'); }
+  }
+
+  /** LINE user id → TaskFlow display name for linked members. */
+  async function taskflowNames() {
+    const names = new Map<string, string>();
+    if (!deps.loadWorkspace) return names;
+    try {
+      const [links, workspace] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]);
+      const users = Array.isArray(workspace[STORAGE_KEYS.users]) ? workspace[STORAGE_KEYS.users] as { id?: unknown; name?: unknown }[] : [];
+      for (const [lineUserId, taskflowUserId] of links) {
+        const name = users.find((user) => user.id === taskflowUserId)?.name;
+        if (typeof name === 'string' && name) names.set(lineUserId, name);
+      }
+    } catch { /* Show the roster without TaskFlow names. */ }
+    return names;
+  }
+
+  async function connect(event: any, groupId: string, code: string) {
+    const expires = pendingCodes.get(code);
+    if (!expires || expires <= now()) return;
+    pendingCodes.delete(code);
+    let name = '';
+    if (api) {
+      try { name = String((await api.groupSummary(groupId)).groupName ?? '').slice(0, 150); } catch { name = ''; }
+    }
+    groups.set(groupId, { name, projectIds: groups.get(groupId)?.projectIds ?? [] });
+    await saveGroups();
+    if (await recordMember(groupId, event.source.userId)) await saveMembers();
+    if (api) {
+      infoFetchedAt.set(groupId, now());
+      try {
+        const count = await api.memberCount(groupId);
+        if (Number.isSafeInteger(count) && count >= 0) memberCounts.set(groupId, count);
+      } catch { infoFetchedAt.set(groupId, now() - INFO_TTL_MS + INFO_RETRY_MS); }
+    }
+    await reply(groupId, event.replyToken, CONNECTED_TEXT);
+  }
+
+  /** Removes a group locally after the bot left or was removed. */
+  async function disconnect(groupId: string) {
+    if (!groups.has(groupId)) return;
+    groups.delete(groupId);
+    resetGroupConversation(groupId);
+    members.forget(groupId);
+    memberCounts.delete(groupId);
+    infoFetchedAt.delete(groupId);
+    membersShownAt.delete(groupId);
+    sent.forget(groupId);
+    await saveGroups();
+    await saveMembers();
+  }
+
+  async function showMembers(event: any, groupId: string) {
+    if (now() - (membersShownAt.get(groupId) ?? 0) < MEMBERS_THROTTLE_MS) return;
+    membersShownAt.set(groupId, now());
+    await refreshGroupInfo(groupId, true);
+    // Plain text: member names are user-chosen data.
+    const roster = lineRoster(members.list(groupId), memberCounts.get(groupId), await taskflowNames());
+    await reply(groupId, event.replyToken, `${roster}\n\n${MEMBERS_NOTE}`, event.message?.quoteToken);
+  }
+
+  /** The AI answer step for an addressed message; added in Task 5. */
+  async function answer(_event: any, _groupId: string) {}
+
+  async function handleMessage(event: any, groupId: string) {
+    const userId = event.source?.userId;
+    if (await recordMember(groupId, userId)) await saveMembers();
+    await refreshGroupInfo(groupId);
+    const message = event.message;
+    if (message?.type !== 'text' || typeof message.text !== 'string') return;
+    const text = message.text.trim();
+    const command = /^\/(clearai|members)\s*$/i.exec(text);
+    if (command?.[1].toLowerCase() === 'clearai') {
+      history.clear(groupId);
+      await reply(groupId, event.replyToken, CLEAR_TEXT, message.quoteToken);
+      return;
+    }
+    if (command) return showMembers(event, groupId);
+    if (text.startsWith('/')) return;
+    const name = isLineUserId(userId) ? members.list(groupId).find((member) => member.id === userId)?.name : undefined;
+    history.add(groupId, { role: 'user', content: userTurn(lineSpeakerLabel(name, userId), text) }, now());
+    await answer(event, groupId);
+  }
+
+  return {
+    isGroupEvent: (event) => event?.source?.type === 'group',
+
+    connectCode() {
+      for (const [code, expires] of pendingCodes) if (expires <= now()) pendingCodes.delete(code);
+      const code = randomBytes(18).toString('base64url');
+      pendingCodes.set(code, now() + CODE_TTL_MS);
+      return code;
+    },
+
+    setProjects(groupId, projectIds) {
+      const config = groups.get(groupId);
+      if (!config) return null;
+      const next = [...new Set(projectIds.filter(isValidProjectId))];
+      const changed = next.length !== config.projectIds.length || next.some((id) => !config.projectIds.includes(id));
+      config.projectIds = next;
+      if (changed) resetGroupConversation(groupId);
+      void saveGroups().catch(() => console.error('Saving LINE groups failed'));
+      return [...next];
+    },
+
+    async admin() {
+      return { status: 501 };
+    },
+
+    async handleEvent(event) {
+      if (event?.source?.type !== 'group' || !isLineGroupId(event.source.groupId)) return;
+      if (event.type === 'message' && event.deliveryContext?.isRedelivery) return;
+      await ensureLoaded();
+      const groupId: string = event.source.groupId;
+      if (event.type === 'message' && event.message?.type === 'text' && typeof event.message.text === 'string') {
+        const match = /^\/connectgroup\s+([A-Za-z0-9_-]+)$/.exec(event.message.text.trim());
+        if (match) return connect(event, groupId, match[1]);
+      }
+      if (!groups.has(groupId)) return;
+      switch (event.type) {
+        case 'message':
+          return handleMessage(event, groupId);
+        case 'memberJoined':
+        case 'memberLeft': {
+          const status = event.type === 'memberJoined' ? 'member' : 'left';
+          const list = (event.type === 'memberJoined' ? event.joined?.members : event.left?.members) ?? [];
+          let changed = false;
+          for (const member of Array.isArray(list) ? list : []) changed = (await recordMember(groupId, member?.userId, status)) || changed;
+          if (changed) await saveMembers();
+          return;
+        }
+        case 'leave':
+          return disconnect(groupId);
+      }
+    },
+  };
+}
