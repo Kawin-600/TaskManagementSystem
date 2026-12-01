@@ -36,10 +36,13 @@ const groupStatus = {
   botConfigured: true, aiConfigured: true, groupReady: true,
 };
 
+const lineEmpty = { count: 0, groups: [], projects: [], botConfigured: true, aiConfigured: true };
+
 let requests: any[] = [];
 beforeEach(() => {
   requests = [];
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (String(url).includes('/api/line/groups')) return { ok: true, status: 200, json: async () => lineEmpty };
     const body = JSON.parse(String(init.body ?? '{}'));
     requests.push(body);
     const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
@@ -71,6 +74,12 @@ describe('AdminTelegramPage', () => {
   });
 });
 
+it('shows the LINE section', async () => {
+  await mountWithUser('u1', <AdminTelegramPage />);
+  expect(await screen.findByRole('heading', { name: 'กลุ่ม LINE' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'สร้างคำสั่งเชื่อมกลุ่ม LINE' })).toBeInTheDocument();
+});
+
 it('personal Telegram page no longer shows group settings', async () => {
   await mountWithUser('u1', <TelegramSettingsPage />);
   expect(await screen.findByText('ตั้งค่าบัญชีและการแจ้งเตือน')).toBeInTheDocument();
@@ -81,7 +90,8 @@ it('personal Telegram page no longer shows group settings', async () => {
 it('locks project checkboxes while saving and ignores a stale status poll', async () => {
   let releaseSave!: () => void;
   const saveDone = new Promise<void>((resolve) => { releaseSave = resolve; });
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (String(url).includes('/api/line/groups')) return { ok: true, status: 200, json: async () => lineEmpty };
     const body = JSON.parse(String(init.body ?? '{}'));
     requests.push(body);
     const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
@@ -112,7 +122,8 @@ it('shows which TaskFlow user each member is linked to', async () => {
 it('polls every 15 s, and every 3 s while a connect command is waiting to be used', async () => {
   const spy = vi.spyOn(window, 'setInterval');
   const user = userEvent.setup();
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (String(url).includes('/api/line/groups')) return { ok: true, status: 200, json: async () => lineEmpty };
     const body = JSON.parse(String(init.body ?? '{}'));
     const json = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
     if (body.action === 'group-connect') return json({ command: '/connectgroup@taskbot abc' });
@@ -130,7 +141,8 @@ it('polls every 15 s, and every 3 s while a connect command is waiting to be use
 
 it('asks before removing a group and shows why removal failed', async () => {
   const user = userEvent.setup();
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (String(url).includes('/api/line/groups')) return { ok: true, status: 200, json: async () => lineEmpty };
     const body = JSON.parse(String(init.body ?? '{}'));
     requests.push(body);
     if (body.action === 'group-remove') return { ok: false, status: 403, json: async () => ({}) };

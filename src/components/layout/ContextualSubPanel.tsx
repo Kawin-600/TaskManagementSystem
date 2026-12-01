@@ -170,7 +170,7 @@ export function ContextualSubPanel({
                 }`}
               >
                 <Bot className="h-4 w-4 shrink-0" />
-                <span>จัดการบอท Telegram</span>
+                <span>บอทกลุ่ม (Telegram / LINE)</span>
               </Link>
             )}
           </div>
