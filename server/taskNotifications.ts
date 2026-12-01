@@ -11,7 +11,7 @@ import {
   GroupChatHistory, GroupMemberRegistry, buildGroupMessages, buildGroupTaskContext, groupSystemPrompt, markdownToTelegramHtml,
   groupDataMessage, memberRoster, memberStatus, nameCall, rosterForPrompt, speakerLabel, splitTelegramText, stripSpeakerPrefix, userTurn,
 } from './telegramGroupChat';
-import { parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
+import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 import { createJsonWriter } from './jsonFileQueue';
 
 export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {}): Plugin {
@@ -140,7 +140,10 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         if (groupMembers.syncAdmins(chatId, admins.map((admin) => admin?.user?.id).filter(Number.isSafeInteger))) membersDirty = true;
       }
       if (Number.isSafeInteger(count)) memberCounts.set(chatId, count);
-    } catch { adminsFetched.delete(chatId); }
+    } catch {
+      // E.g. an env group the bot is not in: try again in 5 minutes rather than on every status poll.
+      adminsFetched.set(chatId, Date.now() - 25 * 60 * 1000);
+    }
   }
   /** Learns members of connected groups from messages, joins/leaves and chat_member updates. */
   function trackMembers(update: any) {
@@ -175,8 +178,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     memberCounts.delete(fromChatId);
     if (count !== undefined) memberCounts.set(toChatId, count);
     membersDirty = true;
-    await saveGroups();
+    // A failed save must not stop the rest of the polling batch; it is retried at the end of the batch.
+    try { await saveGroups(); }
+    catch { groupsDirty = true; console.error('Saving Telegram groups after migration failed'); }
   }
+  let groupsDirty = false;
   const taskflowNames = new Map<number, { name: string | null; expires: number }>();
   /** Looks up the TaskFlow display name of a linked Telegram user (cached for 10 minutes). */
   async function taskflowName(sender: number) {
@@ -397,6 +403,10 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       }
       for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
       await saveMembers().catch(() => console.error('Saving Telegram group members failed'));
+      if (groupsDirty) {
+        groupsDirty = false;
+        await saveGroups().catch(() => { groupsDirty = true; console.error('Saving Telegram groups failed'); });
+      }
     })().finally(() => { polling = undefined; });
     return polling;
   }
@@ -574,7 +584,8 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
           if (!Array.isArray(users) || !users.some((user: User) => user?.id === payload?.userId && user.role === 'admin')) return reply(403);
           const projects = snapshot[STORAGE_KEYS.projects];
           workspaceProjects = Array.isArray(projects)
-            ? projects.filter((project: Project) => typeof project?.id === 'string').map((project: Project) => ({ id: project.id, name: String(project.name ?? '') }))
+            // Only ids that the group file can store, so a saved link never disappears on reload.
+            ? projects.filter((project: Project) => isValidProjectId(project?.id)).map((project: Project) => ({ id: project.id, name: String(project.name ?? '') }))
             : [];
           await loadGroups();
           await loadMembers();

@@ -6,8 +6,11 @@ export type GroupConfig = { name: string; projectIds: string[]; fromEnv?: true }
 const groupId = /^-\d+$/;
 const projectId = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** The one rule for project ids stored in the group file, used when saving links and when loading them. */
+export const isValidProjectId = (id: unknown): id is string => typeof id === 'string' && projectId.test(id);
+
 const projectIdsOf = (value: unknown) =>
-  Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string' && projectId.test(id)))] : [];
+  Array.isArray(value) ? [...new Set(value.filter(isValidProjectId))] : [];
 
 /** Reads the current `{ id: { name, projectIds } }` format and the older `{ id: name }` and `string[]` formats. */
 export function parseGroupFile(data: unknown): Map<string, GroupConfig> {

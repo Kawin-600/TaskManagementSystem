@@ -112,3 +112,35 @@ it('keeps env group links across restarts while the env still lists it', async (
   await handler(req, { writeHead: vi.fn(), end: (data?: string) => { text = data ?? ''; } }, vi.fn());
   expect(JSON.parse(text).groups).toMatchObject([{ id: '-9', managedByEnv: true, projectIds: ['p1'] }]);
 });
+
+it('backs off after Telegram refuses a group instead of retrying on every status poll', async () => {
+  let adminCalls = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/getChatAdministrators')) { adminCalls += 1; return { ok: false, json: async () => ({ ok: false }) }; }
+    return { ok: true, json: async () => ({ ok: true, result: {} }) };
+  }));
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-api-'));
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: '-9' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  let handler: any;
+  (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
+  for (let i = 0; i < 3; i += 1) {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ userId: 'u1', action: 'group-status' }))]), {
+      url: '/api/task-notifications/telegram', method: 'POST',
+      headers: { host: 'localhost:5173', 'x-taskflow-workspace': '123e4567-e89b-42d3-a456-426614174000', 'content-type': 'application/json' },
+      socket: { remoteAddress: '127.0.0.1' },
+    });
+    await handler(req, { writeHead: vi.fn(), end: vi.fn() }, vi.fn());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  expect(adminCalls).toBe(1);
+});
+
+it('only links project ids that also survive a reload', async () => {
+  const { call, groupFile } = await setup();
+  workspace[STORAGE_KEYS.projects].push({ id: 'bad id!', name: 'Bad' });
+  try {
+    expect(await call({ userId: 'u1', action: 'group-projects', groupId: '-1', projectIds: ['bad id!', 'p1'] })).toEqual({ status: 200, body: { projectIds: ['p1'] } });
+    expect(JSON.parse(await readFile(groupFile, 'utf8'))['-1'].projectIds).toEqual(['p1']);
+    expect((await call({ userId: 'u1', action: 'group-status' })).body.projects.map((p: { id: string }) => p.id)).toEqual(['p1', 'p2']);
+  } finally { workspace[STORAGE_KEYS.projects].pop(); }
+});

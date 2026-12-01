@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -212,4 +212,25 @@ it('/members is plain text, ignores other bots, is rate limited and reflects dem
   await vi.advanceTimersByTimeAsync(30000);
   batches.push([{ update_id: 6, message: { message_id: 6, chat: group, from: { id: 22, first_name: 'Bob' }, text: '/members' } }]);
   await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(sent).toHaveLength(2); }, { timeout: 8000, interval: 10 });
+});
+
+it('keeps handling updates when saving a migrated group fails', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  const groupFile = join(storageDir, 'ai-groups.json');
+  await writeFile(groupFile, JSON.stringify({ '-1': { name: 'G', projectIds: ['p1'] } }));
+  const batches: unknown[][] = [[{ update_id: 1, message: { message_id: 1, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'A' }, text: 'hi' } }]];
+  const { sent } = fakeTelegram(batches);
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(batches).toHaveLength(0); }, { timeout: 4000, interval: 10 });
+  await vi.advanceTimersByTimeAsync(3000);
+  // Make every later write of the group file fail.
+  await rm(groupFile);
+  await mkdir(join(groupFile, 'blocker'), { recursive: true });
+  batches.push([
+    { update_id: 2, message: { message_id: 2, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'A' }, migrate_to_chat_id: -1007 } },
+    { update_id: 3, message: { message_id: 3, chat: { id: -1007, type: 'supergroup', title: 'G' }, from: { id: 11, first_name: 'A' }, text: 'บอท มีงานอะไร' } },
+  ]);
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(sent).toHaveLength(1); }, { timeout: 8000, interval: 10 });
+  expect(sent[0].reply_parameters.message_id).toBe(3);
 });
