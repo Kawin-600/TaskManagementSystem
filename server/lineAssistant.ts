@@ -123,10 +123,29 @@ export function lineAssistant(
     try {
       const result = await groups.admin(payload);
       return reply(result.status, result.body);
-    } catch {
-      console.error('LINE group admin action failed');
+    } catch (error) {
+      console.error('LINE group admin action failed', error);
       return reply(500);
     }
+  };
+
+  /** Tail of the event chain per source (group or user), so events from one chat stay in order while chats run in parallel. */
+  const chains = new Map<string, Promise<void>>();
+  function enqueue(key: string | undefined, task: () => Promise<void>) {
+    // Each event is isolated: a failing event is logged and never stops the events queued after it.
+    const run = (key ? chains.get(key) ?? Promise.resolve() : Promise.resolve()).then(task)
+      .catch((error) => console.error('LINE webhook event failed', error));
+    if (key) {
+      chains.set(key, run);
+      void run.then(() => { if (chains.get(key) === run) chains.delete(key); });
+    }
+    return run;
+  }
+  const sourceKey = (event: any) => {
+    const source = event?.source;
+    if (source?.type === 'group' && typeof source.groupId === 'string') return `group:${source.groupId}`;
+    if (source?.type === 'user' && typeof source.userId === 'string') return `user:${source.userId}`;
+    return undefined;
   };
 
   const middleware: Connect.NextHandleFunction = async (req, res, next) => {
@@ -155,13 +174,9 @@ export function lineAssistant(
     if (!Array.isArray(events)) return end(400);
     // Acknowledge promptly; each reply token can only be used once.
     end(200);
-    for (const event of events) {
-      // Each event is isolated: one failing event must not stop the rest of the batch.
-      try {
-        if (groups.isGroupEvent(event)) await groups.handleEvent(event);
-        else await answerUser(event, token);
-      } catch { console.error('LINE webhook event failed'); }
-    }
+    // Chats run concurrently so a slow group answer cannot let another chat's reply token expire.
+    await Promise.all(events.map((event) => enqueue(sourceKey(event),
+      () => (groups.isGroupEvent(event) ? groups.handleEvent(event) : answerUser(event, token)))));
   };
   return { name: 'line-assistant', configureServer(server) { server.middlewares.use(middleware); } };
 }
