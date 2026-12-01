@@ -422,7 +422,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     let payload: {
       events?: unknown; test?: unknown; task?: unknown; assigneeId?: unknown;
       userId?: unknown; action?: unknown; token?: unknown; chatId?: unknown;
-      telegramEvents?: unknown; kind?: unknown; items?: unknown; total?: unknown; simulated?: unknown; groupId?: unknown;
+      telegramEvents?: unknown; kind?: unknown; items?: unknown; total?: unknown; simulated?: unknown; groupId?: unknown; projectIds?: unknown;
     } | null;
     try {
       const chunks: Buffer[] = [];
@@ -491,22 +491,63 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       if (accountPath && !test) account = await readAccount(accountPath);
       if (settings) {
         if (!accountPath) return reply(400);
-        if (payload?.action === 'group-status') {
+        const groupAction = typeof payload?.action === 'string' && ['group-status', 'group-remove', 'group-connect', 'group-projects'].includes(payload.action);
+        let workspaceProjects: { id: string; name: string }[] = [];
+        if (groupAction) {
+          // Group management is admin-only. The API has no login session, so this checks the requested
+          // userId against the workspace; it guards the UI, consistent with the rest of this API.
+          if (!options.loadWorkspace || !options.groupAssistant) return reply(503, { error: 'group_service_unavailable' });
+          const snapshot = await options.loadWorkspace();
+          const users = snapshot[STORAGE_KEYS.users];
+          if (!Array.isArray(users) || !users.some((user: User) => user?.id === payload?.userId && user.role === 'admin')) return reply(403);
+          const projects = snapshot[STORAGE_KEYS.projects];
+          workspaceProjects = Array.isArray(projects)
+            ? projects.filter((project: Project) => typeof project?.id === 'string').map((project: Project) => ({ id: project.id, name: String(project.name ?? '') }))
+            : [];
           await loadGroups();
+          await loadMembers();
+        }
+        if (payload?.action === 'group-status') {
           refreshGroupNames();
-          return reply(200, { count: groups.size, groups: [...groups].map(([id, config]) => ({ id, name: config.name, managedByEnv: envGroupIds.has(id) })), botConfigured: Boolean(TELEGRAM_BOT_TOKEN), aiConfigured: Boolean(env.DEEPSEEK_API_KEY), groupReady: Boolean(options.groupAssistant) });
+          for (const id of groups.keys()) void refreshGroupAdmins(id);
+          return reply(200, {
+            count: groups.size,
+            groups: [...groups].map(([id, config]) => ({
+              id, name: config.name, managedByEnv: envGroupIds.has(id), projectIds: config.projectIds,
+              memberCount: memberCounts.get(id) ?? null,
+              members: groupMembers.list(id).map(({ id: memberId, name, username, status, isBot }) => ({ id: memberId, name, username, status, isBot })),
+            })),
+            projects: workspaceProjects,
+            botConfigured: Boolean(TELEGRAM_BOT_TOKEN), aiConfigured: Boolean(env.DEEPSEEK_API_KEY), groupReady: Boolean(options.groupAssistant),
+          });
+        }
+        if (payload?.action === 'group-projects') {
+          const groupId = payload.groupId;
+          const config = typeof groupId === 'string' ? groups.get(groupId) : undefined;
+          if (!config || !Array.isArray(payload.projectIds)) return reply(400);
+          const known = new Set(workspaceProjects.map((project) => project.id));
+          const projectIds = [...new Set(payload.projectIds.filter((id): id is string => typeof id === 'string' && known.has(id)))];
+          const changed = projectIds.length !== config.projectIds.length || projectIds.some((id) => !config.projectIds.includes(id));
+          config.projectIds = projectIds;
+          // Earlier answers may quote a project that is no longer linked; forget them.
+          if (changed) groupHistory.clear(groupId as string);
+          await saveGroups();
+          return reply(200, { projectIds });
         }
         if (payload?.action === 'group-remove') {
-          await loadGroups();
           if (typeof payload.groupId !== 'string' || !/^-\d+$/.test(payload.groupId) || !groups.has(payload.groupId)) return reply(400);
           if (envGroupIds.has(payload.groupId)) return reply(409, { error: 'configured_in_environment' });
           groups.delete(payload.groupId);
+          groupHistory.clear(payload.groupId);
+          groupMembers.forget(payload.groupId);
+          memberCounts.delete(payload.groupId);
+          membersDirty = true;
           await saveGroups();
+          await saveMembers();
           return reply(200, { removed: true });
         }
         if (payload?.action === 'group-connect') {
           if (!TELEGRAM_BOT_TOKEN) return reply(503, { error: 'missing_bot_token' });
-          if (!options.groupAssistant) return reply(503, { error: 'group_service_unavailable' });
           const bot = await api('getMe');
           if (typeof bot.username !== 'string' || !/^[A-Za-z0-9_]{1,32}$/.test(bot.username)) return reply(502);
           for (const [code, expires] of groupPending) if (expires < Date.now()) groupPending.delete(code);
