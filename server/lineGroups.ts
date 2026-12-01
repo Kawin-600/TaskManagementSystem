@@ -87,6 +87,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     if (!force && now() - (infoFetchedAt.get(groupId) ?? 0) < INFO_TTL_MS) return;
     infoFetchedAt.set(groupId, now());
     const [summary, count] = await Promise.allSettled([api.groupSummary(groupId), api.memberCount(groupId)]);
+    if (!groups.has(groupId)) return; // The bot left while LINE answered.
     if (summary.status === 'rejected' || count.status === 'rejected') infoFetchedAt.set(groupId, now() - INFO_TTL_MS + INFO_RETRY_MS);
     if (count.status === 'fulfilled' && Number.isSafeInteger(count.value) && count.value >= 0) memberCounts.set(groupId, count.value);
     const config = groups.get(groupId);
@@ -105,6 +106,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     let name: string | undefined;
     if (status !== 'left' && api && !members.has(groupId, userId)) {
       try { name = (await api.memberProfile(groupId, userId)).displayName; } catch { /* Keep the unknown name. */ }
+      if (!groups.has(groupId)) return false; // The bot left during the lookup: do not bring the group back.
     }
     return members.record(groupId, userId, { name, ...(status ? { status } : {}) }, now());
   }
@@ -139,7 +141,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     try {
       [links, snapshot] = await Promise.all([deps.lineLinks(), deps.loadWorkspace()]);
       for (const [lineUserId, name] of linkedNames(snapshot, links)) names.set(lineUserId, name);
-    } catch { /* Answer and show the roster without TaskFlow data. */
+    } catch (error) { // Answer and show the roster without TaskFlow data.
+      console.error('Loading TaskFlow data for a LINE group failed', error);
       snapshot = null; links = new Map(); names.clear();
     }
     return { snapshot, links, names };
@@ -150,12 +153,19 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const expires = pendingCodes.get(code);
     if (!expires || expires <= now()) return;
     pendingCodes.delete(code);
+    const epoch = groupEpochs.get(groupId) ?? 0;
     let name = '';
     if (api) {
       try { name = String((await api.groupSummary(groupId)).groupName ?? '').slice(0, 150); } catch { name = ''; }
     }
-    groups.set(groupId, { name, projectIds: groups.get(groupId)?.projectIds ?? [] });
-    await saveGroups();
+    if ((groupEpochs.get(groupId) ?? 0) !== epoch) return; // The bot left (or the group changed) during the lookup.
+    const previous = groups.get(groupId);
+    groups.set(groupId, { name, projectIds: previous?.projectIds ?? [] });
+    try { await saveGroups(); } catch (error) {
+      // Not saved means not connected: restore the previous state so memory matches the file.
+      if (previous) groups.set(groupId, previous); else groups.delete(groupId);
+      throw error;
+    }
     if (await recordMember(groupId, event.source.userId)) await saveMembers();
     if (api) {
       infoFetchedAt.set(groupId, now());
@@ -164,20 +174,27 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
         if (Number.isSafeInteger(count) && count >= 0) memberCounts.set(groupId, count);
       } catch { infoFetchedAt.set(groupId, now() - INFO_TTL_MS + INFO_RETRY_MS); }
     }
-    await reply(groupId, event.replyToken, CONNECTED_TEXT);
+    await reply(groupId, event.replyToken, CONNECTED_TEXT, event.message?.quoteToken);
   }
 
-  /** Removes a group locally after the bot left or was removed. */
+  /**
+   * Removes a group locally after the bot left or was removed. The groups file is saved first (retried once);
+   * when it still fails the group is kept so the removal can be retried, and the error is rethrown.
+   */
   async function disconnect(groupId: string) {
-    if (!groups.has(groupId)) return;
+    const config = groups.get(groupId);
+    resetGroupConversation(groupId); // Also cancels a connect that is still looking up the group.
+    if (!config) return;
     groups.delete(groupId);
-    resetGroupConversation(groupId);
+    try { await saveGroups().catch(() => saveGroups()); } catch (error) {
+      if (!groups.has(groupId)) groups.set(groupId, config);
+      throw error;
+    }
     members.forget(groupId);
     memberCounts.delete(groupId);
     infoFetchedAt.delete(groupId);
     membersShownAt.delete(groupId);
     sent.forget(groupId);
-    await saveGroups();
     await saveMembers();
   }
 
@@ -191,10 +208,14 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
   }
 
   let botName = '';
-  /** The bot's display name, cached after the first success; '' until then. */
+  let botInfoFailedAt: number | undefined;
+  /** The bot's display name, cached after the first success; '' until then. A failed lookup is retried after 5 minutes. */
   async function botDisplayName() {
-    if (!botName && api) {
-      try { botName = String((await api.botInfo()).displayName ?? ''); } catch { /* Only "บอท" works until the lookup succeeds. */ }
+    if (!botName && api && (botInfoFailedAt === undefined || now() - botInfoFailedAt >= INFO_RETRY_MS)) {
+      try {
+        botName = String((await api.botInfo()).displayName ?? '');
+        botInfoFailedAt = undefined;
+      } catch { botInfoFailedAt = now(); /* Only "บอท" works until the lookup succeeds. */ }
     }
     return botName;
   }
@@ -235,7 +256,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
       }
       history.add(groupId, { role: 'assistant', content: answerText }, now());
       await reply(groupId, event.replyToken, markdownToLinePlain(answerText), quoteToken);
-    } catch {
+    } catch (error) {
+      console.error('LINE group answer failed', error);
       if (groups.has(groupId)) await reply(groupId, event.replyToken, APOLOGY_TEXT, quoteToken);
     }
   }
@@ -243,7 +265,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
   async function handleMessage(event: any, groupId: string) {
     const userId = event.source?.userId;
     if (await recordMember(groupId, userId)) await saveMembers();
-    await refreshGroupInfo(groupId);
+    // In the background: the LINE lookups must not delay the reply (reply tokens expire).
+    void refreshGroupInfo(groupId).catch((error) => console.error('Refreshing LINE group info failed', error));
     const message = event.message;
     if (message?.type !== 'text' || typeof message.text !== 'string') return;
     const text = message.text.trim();
@@ -330,7 +353,11 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
           if (!api) return { status: 503, body: { error: 'missing_line_token' } };
           // Leave LINE first; when LINE is unreachable the group stays so the admin can retry.
           try { await api.leaveGroup(groupId); } catch { return { status: 502, body: { error: 'line_leave_failed' } }; }
-          await disconnect(groupId);
+          // The bot has left; if the removal cannot be saved the group stays listed so Remove can be pressed again.
+          try { await disconnect(groupId); } catch (error) {
+            console.error('Saving the LINE group removal failed', error);
+            return { status: 500, body: { error: 'remove_save_failed' } };
+          }
           return { status: 200, body: { removed: true } };
         }
         default:
@@ -347,6 +374,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
         const match = /^\/connectgroup\s+([A-Za-z0-9_-]+)$/.exec(event.message.text.trim());
         if (match) return connect(event, groupId, match[1]);
       }
+      // A leave also reaches groups that are not connected yet, so a connect still in progress is cancelled.
+      if (event.type === 'leave') return disconnect(groupId);
       if (!groups.has(groupId)) return;
       switch (event.type) {
         case 'message':
@@ -360,8 +389,6 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
           if (changed) await saveMembers();
           return;
         }
-        case 'leave':
-          return disconnect(groupId);
       }
     },
   };

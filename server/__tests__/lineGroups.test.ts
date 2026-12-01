@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,13 +46,15 @@ async function setup(options: { now?: () => number; api?: ReturnType<typeof fake
   return { storageDir, api, service, readJson, connect };
 }
 
+afterEach(() => { vi.restoreAllMocks(); });
+
 describe('LINE group service', () => {
   it('connects a group with a valid code', async () => {
     const { api, readJson, connect } = await setup();
     await connect();
     expect(await readJson('line-groups.json')).toEqual({ [G]: { name: 'ทีมงาน', projectIds: [] } });
     expect(api.replies).toHaveLength(1);
-    expect(api.replies[0].messages[0].text).toBe(CONNECTED);
+    expect(api.replies[0].messages[0]).toEqual({ type: 'text', text: CONNECTED, quoteToken: 'q1' });
     expect((await readJson('line-group-members.json'))[G].map((m: { id: string }) => m.id)).toEqual([U(1)]);
   });
 
@@ -90,7 +92,7 @@ describe('LINE group service', () => {
     await service.handleEvent(text('hello', {}, U(2)));
     await service.handleEvent(text('again', {}, U(2)));
     await service.handleEvent({ type: 'memberJoined', source: { type: 'group', groupId: G }, joined: { members: [{ type: 'user', userId: U(3) }] } });
-    expect(api.memberProfile.mock.calls.map(([, userId]) => userId)).toEqual([U(1), U(2), U(3)]);
+    expect(vi.mocked(api.memberProfile).mock.calls.map(([, userId]: [string, string]) => userId)).toEqual([U(1), U(2), U(3)]);
     await service.handleEvent({ type: 'memberLeft', source: { type: 'group', groupId: G }, left: { members: [{ type: 'user', userId: U(2) }] } });
     const stored = (await readJson('line-group-members.json'))[G] as { id: string; name: string; status: string }[];
     expect(stored.find((m) => m.id === U(2))).toMatchObject({ name: 'Name-02', status: 'left' });
@@ -154,6 +156,82 @@ describe('LINE group service', () => {
     await connect();
     expect((await readJson('line-groups.json'))[G]).toEqual({ name: 'ทีมงาน', projectIds: ['p1', 'p2'] });
     expect(service.setProjects(G, ['p2', 'p1'])).toEqual(['p2', 'p1']);
+  });
+
+  it('a member whose profile lookup is pending when the bot leaves is not recorded', async () => {
+    const { api, service, readJson, connect } = await setup();
+    await connect();
+    let release!: (value: { displayName: string }) => void;
+    vi.mocked(api.memberProfile).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const pending = service.handleEvent(text('hello', {}, U(2)));
+    await vi.waitFor(() => expect(api.memberProfile).toHaveBeenCalledTimes(2));
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    release({ displayName: 'Late' });
+    await pending;
+    expect(await readJson('line-group-members.json')).not.toHaveProperty(G);
+    expect(await readJson('line-groups.json')).toEqual({});
+  });
+
+  it('group info that arrives after the bot left is dropped', async () => {
+    let time = 1_000_000;
+    const { api, service, readJson, connect } = await setup({ now: () => time });
+    await connect();
+    time += 31 * 60 * 1000;
+    let release!: (value: { groupName: string }) => void;
+    vi.mocked(api.groupSummary).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    await service.handleEvent(text('hello'));
+    await vi.waitFor(() => expect(api.groupSummary).toHaveBeenCalledTimes(2));
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    release({ groupName: 'Renamed' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await readJson('line-groups.json')).toEqual({});
+  });
+
+  it('a reconnect whose group left during the summary lookup does not reconnect', async () => {
+    const { api, service, readJson, connect } = await setup();
+    await connect();
+    let release!: (value: { groupName: string }) => void;
+    vi.mocked(api.groupSummary).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const pending = service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    await vi.waitFor(() => expect(api.groupSummary).toHaveBeenCalledTimes(2));
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    release({ groupName: 'ทีมงาน' });
+    await pending;
+    expect(await readJson('line-groups.json')).toEqual({});
+    expect(api.replies).toHaveLength(1);
+  });
+
+  it('a first connect whose group left during the summary lookup does not connect', async () => {
+    const { api, service, storageDir } = await setup();
+    let release!: (value: { groupName: string }) => void;
+    vi.mocked(api.groupSummary).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const pending = service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    await vi.waitFor(() => expect(api.groupSummary).toHaveBeenCalledTimes(1));
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    release({ groupName: 'ทีมงาน' });
+    await pending;
+    expect(existsSync(join(storageDir, 'line-groups.json'))).toBe(false);
+    expect(api.reply).not.toHaveBeenCalled();
+  });
+
+  it('a failed save during connect leaves the group unconnected', async () => {
+    const { api, service, storageDir } = await setup();
+    await service.handleEvent(text('hello')); // Loads the (missing) groups file first.
+    await mkdir(join(storageDir, 'line-groups.json'));
+    await expect(service.handleEvent(text(`/connectgroup ${service.connectCode()}`))).rejects.toThrow();
+    expect(service.setProjects(G, ['p1'])).toBeNull();
+    await service.handleEvent(text('/clearai'));
+    expect(api.reply).not.toHaveBeenCalled();
+  });
+
+  it('a stale group-info refresh does not hold up the message', async () => {
+    let time = 1_000_000;
+    const { api, service, connect } = await setup({ now: () => time });
+    await connect();
+    time += 31 * 60 * 1000;
+    vi.mocked(api.groupSummary).mockImplementationOnce(() => new Promise(() => {}));
+    await service.handleEvent(text('/clearai'));
+    expect(api.replies.map((r) => r.messages[0].text)).toEqual([CONNECTED, 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว']);
   });
 
   it('isGroupEvent only accepts group sources', async () => {
@@ -236,10 +314,39 @@ describe('LINE group answers', () => {
     expect(dataOf(ai)).toContain('"asker":"B"');
   });
 
-  it('apology on AI failure', async () => {
-    const { api, service } = await answerSetup(vi.fn(async () => { throw new Error('boom'); }));
+  it('apology on AI failure, with the error logged', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new Error('boom');
+    const { api, service } = await answerSetup(vi.fn(async () => { throw failure; }));
     await service.handleEvent(text('บอท hi'));
     expect(api.replies.map((r) => r.messages[0].text)).toEqual([APOLOGY]);
+    expect(error).toHaveBeenCalledWith('LINE group answer failed', failure);
+  });
+
+  it('answers without TaskFlow data when the workspace lookup fails, and logs it', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = new Error('db down');
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const api = fakeApi();
+    const service = createLineGroupService({ api, storageDir, ai: aiFake(), lineLinks: async () => new Map(), loadWorkspace: async () => { throw failure; } });
+    await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    await service.handleEvent(text('บอท hi'));
+    expect(api.replies.map((r) => r.messages[0].text)).toEqual([CONNECTED, 'ok']);
+    expect(error).toHaveBeenCalledWith('Loading TaskFlow data for a LINE group failed', failure);
+  });
+
+  it('retries a failed bot name lookup at most every 5 minutes', async () => {
+    let time = 1_000_000;
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const api = fakeApi({ botInfo: vi.fn(async () => { throw new Error('down'); }) });
+    const service = createLineGroupService({ api, storageDir, ai: aiFake(), lineLinks: async () => new Map(), now: () => time });
+    await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    await service.handleEvent(text('hello'));
+    await service.handleEvent(text('again'));
+    expect(api.botInfo).toHaveBeenCalledTimes(1);
+    time += 5 * 60 * 1000;
+    await service.handleEvent(text('later'));
+    expect(api.botInfo).toHaveBeenCalledTimes(2);
   });
 
   it('links changed mid-answer', async () => {
@@ -368,12 +475,14 @@ describe('LINE group admin', () => {
   });
 
   it('group-projects answers 500 save_failed when the groups file cannot be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { service, storageDir } = await adminSetup();
     await vi.waitFor(() => expect(existsSync(join(storageDir, 'line-groups.json'))).toBe(true));
     await rm(join(storageDir, 'line-groups.json'), { force: true });
     await mkdir(join(storageDir, 'line-groups.json'));
     expect(await service.admin({ action: 'group-projects', userId: 'admin', groupId: G, projectIds: ['p1'] }))
       .toEqual({ status: 500, body: { error: 'save_failed' } });
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith('Saving LINE groups failed'));
   });
 
   it('group-projects loads the groups file before the first event', async () => {
@@ -403,6 +512,23 @@ describe('LINE group admin', () => {
     expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 200, body: { removed: true } });
     await expect(service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } })).resolves.toBeUndefined();
     expect(await readJson('line-groups.json')).toEqual({});
+  });
+
+  it('group-remove answers remove_save_failed and keeps the group so Remove can be retried', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { api, service, storageDir, readJson } = await adminSetup();
+    await rm(join(storageDir, 'line-groups.json'), { force: true });
+    await mkdir(join(storageDir, 'line-groups.json'));
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 500, body: { error: 'remove_save_failed' } });
+    expect(api!.leaveGroup).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledWith('Saving the LINE group removal failed', expect.any(Error));
+    const status = await service.admin({ action: 'group-status', userId: 'admin' });
+    expect((status.body as { count: number }).count).toBe(1);
+    await rm(join(storageDir, 'line-groups.json'), { recursive: true, force: true });
+    vi.mocked(api!.leaveGroup).mockImplementation(async () => 'not_found');
+    expect(await service.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 200, body: { removed: true } });
+    expect(await readJson('line-groups.json')).toEqual({});
+    expect(await readJson('line-group-members.json')).not.toHaveProperty(G);
   });
 
   it('group-remove treats not_found as removed', async () => {
