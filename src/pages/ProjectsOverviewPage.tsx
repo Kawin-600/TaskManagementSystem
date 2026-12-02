@@ -11,7 +11,6 @@ import { ExcelProjectImportModal } from '../components/modals/ExcelProjectImport
 import { exportProjectsToExcel } from '../services/excelProjectExport';
 import { getTodayStr } from '../domain/dates';
 import { useToast } from '../state/ToastContext';
-import { readGoogleSheetLinks } from '../services/googleSheetLinks';
 
 interface ProjectsOverviewPageProps {
   onOpenCreateProject: () => void;
@@ -27,7 +26,6 @@ export function ProjectsOverviewPage({
   const { showToast } = useToast();
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
-  const [automaticImport, setAutomaticImport] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   const [previewCompleted, setPreviewCompleted] = useState(false);
@@ -37,22 +35,6 @@ export function ProjectsOverviewPage({
     const timer = window.setInterval(() => setNow(Date.now()), 60000);
     return () => window.clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    if (!currentUser || !canCreateProject(currentUser)) return;
-    const check = () => {
-      if (!readGoogleSheetLinks().some((item) => item.synced && item.selected) || isImportOpen) return;
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-      const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-      const today = `${get('year')}-${get('month')}-${get('day')}`;
-      if (Number(get('hour')) < 7 || localStorage.getItem('taskflow.googleSheetPreviewDate') === today) return;
-      setAutomaticImport(true);
-      setIsImportOpen(true);
-    };
-    check();
-    const timer = window.setInterval(check, 60000);
-    return () => window.clearInterval(timer);
-  }, [currentUser, isImportOpen]);
 
   if (!currentUser) return null;
 
@@ -114,7 +96,7 @@ export function ProjectsOverviewPage({
               </button>
               <button
                 type="button"
-                onClick={() => { setAutomaticImport(false); setIsImportOpen(true); }}
+                onClick={() => setIsImportOpen(true)}
                 className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/30 backdrop-blur transition hover:bg-white/25"
               >
                 <FileSpreadsheet className="h-4 w-4" />
@@ -291,11 +273,7 @@ export function ProjectsOverviewPage({
         </div>
       </Modal>
 
-      <ExcelProjectImportModal isOpen={isImportOpen} automatic={automaticImport} onSyncSuccess={() => {
-        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-        const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-        localStorage.setItem('taskflow.googleSheetPreviewDate', `${get('year')}-${get('month')}-${get('day')}`);
-      }} onClose={() => setIsImportOpen(false)} />
+      <ExcelProjectImportModal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} />
     </div>
   );
 }

@@ -9,11 +9,9 @@ import { readGoogleSheetLinks, saveGoogleSheetLinks, type GoogleSheetLink } from
 interface ExcelProjectImportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  automatic?: boolean;
-  onSyncSuccess?: () => void;
 }
 
-export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, onSyncSuccess }: ExcelProjectImportModalProps) {
+export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportModalProps) {
   const { currentUser } = useAuth();
   const { importProjects, users } = useWorkspace();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -24,6 +22,7 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
   const [preview, setPreview] = useState<ExcelProjectPreview | null>(null);
   const [selectedProjectNames, setSelectedProjectNames] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [ownerAssignments, setOwnerAssignments] = useState<Record<string, string>>({});
@@ -119,7 +118,7 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
   const handleSelectedLinks = async (sync = false) => {
     const selected = links.filter((item) => item.selected && (!sync || item.synced));
     if (!selected.length) { setError('กรุณาเลือกลิงก์อย่างน้อยหนึ่งรายการ'); return; }
-    setFile(null); setPreview(null); setSourceName(''); setError(null); setIsReading(true);
+    setFile(null); setPreview(null); setSourceName(''); setError(null); setNotice(null); setIsReading(true);
     try {
       const parsed: ExcelProjectPreview[] = [];
       const titles = new Map<string, string>();
@@ -139,22 +138,14 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
         if (!currentUser) throw new Error('กรุณาเข้าสู่ระบบ');
         const result = await importProjects({ projects: projects.map((project) => ({ ...project, tasks: assignImportedOwners(project.tasks, users, currentUser.id) })), supervisorId: currentUser.id, sourceName: 'Google Sheets', syncSheets: true });
         if (!result) throw new Error('อัปเดตข้อมูลไม่สำเร็จ');
-        if (automatic) { onSyncSuccess?.(); onClose(); }
+        const skipped = result.skippedProjectNames.length ? ` (ข้าม ${result.skippedProjectNames.join(', ')})` : '';
+        setNotice(`อัปเดตแล้ว ${result.projectCount} โปรเจกต์ ${result.taskCount} งาน${skipped}`);
         return;
       }
       showPreview({ sheetName: `${selected.length} ลิงก์ Google Sheets`, projects, rowCount: parsed.reduce((sum, item) => sum + item.rowCount, 0) }, 'Google Sheets');
     } catch (err) { setError(err instanceof Error ? err.message : 'ดึงข้อมูลไม่สำเร็จ'); }
     finally { setIsReading(false); }
   };
-
-  const automaticHandled = useRef(false);
-  useEffect(() => {
-    if (!isOpen) { automaticHandled.current = false; return; }
-    if (automatic && links.some((item) => item.synced && item.selected) && !automaticHandled.current) {
-      automaticHandled.current = true;
-      void handleSelectedLinks(true);
-    }
-  });
 
   const handleImport = async () => {
     if (!currentUser || !sourceName || !preview) return;
@@ -225,8 +216,8 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
           </div>
 
           <div className="space-y-2 border-t border-slate-100 pt-4">
-            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void handleSelectedLinks(false)} disabled={!links.some((item) => item.selected) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"><Upload className="h-4 w-4" />นำเข้ารายการที่เลือก</button><button type="button" onClick={() => void handleSelectedLinks(true)} disabled={!links.some((item) => item.synced && item.selected) || isReading || isImporting} className="btn-secondary py-2.5"><RefreshCw className="h-4 w-4" />จำลองอัปเดต 07:00</button></div>
-            <p className="leading-relaxed text-slate-500">อ่านข้อมูลจากชีตโดยไม่แก้ไขต้นฉบับ การอัปเดตจะทับงาน Milestone และความคิดเห็นเดิมของโปรเจคที่เชื่อมต่อ</p>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void handleSelectedLinks(false)} disabled={!links.some((item) => item.selected) || isReading || isImporting} className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"><Upload className="h-4 w-4" />นำเข้ารายการที่เลือก</button><button type="button" onClick={() => void handleSelectedLinks(true)} disabled={!links.some((item) => item.synced && item.selected) || isReading || isImporting} className="btn-secondary py-2.5"><RefreshCw className="h-4 w-4" />อัปเดตทันที</button></div>
+            <p className="leading-relaxed text-slate-500">อ่านข้อมูลจากชีตโดยไม่แก้ไขต้นฉบับ ระบบอัปเดตโปรเจคที่เชื่อมต่อให้อัตโนมัติทุกวันเวลา 00:00 การอัปเดตจะทับงาน Milestone และความคิดเห็นเดิมของโปรเจคที่เชื่อมต่อ</p>
           </div>
         </div>
         <input
@@ -250,6 +241,13 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
         </button>
 
         {file && <p className="truncate text-slate-500">ไฟล์: {file.name}</p>}
+
+        {notice && !error && (
+          <div role="status" className="flex animate-fade-in items-center gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-700 shadow-sm">
+            <RefreshCw className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
 
         {error && (
           <div role="alert" className="flex animate-fade-in items-center gap-2.5 rounded-xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50/60 px-3.5 py-2.5 text-sm font-medium text-rose-700 shadow-sm">

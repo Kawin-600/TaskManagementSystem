@@ -6,6 +6,7 @@ import { GroupChatLog } from './groupChatLog';
 import { googleSheetsFromEnv } from './googleSheets';
 import { createSheetUpdateService, createSummaryAi } from './groupSheetUpdates';
 import { createJsonWriter } from './jsonFileQueue';
+import { createDailySheetSync } from './dailySheetSync';
 import { deepseekAssistant } from './deepseekAssistant';
 import { taskNotifications } from './taskNotifications';
 import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
@@ -22,9 +23,16 @@ const methods = new Set(['loadAll', 'updateExcelAlias', 'createProject', 'update
 const runWorkspace = createWorkspaceQueue(store);
 const chatLog = new GroupChatLog(resolve('.taskflow-notifications/group-chat-log.json'), createJsonWriter(resolve('.taskflow-notifications')));
 await chatLog.load();
+const sheetRefresher = createSheetRefresher({ run: runWorkspace, download: downloadSheetXlsx });
+// Every night from 00:00 Bangkok time, every project imported from a Google Sheet is replaced from its sheet.
+const dailySheetSync = createDailySheetSync({
+  loadWorkspace: () => store.load(), refresh: sheetRefresher,
+  statePath: resolve('.taskflow-notifications/sheet-sync.json'), writeJson: createJsonWriter(resolve('.taskflow-notifications')),
+});
+setInterval(() => { void dailySheetSync.tick(); }, 60_000);
 const sheetUpdates = createSheetUpdateService({
   sheets: googleSheetsFromEnv(process.env.GOOGLE_SERVICE_ACCOUNT_JSON), ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
-  loadWorkspace: () => store.load(), refresh: createSheetRefresher({ run: runWorkspace, download: downloadSheetXlsx }), log: chatLog,
+  loadWorkspace: () => store.load(), refresh: sheetRefresher, log: chatLog,
 });
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
