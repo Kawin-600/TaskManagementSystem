@@ -23,6 +23,8 @@ const SKIP_TEXT: Record<string, string> = {
   project_unlinked: 'โปรเจคถูกถอดออกจากกลุ่มแล้ว',
   already_exists: 'มีงานนี้ในชีตแล้ว',
   column_missing: 'ไม่พบคอลัมน์ในชีต',
+  verify_failed: 'เพิ่มแล้วแต่ตรวจไม่พบในตำแหน่งที่ควร กรุณาตรวจชีต',
+  sheet_changed: 'ชีตของโปรเจคถูกเปลี่ยนหลังเสนอ',
 };
 
 const line = (value: unknown, max: number) =>
@@ -242,7 +244,7 @@ export function formatProposal(p: {
   const flagged = p.items.filter((i) => i.n === 0);
   const out: string[] = ['สรุปการแก้ไขที่เสนอสำหรับชีต:'];
   for (const item of numbered) out.push(`${item.n}. ${describeItem(item)}`, evidenceText(item));
-  if (p.hidden > 0) out.push(`ยังมีอีก ${p.hidden} รายการที่ไม่ได้แสดง`);
+  if (p.hidden > 0) out.push(`ยังมีอีก ${p.hidden} รายการที่ไม่ได้แสดง ยืนยันชุดนี้แล้วสั่ง /summary อีกครั้งเพื่อดูที่เหลือ`);
   if (flagged.length) {
     out.push('', 'รายการที่ยืนยันไม่ได้ (ต้องแก้ในชีตเอง):');
     for (const item of flagged) out.push(`- ${describeItem(item)}`, `   ปัญหา: ${item.flag}`, evidenceText(item));

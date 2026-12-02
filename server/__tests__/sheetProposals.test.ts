@@ -3,7 +3,7 @@ import {
   buildSummaryMessages, formatNothing, formatProposal, formatResult, parseConfirm, validateProposal,
   type ProposalItem, type ProposalSheet,
 } from '../sheetProposals';
-import type { SheetTaskRow } from '../sheetGrid';
+import { rowSnapshot, type SheetTaskRow } from '../sheetGrid';
 
 const row = (over: Partial<SheetTaskRow>): SheetTaskRow => ({
   row: 4, ref: 'R5', project: 'Alpha', module: 'Web', feature: 'Login', featureMerged: false, title: 'Build form',
@@ -146,7 +146,7 @@ describe('parseConfirm', () => {
 
 describe('formatting', () => {
   const upd: ProposalItem = { n: 1, spreadsheetId: 'S1', evidence: { speaker: 'Ann', quote: 'เสร็จแล้ว' }, change: {
-    kind: 'update', ref: 'R5', project: 'Alpha', module: 'Web', title: 'Build form',
+    kind: 'update', ref: 'R5', project: 'Alpha', module: 'Web', title: 'Build form', snapshot: rowSnapshot(row({})),
     old: { status: 'in_progress' }, changes: { status: 'completed' } } };
   const add: ProposalItem = { n: 2, spreadsheetId: 'S1', evidence: { speaker: 'Bob', quote: 'เพิ่มงาน' }, change: {
     kind: 'add', project: 'Alpha', module: 'Web', feature: '', title: 'New', owner: 'Som', status: 'todo', start: '2026-12-02', end: '2026-12-05', note: '' } };
@@ -170,7 +170,10 @@ describe('formatting', () => {
     const t = formatResult({ applied: [upd], refreshed: false, skipped: [
       { item: add, reason: 'row_changed' }, { item: add, reason: 'feature_merged' }, { item: add, reason: 'project_missing' },
       { item: add, reason: 'no_access', email: 'bot@x.iam' }, { item: add, reason: 'project_unlinked' },
-      { item: add, reason: 'already_exists' }, { item: add, reason: 'column_missing' }] });
+      { item: add, reason: 'already_exists' }, { item: add, reason: 'column_missing' },
+      { item: add, reason: 'verify_failed' }, { item: add, reason: 'sheet_changed' }] });
+    expect(t).toContain('เพิ่มแล้วแต่ตรวจไม่พบในตำแหน่งที่ควร กรุณาตรวจชีต');
+    expect(t).toContain('ชีตของโปรเจคถูกเปลี่ยนหลังเสนอ');
     for (const s of ['มีคนแก้แถวนี้ในชีตหลังเสนอ', 'Feature เป็นเซลล์รวม แก้ในชีตเอง', 'ไม่พบโปรเจคในชีต',
       'บอทเปิดชีตไม่ได้ กรุณาแชร์ชีตให้ bot@x.iam เป็นผู้แก้ไข', 'โปรเจคถูกถอดออกจากกลุ่มแล้ว', 'ซิงก์รอบถัดไป', 'Build form',
       'มีงานนี้ในชีตแล้ว', 'ไม่พบคอลัมน์ในชีต']) {

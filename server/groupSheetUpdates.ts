@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from '../src/config/appConfig';
 import { SheetAccessError, spreadsheetIdFromUrl, type GoogleSheets } from './googleSheets';
 import type { ChatMessage } from './groupChat';
 import type { GroupChatLog } from './groupChatLog';
-import { buildSheetRequests, parseTaskGrid, type SheetChange } from './sheetGrid';
+import { buildSheetRequests, hasTask, parseTaskGrid, type SheetAdd, type SheetChange, type SheetTaskRow } from './sheetGrid';
 import {
   buildSummaryMessages, formatNothing, formatProposal, formatResult, parseConfirm, validateProposal,
   type ProposalItem, type ProposalSheet,
@@ -22,8 +22,16 @@ export const TEXT_NO_SHEET_PROJECTS = 'กลุ่มนี้ยังไม�
 export const TEXT_NO_NEW_MESSAGES = 'ยังไม่มีข้อความใหม่ให้สรุป';
 export const TEXT_PROPOSAL_CHANGED = 'รายการเปลี่ยนแล้ว กรุณาดูรายการล่าสุดก่อนยืนยัน';
 export const TEXT_STILL_OPEN = 'รายการยังรอยืนยันอยู่ แก้ปัญหาแล้วตอบ "ยืนยัน" อีกครั้ง หรือ "ยกเลิก"';
-/** Skip reason for a sheet write that failed unexpectedly after other items were written. */
+/** Nothing written and confirming again cannot help (the sheet changed): start over. */
+export const TEXT_RESUMMARY = 'ชีตเปลี่ยนไปจากตอนที่เสนอ ตอบ "ยกเลิก" แล้วสั่ง /summary อีกครั้งเพื่อสรุปใหม่';
+/** A confirm/cancel word that did not parse while a proposal is open. */
+export const TEXT_CONFIRM_USAGE = 'ตอบ "ยืนยัน" เพื่อเขียนทุกข้อ, "ยืนยัน 1,3" เพื่อเลือกบางข้อ หรือ "ยกเลิก"';
+/** After a confirm of a proposal that did not show every item. */
+export const TEXT_MORE_HIDDEN = 'ยังมีรายการที่ไม่ได้แสดง สั่ง /summary อีกครั้งเพื่อดูที่เหลือ';
+/** Skip reason for a sheet write that failed unexpectedly after other items were written (the proposal is closed). */
 export const REASON_WRITE_FAILED = 'เขียนชีตไม่สำเร็จ กรุณาแก้ในชีตเอง';
+/** The same failure when nothing was written: the proposal stays open and confirming again retries it. */
+export const REASON_WRITE_RETRY = 'เขียนชีตไม่สำเร็จ';
 
 const EXPIRY_MS = 30 * 60 * 1000;
 const REFRESH_DELAY_MS = 2000;
@@ -47,7 +55,8 @@ export interface SheetUpdateService {
   summarize(ctx: { key: string; groupName: string; projectIds: string[]; requester: SheetUpdateRequester }): Promise<string>;
   /**
    * null when the text is not a confirm/cancel command — the caller then treats the message as normal Q&A.
-   * A confirm/cancel with no open (or an expired) proposal gets TEXT_NOTHING_WAITING.
+   * A confirm/cancel with no open (or an expired) proposal gets TEXT_NOTHING_WAITING; while one is open, text that
+   * starts with ยืนยัน/ยกเลิก but does not parse gets TEXT_CONFIRM_USAGE.
    */
   confirm(ctx: { key: string; projectIds: string[]; requester: SheetUpdateRequester; text: string }): Promise<string | null>;
 }
@@ -56,6 +65,8 @@ type LinkedProject = { id: string; name: string; sheetUrl: string };
 type Proposal = {
   id: string; key: string; requester: SheetUpdateRequester; createdAt: number; upToSeq: number;
   items: ProposalItem[];
+  /** Confirmable items that were not shown; while > 0 a confirm keeps the log so /summary can show them. */
+  hidden: number;
   /** Lower-cased trimmed project name → project as linked when the proposal was made. */
   projectsByName: Map<string, LinkedProject>;
 };
@@ -88,10 +99,12 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
 
   const generation = (key: string) => generations.get(key) ?? 0;
 
+  const roleIn = (snapshot: Record<string, unknown>, taskflowUserId: string | null) =>
+    (taskflowUserId ? str(list(snapshot, STORAGE_KEYS.users).find((u) => u.id === taskflowUserId)?.role) : '') || null;
+
   async function roleOf(taskflowUserId: string | null): Promise<string | null> {
     if (!taskflowUserId) return null;
-    const snapshot = await deps.loadWorkspace();
-    return str(list(snapshot, STORAGE_KEYS.users).find((u) => u.id === taskflowUserId)?.role) || null;
+    return roleIn(await deps.loadWorkspace(), taskflowUserId);
   }
 
   function openProposal(key: string): Proposal | null {
@@ -179,24 +192,29 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       }
       proposals.set(ctx.key, {
         id: randomUUID(), key: ctx.key, requester: { ...ctx.requester }, createdAt: now(), upToSeq, items: validated.items,
-        projectsByName: new Map(linked.map((p) => [nameKey(p.name), p])),
+        hidden: validated.hidden, projectsByName: new Map(linked.map((p) => [nameKey(p.name), p])),
       });
       return withNote(formatProposal({ ...summary, items: validated.items, hidden: validated.hidden, dropped: window.dropped }));
     });
   }
 
-  async function apply(proposal: Proposal, selected: ProposalItem[], projectIds: string[]): Promise<string> {
+  async function apply(proposal: Proposal, selected: ProposalItem[], projectIds: string[], snapshot: Record<string, unknown>): Promise<string> {
     const sheets = deps.sheets!;
     const startGeneration = generation(proposal.key);
     const applied = new Set<ProposalItem>();
+    /** Items that reached the sheet: the applied ones and adds written but not found where expected. */
+    const written = new Set<ProposalItem>();
     const skipped = new Map<ProposalItem, Skip>();
     const skip = (item: ProposalItem, reason: string, email?: string) => skipped.set(item, { item, reason, ...(email ? { email } : {}) });
     const projectOf = (item: ProposalItem) => proposal.projectsByName.get(nameKey(item.change.project));
 
+    // Each project's sheet as it is now: a project deleted or pointed at another sheet since the proposal is skipped.
+    const sheetUrlNow = new Map(list(snapshot, STORAGE_KEYS.projects).map((p) => [p.id, str(p.sourceSheetUrl)]));
     const bySpreadsheet = new Map<string, ProposalItem[]>();
     for (const item of selected) {
       const project = projectOf(item);
-      if (!project || !projectIds.includes(project.id)) { skip(item, 'project_unlinked'); continue; }
+      if (!project || !projectIds.includes(project.id) || !sheetUrlNow.has(project.id)) { skip(item, 'project_unlinked'); continue; }
+      if (sheetUrlNow.get(project.id) !== project.sheetUrl) { skip(item, 'sheet_changed'); continue; }
       bySpreadsheet.set(item.spreadsheetId, [...(bySpreadsheet.get(item.spreadsheetId) ?? []), item]);
     }
 
@@ -207,10 +225,25 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
         const result = await serial(`sheet:${spreadsheetId}`, async () => {
           const grid = await sheets.readTaskSheet(spreadsheetId);
           const built = buildSheetRequests(grid, items.map((item) => item.change));
-          if (built.requests.length) await sheets.batchUpdate(spreadsheetId, built.requests);
-          return built;
+          let missing: SheetAdd[] = [];
+          if (built.requests.length) {
+            await sheets.batchUpdate(spreadsheetId, built.requests);
+            // Check each new task landed under its project and module; nothing is undone when one did not.
+            const adds = built.applied.filter((change): change is SheetAdd => change.kind === 'add');
+            if (adds.length) {
+              let rows: SheetTaskRow[] | null = null;
+              try { rows = parseTaskGrid(await sheets.readTaskSheet(spreadsheetId)).rows; } catch { /* written, just not checkable */ }
+              if (rows) missing = adds.filter((add) => !hasTask(rows, add));
+            }
+          }
+          return { ...built, missing };
         });
-        for (const change of result.applied) applied.add(itemOf.get(change)!);
+        for (const change of result.applied) {
+          const item = itemOf.get(change)!;
+          written.add(item);
+          if (change.kind === 'add' && result.missing.includes(change)) skip(item, 'verify_failed');
+          else applied.add(item);
+        }
         for (const { change, reason } of result.skipped) skip(itemOf.get(change)!, reason);
       } catch (error) {
         if (error instanceof SheetAccessError) items.forEach((item) => skip(item, 'no_access', sheets.clientEmail));
@@ -228,12 +261,17 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       skipped: selected.flatMap((item) => (skipped.has(item) ? [skipped.get(item)!] : [])),
       refreshed,
     });
-    // Nothing written: keep the checkpoint and the proposal so people can fix the cause (e.g. share the sheet) and confirm again.
-    if (applied.size === 0) return `${result()}\n\n${TEXT_STILL_OPEN}`;
+    // Nothing written: keep the checkpoint and the proposal. Confirming again helps only after a fixable failure
+    // (an unshared sheet, a failed write); when the sheet itself changed the advice is to cancel and summarise again.
+    if (written.size === 0) {
+      for (const entry of skipped.values()) if (entry.reason === REASON_WRITE_FAILED) entry.reason = REASON_WRITE_RETRY;
+      const retry = [...skipped.values()].some((entry) => entry.reason === 'no_access' || entry.reason === REASON_WRITE_RETRY);
+      return `${result()}\n\n${retry ? TEXT_STILL_OPEN : TEXT_RESUMMARY}`;
+    }
 
     // Refresh TaskFlow for the projects that got writes, grouped by their sheet URL.
     const writtenBySheet = new Map<string, string[]>();
-    for (const item of applied) {
+    for (const item of written) {
       const project = projectOf(item)!;
       const ids = writtenBySheet.get(project.sheetUrl) ?? [];
       if (!ids.includes(project.id)) ids.push(project.id);
@@ -250,8 +288,9 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
 
     if (proposals.get(proposal.key) === proposal) proposals.delete(proposal.key);
     // After forget() the log's seq restarts, so trimming would drop new messages.
-    if (generation(proposal.key) === startGeneration) await deps.log.trimThrough(proposal.key, proposal.upToSeq);
-    return result();
+    // With hidden items the log is kept, so the next /summary shows them (written items then drop out as done).
+    if (generation(proposal.key) === startGeneration && proposal.hidden === 0) await deps.log.trimThrough(proposal.key, proposal.upToSeq);
+    return proposal.hidden > 0 ? `${result()}\n\n${TEXT_MORE_HIDDEN}` : result();
   }
 
   return {
@@ -271,17 +310,24 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
 
     async confirm(ctx) {
       const command = parseConfirm(ctx.text.trim());
-      if (!command) return null;
+      if (!command) {
+        // A confirm/cancel word that did not parse gets the usage while a proposal is open; anything else is Q&A.
+        return /^(ยืนยัน|ยกเลิก)/.test(ctx.text.trim()) && openProposal(ctx.key) ? TEXT_CONFIRM_USAGE : null;
+      }
       // The proposal the confirmer could have seen; a summary still running may replace it before our turn.
       const seenId = openProposal(ctx.key)?.id ?? null;
       return serial(ctx.key, async () => {
         const proposal = openProposal(ctx.key);
         if (!proposal) return TEXT_NOTHING_WAITING;
         if (proposal.id !== seenId) return TEXT_PROPOSAL_CHANGED;
-        if (ctx.requester.platformUserId !== proposal.requester.platformUserId) {
-          let role: string | null;
-          try { role = await roleOf(ctx.requester.taskflowUserId); } catch { return TEXT_APOLOGY; }
-          if (role !== 'admin') return TEXT_CONFIRM_NOT_ALLOWED;
+        // Roles are read now, not when the proposal was made: the requester must still be a supervisor or admin
+        // to write (cancelling their own proposal is always allowed); anyone else must be an admin.
+        const isRequester = ctx.requester.platformUserId === proposal.requester.platformUserId;
+        let snapshot: Record<string, unknown> = {};
+        if (!isRequester || command.action === 'confirm') {
+          try { snapshot = await deps.loadWorkspace(); } catch { return TEXT_APOLOGY; }
+          const role = roleIn(snapshot, ctx.requester.taskflowUserId) ?? '';
+          if (isRequester ? !SUMMARY_ROLES.includes(role) : role !== 'admin') return TEXT_CONFIRM_NOT_ALLOWED;
         }
         if (command.action === 'cancel') {
           proposals.delete(ctx.key);
@@ -291,7 +337,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
         if (!numbered.length) return TEXT_NOTHING_CONFIRMABLE;
         if (command.numbers !== 'all' && command.numbers.some((n) => !numbered.some((item) => item.n === n))) return TEXT_OUT_OF_RANGE;
         const selected = command.numbers === 'all' ? numbered : numbered.filter((item) => (command.numbers as number[]).includes(item.n));
-        try { return await apply(proposal, selected, ctx.projectIds); } catch { return TEXT_APOLOGY; }
+        try { return await apply(proposal, selected, ctx.projectIds, snapshot); } catch { return TEXT_APOLOGY; }
       });
     },
   };

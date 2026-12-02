@@ -16,7 +16,8 @@ import type { ChatMessage } from '../groupChat';
 import {
   createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
   TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,
-  TEXT_SUMMARY_NOT_ALLOWED, TEXT_PROPOSAL_CHANGED, TEXT_STILL_OPEN, REASON_WRITE_FAILED,
+  TEXT_SUMMARY_NOT_ALLOWED, TEXT_PROPOSAL_CHANGED, TEXT_STILL_OPEN, REASON_WRITE_FAILED, REASON_WRITE_RETRY, TEXT_RESUMMARY,
+  TEXT_CONFIRM_USAGE, TEXT_MORE_HIDDEN,
   type SheetUpdateDeps, type SheetUpdateRequester,
 } from '../groupSheetUpdates';
 
@@ -96,6 +97,7 @@ async function setup(over: Partial<SheetUpdateDeps> & { aiReply?: string | Error
   const log = new GroupChatLog(join(dir, 'log.json'), createJsonWriter(dir), () => clock.t);
   await log.load();
   const state = grids();
+  const ws = workspace(); // what loadWorkspace returns; tests may change it
   const sheets: GoogleSheets = {
     clientEmail: EMAIL,
     readTaskSheet: vi.fn(async (id: string) => {
@@ -112,7 +114,7 @@ async function setup(over: Partial<SheetUpdateDeps> & { aiReply?: string | Error
   const refresh = vi.fn(async () => {});
   const sleep = vi.fn(async () => {});
   const deps: SheetUpdateDeps = {
-    sheets, ai, loadWorkspace: async () => workspace(), refresh, log, now: () => clock.t, sleep, ...over,
+    sheets, ai, loadWorkspace: async () => structuredClone(ws), refresh, log, now: () => clock.t, sleep, ...over,
   };
   const service = createSheetUpdateService(deps);
   for (const [speaker, text] of [['Bob', 'login เสร็จแล้ว'], ['Bob', 'เพิ่มงาน remember me ให้ Bob'], ['Ann', 'Install ให้ Ann ทำ']]) {
@@ -122,7 +124,7 @@ async function setup(over: Partial<SheetUpdateDeps> & { aiReply?: string | Error
     service.summarize({ key: KEY, groupName: 'Team', projectIds, requester });
   const confirm = (text: string, requester: SheetUpdateRequester = supervisor, projectIds = LINKED) =>
     service.confirm({ key: KEY, projectIds, requester, text });
-  return { service, log, clock, state, sheets, ai, refresh, sleep, summarize, confirm };
+  return { service, log, clock, state, ws, sheets, ai, refresh, sleep, summarize, confirm };
 }
 
 const seqs = (log: GroupChatLog) => log.window(KEY).entries.map((e) => e.seq);
@@ -320,9 +322,129 @@ describe('confirm', () => {
     await t.summarize();
     t.state['sheet-a'].values[1][4] = 'Cid'; // someone changed Login page's owner by hand
     const reply = await t.confirm('ยืนยัน 1');
-    expect(reply).toBe(`${formatResult({ applied: [], skipped: [{ item: expectedItems().items[0], reason: 'row_changed' }], refreshed: true })}\n\n${TEXT_STILL_OPEN}`);
+    expect(reply).toBe(`${formatResult({ applied: [], skipped: [{ item: expectedItems().items[0], reason: 'row_changed' }], refreshed: true })}\n\n${TEXT_RESUMMARY}`);
     expect(t.refresh).not.toHaveBeenCalled();
     expect(seqs(t.log)).toEqual([1, 2, 3]);
+  });
+
+  it('a confirm retried after a write that timed out but landed does not add the task twice', async () => {
+    const t = await setup();
+    await t.summarize();
+    const write = vi.mocked(t.sheets.batchUpdate).getMockImplementation()!;
+    vi.mocked(t.sheets.batchUpdate).mockImplementationOnce(async (id, requests) => {
+      await write(id, requests);
+      throw new Error('timeout');
+    });
+    expect(await t.confirm('ยืนยัน 2')).toBe(TEXT_APOLOGY);
+    const reply = await t.confirm('ยืนยัน 2');
+    expect(reply).toBe(`${formatResult({ applied: [], skipped: [{ item: expectedItems().items[1], reason: 'already_exists' }], refreshed: true })}\n\n${TEXT_RESUMMARY}`);
+    expect(parseTaskGrid(t.state['sheet-a']).rows.filter((r) => r.title === 'Remember me')).toHaveLength(1);
+  });
+
+  it('nothing applied with a write failure: the texts agree that confirming again is the way to retry', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.state['sheet-a'].values[1][4] = 'Cid'; // item 1 is now row_changed
+    vi.mocked(t.sheets.batchUpdate).mockImplementation(async () => { throw new Error('HTTP 500'); });
+    const reply = await t.confirm('ยืนยัน 1,3');
+    const { items } = expectedItems();
+    expect(reply).toBe(`${formatResult({
+      applied: [], skipped: [{ item: items[0], reason: 'row_changed' }, { item: items[2], reason: REASON_WRITE_RETRY }], refreshed: true,
+    })}\n\n${TEXT_STILL_OPEN}`);
+    expect(reply).not.toContain(REASON_WRITE_FAILED);
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+  });
+
+  it('checks that each add is in the sheet after writing and reports one that is not', async () => {
+    const t = await setup();
+    await t.summarize();
+    const write = vi.mocked(t.sheets.batchUpdate).getMockImplementation()!;
+    vi.mocked(t.sheets.batchUpdate).mockImplementation(async (id, requests) => {
+      await write(id, requests);
+      // Something else in the sheet moved the new row under another module.
+      const values = t.state[id].values;
+      const index = values.findIndex((v) => v[3] === 'Remember me');
+      if (index > 0) values.push(['Delta', 'Misc', '', ...values.splice(index, 1)[0].slice(3)]);
+    });
+    const reply = await t.confirm('ยืนยัน');
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({ applied: [items[0], items[2]], skipped: [{ item: items[1], reason: 'verify_failed' }], refreshed: true }));
+    expect(reply).toContain('เพิ่มแล้วแต่ตรวจไม่พบในตำแหน่งที่ควร กรุณาตรวจชีต');
+    // The write happened, so the proposal is closed and the log trimmed; nothing is undone.
+    expect(seqs(t.log)).toEqual([]);
+    expect(t.refresh).toHaveBeenCalledWith(url('sheet-a'), ['p1']);
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+  });
+
+  it('keeps the adds applied when the check read fails', async () => {
+    const t = await setup();
+    await t.summarize();
+    const read = vi.mocked(t.sheets.readTaskSheet).getMockImplementation()!;
+    let reads = 0;
+    vi.mocked(t.sheets.readTaskSheet).mockImplementation(async (id) => {
+      if (id === 'sheet-a' && ++reads === 2) throw new Error('HTTP 503');
+      return read(id);
+    });
+    expect(await t.confirm('ยืนยัน 2')).toBe(formatResult({ applied: [expectedItems().items[1]], skipped: [], refreshed: true }));
+  });
+
+  it('does not trim the log when some items were not shown, so /summary again can show them', async () => {
+    const adds = Array.from({ length: 21 }, (_, i) => ({ kind: 'add', project: 'Alpha', module: 'Login', title: `T${i}`, owner: 'Bob', evidence: ev(`T${i}`) }));
+    const t = await setup({ aiReply: JSON.stringify({ items: adds }) });
+    const proposal = await t.summarize();
+    expect(proposal).toContain('ยืนยันชุดนี้แล้วสั่ง /summary อีกครั้งเพื่อดูที่เหลือ');
+    const reply = await t.confirm('ยืนยัน');
+    expect(reply).toContain('เขียนลงชีตแล้ว 20 รายการ');
+    expect(reply).toContain(TEXT_MORE_HIDDEN);
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+    // The next summary proposes only what is still missing: written adds are already in the sheet.
+    const again = await t.summarize();
+    expect(again).toContain('1. [เพิ่ม] Alpha / Login: T20');
+    expect(again).not.toContain('T19');
+  });
+
+  it('refuses a confirm from a requester who is no longer a supervisor or admin, but lets them cancel', async () => {
+    const t = await setup();
+    await t.summarize();
+    (t.ws[STORAGE_KEYS.users] as { id: string; role: string }[])[1].role = 'staff';
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_CONFIRM_NOT_ALLOWED);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    expect(await t.confirm('ยกเลิก')).toBe(TEXT_CANCELLED);
+  });
+
+  it('refuses a non-requester who is no longer an admin', async () => {
+    const t = await setup();
+    await t.summarize();
+    (t.ws[STORAGE_KEYS.users] as { id: string; role: string }[])[0].role = 'supervisor';
+    expect(await t.confirm('ยืนยัน', admin)).toBe(TEXT_CONFIRM_NOT_ALLOWED);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it('skips items whose project now points at another sheet or was deleted', async () => {
+    const t = await setup();
+    await t.summarize();
+    const projects = t.ws[STORAGE_KEYS.projects] as { id: string; sourceSheetUrl?: string }[];
+    projects.find((p) => p.id === 'p2')!.sourceSheetUrl = url('sheet-z');
+    const reply = await t.confirm('ยืนยัน 1,3');
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({ applied: [items[0]], skipped: [{ item: items[2], reason: 'sheet_changed' }], refreshed: true }));
+    expect(parseTaskGrid(t.state['sheet-b']).rows[0].owner).toBe('Bob');
+
+    const u = await setup();
+    await u.summarize();
+    u.ws[STORAGE_KEYS.projects] = u.ws[STORAGE_KEYS.projects].filter((p) => p.id !== 'p2');
+    expect(await u.confirm('ยืนยัน 3')).toBe(`${formatResult({ applied: [], skipped: [{ item: items[2], reason: 'project_unlinked' }], refreshed: true })}\n\n${TEXT_RESUMMARY}`);
+  });
+
+  it('answers a malformed confirm with the usage while a proposal is open', async () => {
+    const t = await setup();
+    expect(await t.confirm('ยืนยันนะ')).toBeNull(); // nothing open: normal Q&A
+    await t.summarize();
+    expect(await t.confirm('ยืนยันนะ')).toBe(TEXT_CONFIRM_USAGE);
+    expect(await t.confirm('ยกเลิกอันที่ 2')).toBe(TEXT_CONFIRM_USAGE);
+    expect(await t.confirm('งานไหนยืนยันแล้ว')).toBeNull();
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
   });
 
   it('all sheets unshared: nothing written keeps the log and the proposal', async () => {
