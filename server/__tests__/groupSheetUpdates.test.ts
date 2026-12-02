@@ -17,7 +17,7 @@ import {
   createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
   TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,
   TEXT_SUMMARY_NOT_ALLOWED, TEXT_PROPOSAL_CHANGED, TEXT_STILL_OPEN, REASON_WRITE_FAILED, REASON_WRITE_RETRY, TEXT_RESUMMARY,
-  TEXT_CONFIRM_USAGE, TEXT_MORE_HIDDEN,
+  TEXT_CONFIRM_USAGE, TEXT_MORE_HIDDEN, TEXT_AMEND_EMPTY,
   type SheetUpdateDeps, type SheetUpdateRequester,
 } from '../groupSheetUpdates';
 
@@ -281,6 +281,45 @@ describe('confirm', () => {
     const reply = await t.confirm('ยืนยัน');
     expect(reply).toBe(formatResult({ applied: expectedItems(JSON.stringify({ items: [ITEMS[2]] })).items, skipped: [], refreshed: true }));
     expect(parseTaskGrid(t.state['sheet-a']).rows.find((r) => r.title === 'Login page')?.status).toBe('in_progress');
+  });
+
+  it('a re-summary that finds nothing while a proposal is open keeps the chat', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.ai.mockResolvedValueOnce('{"items":[]}');
+    await t.summarize();
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+  });
+
+  it('"แก้ข้อ ..." redraws the open proposal with the change and the chat behind it', async () => {
+    const t = await setup();
+    await t.summarize();
+    const shown = await t.summarize();
+    const amended = [ITEMS[0], { ...ITEMS[1], owner: 'Ann' }, ITEMS[2]];
+    t.ai.mockResolvedValueOnce(JSON.stringify({ items: amended }));
+    const reply = await t.service.confirm({ key: KEY, projectIds: LINKED, requester: supervisor, text: 'แก้ข้อ 2 เป็น Ann รับผิดชอบ', speaker: 'Sup' });
+    expect(reply).toBe(formatProposal({ ...expectedItems(JSON.stringify({ items: amended })), coveredUntil: 3, remaining: 0, dropped: false, noSheet: ['NoSheet'] }));
+    const data = JSON.parse(t.ai.mock.calls.at(-1)![0].find((m) => m.role === 'user')!.content.replace(/^[^{]*/, ''));
+    expect(data.correction).toEqual({ previousProposal: shown.replace(/\s+/g, ' ').trim(), speaker: 'Sup', request: 'แก้ข้อ 2 เป็น Ann รับผิดชอบ' });
+    expect(data.chat).toContain('เพิ่มงาน remember me ให้ Bob');
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+    expect(await t.confirm('ยืนยัน 2')).toBe(formatResult({ applied: [expectedItems(JSON.stringify({ items: amended })).items[1]], skipped: [], refreshed: true }));
+    expect(parseTaskGrid(t.state['sheet-a']).rows.find((r) => r.title === 'Remember me')?.owner).toBe('Ann');
+  });
+
+  it('a correction is refused for staff and keeps the proposal when it leaves nothing', async () => {
+    const t = await setup();
+    await t.summarize();
+    expect(await t.confirm('แก้ข้อ 1 เป็น todo', staff)).toBe(TEXT_CONFIRM_NOT_ALLOWED);
+    t.ai.mockResolvedValueOnce('{"items":[]}');
+    expect(await t.confirm('แก้ ตัดออกหมดเลย')).toBe(TEXT_AMEND_EMPTY);
+    expect(await t.confirm('ยืนยัน 1')).toBe(formatResult({ applied: [expectedItems().items[0]], skipped: [], refreshed: true }));
+  });
+
+  it('"แก้..." with no open proposal is ordinary chat', async () => {
+    const t = await setup();
+    expect(await t.confirm('แก้บั๊กหน้า login เสร็จแล้ว')).toBeNull();
   });
 
   it('skips items whose project was unlinked since the proposal', async () => {

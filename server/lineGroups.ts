@@ -259,7 +259,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     if (sheetUpdates) {
       const requester = { platformUserId: String(userId ?? ''), taskflowUserId: taskflowId ?? null };
       try {
-        const confirmed = await sheetUpdates.confirm({ key, projectIds: [...(groups.get(groupId)?.projectIds ?? [])], requester, text: prompt });
+        const confirmed = await sheetUpdates.confirm({ key, projectIds: [...(groups.get(groupId)?.projectIds ?? [])], requester, text: prompt, speaker: label });
         if (confirmed !== null) { await reply(groupId, event.replyToken, confirmed, quoteToken); return; }
         if (prompt.includes('สรุป') && await sheetUpdates.canSummarize(requester.taskflowUserId)) {
           await summarize(event, groupId, requester);

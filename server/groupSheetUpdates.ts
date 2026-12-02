@@ -25,7 +25,8 @@ export const TEXT_STILL_OPEN = 'รายการยังรอยืนยั
 /** Nothing written and confirming again cannot help (the sheet changed): start over. */
 export const TEXT_RESUMMARY = 'ชีตเปลี่ยนไปจากตอนที่เสนอ ตอบ "ยกเลิก" แล้วสั่ง /summary อีกครั้งเพื่อสรุปใหม่';
 /** A confirm/cancel word that did not parse while a proposal is open. */
-export const TEXT_CONFIRM_USAGE = 'ตอบ "ยืนยัน" เพื่อเขียนทุกข้อ, "ยืนยัน 1,3" เพื่อเลือกบางข้อ หรือ "ยกเลิก"';
+export const TEXT_CONFIRM_USAGE = 'ตอบ "ยืนยัน" เพื่อเขียนทุกข้อ, "ยืนยัน 1,3" เพื่อเลือกบางข้อ, "แก้ข้อ 2 ..." เพื่อแก้ข้อเสนอ หรือ "ยกเลิก"';
+export const TEXT_AMEND_EMPTY = 'แก้ตามที่ขอแล้วไม่เหลือรายการที่เขียนลงชีตได้ ข้อเสนอเดิมยังรอยืนยันอยู่ ตอบ "ยกเลิก" ถ้าไม่ต้องการแล้ว';
 /** After a confirm of a proposal that did not show every item. */
 export const TEXT_MORE_HIDDEN = 'ยังมีรายการที่ไม่ได้แสดง สั่ง /summary อีกครั้งเพื่อดูที่เหลือ';
 /** Skip reason for a sheet write that failed unexpectedly after other items were written (the proposal is closed). */
@@ -58,13 +59,16 @@ export interface SheetUpdateService {
    * A confirm/cancel with no open (or an expired) proposal gets TEXT_NOTHING_WAITING; while one is open, text that
    * starts with ยืนยัน/ยกเลิก but does not parse gets TEXT_CONFIRM_USAGE.
    */
-  confirm(ctx: { key: string; projectIds: string[]; requester: SheetUpdateRequester; text: string }): Promise<string | null>;
+  confirm(ctx: { key: string; projectIds: string[]; requester: SheetUpdateRequester; text: string; speaker?: string }): Promise<string | null>;
 }
 
 type LinkedProject = { id: string; name: string; sheetUrl: string };
 type Proposal = {
   id: string; key: string; requester: SheetUpdateRequester; createdAt: number; upToSeq: number;
   items: ProposalItem[];
+  groupName: string;
+  /** The text shown for this proposal, given back to the AI when someone asks to change it. */
+  shown: string;
   /** Confirmable items that were not shown; while > 0 a confirm keeps the log so /summary can show them. */
   hidden: number;
   /** Lower-cased trimmed project name → project as linked when the proposal was made. */
@@ -117,7 +121,10 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     return proposal;
   }
 
-  async function summarize(ctx: { key: string; groupName: string; projectIds: string[]; requester: SheetUpdateRequester }): Promise<string> {
+  async function summarize(ctx: {
+    key: string; groupName: string; projectIds: string[]; requester: SheetUpdateRequester;
+    correction?: { proposalId: string; speaker: string; request: string };
+  }): Promise<string> {
     const { sheets, ai } = deps;
     if (!sheets || !ai) return TEXT_NOT_CONFIGURED;
     if (!ctx.requester.taskflowUserId) return TEXT_LINK_FIRST;
@@ -141,6 +148,8 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
 
     return serial(ctx.key, async () => {
       const startGeneration = generation(ctx.key);
+      const before = openProposal(ctx.key);
+      if (ctx.correction && before?.id !== ctx.correction.proposalId) return TEXT_PROPOSAL_CHANGED;
       const window = deps.log.window(ctx.key);
       if (!window.entries.length) return TEXT_NO_NEW_MESSAGES;
       const upToSeq = window.entries[window.entries.length - 1].seq;
@@ -178,23 +187,29 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       const today = new Date(now() + BANGKOK_OFFSET_MS).toISOString().slice(0, 10);
       let validated: { items: ProposalItem[]; hidden: number };
       try {
-        const raw = await ai(buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people }));
+        const correction = ctx.correction && before ? { previousProposal: before.shown, speaker: ctx.correction.speaker, request: ctx.correction.request } : undefined;
+        const raw = await ai(buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people, correction }));
         validated = validateProposal(raw, { sheets: proposalSheets, aliases: people.map((p) => p.excelAlias), today });
       } catch { return TEXT_APOLOGY; }
       if (generation(ctx.key) !== startGeneration) return TEXT_APOLOGY; // the group was reset meanwhile
 
       const withNote = (text: string) => (accessNote ? `${text}\n${accessNote}` : text);
       const summary = { coveredUntil: upToSeq, remaining: window.remaining, noSheet };
-      proposals.delete(ctx.key);
       if (!validated.items.length) {
-        await deps.log.trimThrough(ctx.key, upToSeq);
+        // A correction that leaves nothing keeps the proposal it was meant to fix.
+        if (ctx.correction) return TEXT_AMEND_EMPTY;
+        proposals.delete(ctx.key);
+        // While a proposal was waiting, its chat is still needed: only a summary with nothing open moves the checkpoint.
+        if (!before) await deps.log.trimThrough(ctx.key, upToSeq);
         return withNote(formatNothing(summary));
       }
+      const shown = withNote(formatProposal({ ...summary, items: validated.items, hidden: validated.hidden, dropped: window.dropped }));
       proposals.set(ctx.key, {
-        id: randomUUID(), key: ctx.key, requester: { ...ctx.requester }, createdAt: now(), upToSeq, items: validated.items,
+        id: randomUUID(), key: ctx.key, requester: { ...(ctx.correction && before ? before.requester : ctx.requester) }, createdAt: now(), upToSeq,
+        items: validated.items, groupName: ctx.groupName, shown,
         hidden: validated.hidden, projectsByName: new Map(linked.map((p) => [nameKey(p.name), p])),
       });
-      return withNote(formatProposal({ ...summary, items: validated.items, hidden: validated.hidden, dropped: window.dropped }));
+      return shown;
     });
   }
 
@@ -310,6 +325,18 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
 
     async confirm(ctx) {
       const command = parseConfirm(ctx.text.trim());
+      const open = openProposal(ctx.key);
+      if (!command && open && /^แก้/.test(ctx.text.trim())) {
+        // Same rule as confirming: the requester while still a supervisor or admin, anyone else only as an admin.
+        let role = '';
+        try { role = (await roleOf(ctx.requester.taskflowUserId)) ?? ''; } catch { return TEXT_APOLOGY; }
+        const isRequester = ctx.requester.platformUserId === open.requester.platformUserId;
+        if (isRequester ? !SUMMARY_ROLES.includes(role) : role !== 'admin') return TEXT_CONFIRM_NOT_ALLOWED;
+        return summarize({
+          key: ctx.key, groupName: open.groupName, projectIds: ctx.projectIds, requester: ctx.requester,
+          correction: { proposalId: open.id, speaker: ctx.speaker ?? '', request: ctx.text.trim() },
+        });
+      }
       if (!command) {
         // A confirm/cancel word that did not parse gets the usage while a proposal is open; anything else is Q&A.
         return /^(ยืนยัน|ยกเลิก)/.test(ctx.text.trim()) && openProposal(ctx.key) ? TEXT_CONFIRM_USAGE : null;

@@ -250,7 +250,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     if (sheetUpdates) {
       try {
         const requester = { platformUserId: String(sender), taskflowUserId: await linkedUser(String(sender)) };
-        const confirmed = await sheetUpdates.confirm({ key, projectIds: [...(groups.get(chatId)?.projectIds ?? [])], requester, text: prompt });
+        const confirmed = await sheetUpdates.confirm({ key, projectIds: [...(groups.get(chatId)?.projectIds ?? [])], requester, text: prompt, speaker: label });
         if (confirmed !== null) {
           if (groups.has(chatId)) await sendPlain(message.chat.id, confirmed, message.message_id);
           return;

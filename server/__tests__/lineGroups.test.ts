@@ -621,7 +621,7 @@ describe('LINE group sheet updates', () => {
     const { api, service, sheetUpdates, ai } = await sheetSetup({ confirm: vi.fn(async () => 'DONE') });
     await service.handleEvent(text('บอท ยืนยัน 1'));
     expect(sheetUpdates.confirm).toHaveBeenCalledWith({
-      key: `line:${G}`, projectIds: ['p1'], requester: { platformUserId: U(1), taskflowUserId: 'u1' }, text: 'ยืนยัน 1',
+      key: `line:${G}`, projectIds: ['p1'], requester: { platformUserId: U(1), taskflowUserId: 'u1' }, text: 'ยืนยัน 1', speaker: 'Name-01 id:' + U(1) + ' (TaskFlow: A)',
     });
     expect(api.replies[0].messages[0].text).toBe('DONE');
     expect(ai).not.toHaveBeenCalled();

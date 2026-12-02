@@ -283,7 +283,7 @@ it('records ordinary group text as telegram:<chatId>, but not commands', async (
 it('an addressed "ยืนยัน" goes to confirm first, is sent as plain text and is not recorded', async () => {
   const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ id: 9, text: 'บอท ยืนยัน 1,3' }], { confirm: vi.fn(async () => 'อัปเดตแล้ว') });
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
-  expect(sheetUpdates.confirm).toHaveBeenCalledWith({ key: 'telegram:-100123', projectIds: ['p1'], requester: { platformUserId: '11', taskflowUserId: null }, text: 'ยืนยัน 1,3' });
+  expect(sheetUpdates.confirm).toHaveBeenCalledWith({ key: 'telegram:-100123', projectIds: ['p1'], requester: { platformUserId: '11', taskflowUserId: null }, text: 'ยืนยัน 1,3', speaker: 'Alice id:11' });
   expect(sent[0]).toMatchObject({ text: 'อัปเดตแล้ว', reply_parameters: { message_id: 9 } });
   expect(sent[0]).not.toHaveProperty('parse_mode');
   expect(sheetUpdates.summarize).not.toHaveBeenCalled();

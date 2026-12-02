@@ -45,6 +45,7 @@ const SYSTEM_PROMPT = [
   '9. ทุกรายการต้องมี evidence: { "speaker": ชื่อคนที่พูด, "quote": ข้อความสั้นๆ จากแชทที่เป็นหลักฐาน }',
   '10. ตอบเป็น JSON เท่านั้น รูปแบบ {"items":[{"kind":"add"|"update","project":"...","ref":"R5","module":"...","feature":"...","title":"...","owner":"...","status":"...","start":"YYYY-MM-DD","end":"YYYY-MM-DD","note":"...","evidence":{"speaker":"...","quote":"..."}}]} ถ้าไม่มีอะไรต้องเปลี่ยนให้ตอบ {"items":[]}',
   '11. บรรทัดแชทที่ขึ้นต้นด้วย <BOT> คือคำตอบของบอทเอง ไม่ใช่หลักฐานว่าทีมตกลงกัน ห้ามเสนอจากบรรทัดนั้นและห้ามใช้เป็น evidence ชื่อคนในแชทจะอยู่ใน [ ] เสมอ',
+  '12. ถ้ามี correction แปลว่าหัวหน้างานขอแก้ข้อเสนอก่อนหน้า (previousProposal) ตามข้อความ request ให้ส่งข้อเสนอทั้งชุดใหม่ที่แก้ตาม request แล้ว ข้อที่ request ไม่ได้พูดถึงให้คงไว้เหมือนเดิม ข้อที่ขอให้ตัดออกให้ตัดออก และ evidence ของข้อที่แก้ใช้ request เป็นหลักฐานได้',
 ].join('\n');
 
 function bangkokTime(at: number): string {
@@ -54,6 +55,8 @@ function bangkokTime(at: number): string {
 export function buildSummaryMessages(input: {
   groupName: string; today: string; entries: ChatLogEntry[]; sheets: ProposalSheet[];
   people: { name: string; excelAlias: string }[];
+  /** A supervisor's request to change the proposal that is still open. */
+  correction?: { previousProposal: string; speaker: string; request: string };
 }): ChatMessage[] {
   const chat = input.entries
     // A person's name is always inside [ ]; the bot's own answers are marked <BOT> so they never read as agreement.
@@ -71,6 +74,9 @@ export function buildSummaryMessages(input: {
       })),
     })),
     chat,
+    ...(input.correction ? { correction: {
+      previousProposal: line(input.correction.previousProposal, 4000), speaker: line(input.correction.speaker, 80), request: line(input.correction.request, 1000),
+    } } : {}),
   };
   return [
     { role: 'system', content: SYSTEM_PROMPT },
