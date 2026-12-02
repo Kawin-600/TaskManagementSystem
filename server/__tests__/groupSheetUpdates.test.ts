@@ -1,0 +1,421 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createJsonWriter } from '../jsonFileQueue';
+import { GroupChatLog } from '../groupChatLog';
+import { SheetAccessError, type GoogleSheets, type SheetGrid } from '../googleSheets';
+import { parseTaskGrid } from '../sheetGrid';
+import {
+  formatNothing, formatProposal, formatResult, validateProposal, type ProposalItem, type ProposalSheet,
+} from '../sheetProposals';
+import { STORAGE_KEYS } from '../../src/config/appConfig';
+import { applySheetRequests } from './helpers/applySheetRequests';
+import type { ChatMessage } from '../groupChat';
+import {
+  createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
+  TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,
+  TEXT_SUMMARY_NOT_ALLOWED, type SheetUpdateDeps, type SheetUpdateRequester,
+} from '../groupSheetUpdates';
+
+const KEY = 'line:g1';
+const EMAIL = 'taskbot@proj.iam.gserviceaccount.com';
+const HEADER = ['ประเภท', 'Module', 'Feature', 'Task', 'Owner', 'Status', 'Start', 'End', 'เพิ่มเติม'];
+const url = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
+const START = Date.UTC(2026, 11, 2, 3, 0); // 10:00 Bangkok, 2026-12-02
+const TODAY = '2026-12-02';
+const MIN = 60_000;
+
+function grids(): Record<string, SheetGrid> {
+  return {
+    'sheet-a': {
+      spreadsheetId: 'sheet-a', sheetId: 1, title: 'Plan', merges: [],
+      values: [
+        HEADER,
+        ['Alpha', 'Login', '', 'Login page', 'Ann', 'Doing', 46200, 46210, ''],
+        ['', '', '', 'Logout', 'Bob', 'Todo', 46211, 46215, ''],
+        ['Gamma', 'Core', '', 'Secret task', 'Cid', 'Todo', 46200, 46210, ''],
+      ],
+    },
+    'sheet-b': {
+      spreadsheetId: 'sheet-b', sheetId: 2, title: 'Plan', merges: [],
+      values: [HEADER, ['Beta', 'Setup', '', 'Install', 'Bob', 'Todo', 46300, 46310, '']],
+    },
+  };
+}
+
+const workspace = () => ({
+  [STORAGE_KEYS.users]: [
+    { id: 'u1', name: 'Ann Admin', role: 'admin', excelAlias: 'Ann' },
+    { id: 'u2', name: 'Bob Super', role: 'supervisor', excelAlias: 'Bob' },
+    { id: 'u3', name: 'Cid Staff', role: 'staff', excelAlias: 'Cid' },
+  ],
+  [STORAGE_KEYS.projects]: [
+    { id: 'p1', name: 'Alpha', sourceSheetUrl: url('sheet-a') },
+    { id: 'p2', name: 'Beta', sourceSheetUrl: url('sheet-b') },
+    { id: 'p3', name: 'NoSheet' },
+    { id: 'p9', name: 'Gamma', sourceSheetUrl: url('sheet-a') },
+  ],
+});
+
+const ev = (quote: string) => ({ speaker: 'Bob', quote });
+const ITEMS = [
+  { kind: 'update', project: 'Alpha', ref: 'R2', status: 'completed', evidence: ev('login เสร็จแล้ว') },
+  { kind: 'add', project: 'Alpha', module: 'Login', title: 'Remember me', owner: 'Bob', evidence: ev('เพิ่มงาน remember me ให้ Bob') },
+  { kind: 'update', project: 'Beta', ref: 'R2', owner: 'Ann', evidence: ev('Install ให้ Ann ทำ') },
+];
+const AI_JSON = JSON.stringify({ items: ITEMS });
+
+const supervisor = { platformUserId: 'L-u2', taskflowUserId: 'u2' };
+const admin = { platformUserId: 'L-u1', taskflowUserId: 'u1' };
+const staff = { platformUserId: 'L-u3', taskflowUserId: 'u3' };
+const LINKED = ['p1', 'p2', 'p3'];
+
+/** The sheets the service is expected to hand to the AI: rows of linked projects only. */
+function proposalSheets(g: Record<string, SheetGrid>): ProposalSheet[] {
+  const linked: Record<string, { id: string; name: string }[]> = {
+    'sheet-a': [{ id: 'p1', name: 'Alpha' }], 'sheet-b': [{ id: 'p2', name: 'Beta' }],
+  };
+  return Object.entries(linked).map(([id, projects]) => ({
+    spreadsheetId: id, sheetUrl: url(id), projects,
+    rows: parseTaskGrid(g[id]).rows.filter((r) => projects.some((p) => p.name === r.project)),
+  }));
+}
+const expectedItems = (json = AI_JSON) =>
+  validateProposal(json, { sheets: proposalSheets(grids()), aliases: ['Ann', 'Bob', 'Cid'], today: TODAY });
+
+const dirs: string[] = [];
+afterEach(async () => { await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true }))); });
+
+async function setup(over: Partial<SheetUpdateDeps> & { aiReply?: string | Error; failRead?: Record<string, Error> } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'sheetupd-'));
+  dirs.push(dir);
+  const clock = { t: START };
+  const log = new GroupChatLog(join(dir, 'log.json'), createJsonWriter(dir), () => clock.t);
+  await log.load();
+  const state = grids();
+  const sheets: GoogleSheets = {
+    clientEmail: EMAIL,
+    readTaskSheet: vi.fn(async (id: string) => {
+      if (over.failRead?.[id]) throw over.failRead[id];
+      return structuredClone(state[id]);
+    }),
+    batchUpdate: vi.fn(async (id: string, requests: object[]) => { state[id] = applySheetRequests(state[id], requests); }),
+  };
+  const ai = vi.fn(async (_messages: ChatMessage[]) => {
+    const reply = over.aiReply ?? AI_JSON;
+    if (reply instanceof Error) throw reply;
+    return reply;
+  });
+  const refresh = vi.fn(async () => {});
+  const sleep = vi.fn(async () => {});
+  const deps: SheetUpdateDeps = {
+    sheets, ai, loadWorkspace: async () => workspace(), refresh, log, now: () => clock.t, sleep, ...over,
+  };
+  const service = createSheetUpdateService(deps);
+  for (const [speaker, text] of [['Bob', 'login เสร็จแล้ว'], ['Bob', 'เพิ่มงาน remember me ให้ Bob'], ['Ann', 'Install ให้ Ann ทำ']]) {
+    await service.record(KEY, { speaker, text });
+  }
+  const summarize = (requester: SheetUpdateRequester = supervisor, projectIds = LINKED) =>
+    service.summarize({ key: KEY, groupName: 'Team', projectIds, requester });
+  const confirm = (text: string, requester: SheetUpdateRequester = supervisor, projectIds = LINKED) =>
+    service.confirm({ key: KEY, projectIds, requester, text });
+  return { service, log, clock, state, sheets, ai, refresh, sleep, summarize, confirm };
+}
+
+const seqs = (log: GroupChatLog) => log.window(KEY).entries.map((e) => e.seq);
+
+describe('summarize', () => {
+  it('refuses staff and unlinked requesters', async () => {
+    const t = await setup();
+    expect(await t.summarize(staff)).toBe(TEXT_SUMMARY_NOT_ALLOWED);
+    expect(await t.summarize({ platformUserId: 'L-x', taskflowUserId: null })).toBe(TEXT_LINK_FIRST);
+    expect(t.ai).not.toHaveBeenCalled();
+    expect(await t.service.canSummarize('u3')).toBe(false);
+    expect(await t.service.canSummarize(null)).toBe(false);
+    expect(await t.service.canSummarize('u1')).toBe(true);
+    expect(await t.service.canSummarize('u2')).toBe(true);
+  });
+
+  it('lists linked projects without a sheet', async () => {
+    const t = await setup({ aiReply: '{"items":[]}' });
+    expect(await t.summarize()).toContain('NoSheet');
+    const none = await t.summarize(supervisor, ['p3']);
+    expect(none).toContain(TEXT_NO_SHEET_PROJECTS);
+    expect(none).toContain('NoSheet');
+    expect(t.ai).toHaveBeenCalledTimes(1);
+  });
+
+  it('proposes from the log window and keeps the checkpoint', async () => {
+    const t = await setup({ aiReply: JSON.stringify({ items: [...ITEMS, { kind: 'update', project: 'Gamma', ref: 'R4', status: 'completed', evidence: ev('x') }] }) });
+    const reply = await t.summarize();
+    const messages = t.ai.mock.calls[0][0];
+    const user = messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
+    for (const text of ['login เสร็จแล้ว', 'เพิ่มงาน remember me ให้ Bob', 'Install ให้ Ann ทำ', 'Login page', 'Install']) expect(user).toContain(text);
+    expect(user).not.toContain('Secret task'); // other projects in a shared sheet stay out of reach
+    const { items, hidden } = expectedItems();
+    expect(reply).toBe(formatProposal({ items, hidden, coveredUntil: 3, remaining: 0, dropped: false, noSheet: ['NoSheet'] }));
+    expect(reply).not.toContain('Gamma');
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+  });
+
+  it('nothing to change moves the checkpoint', async () => {
+    const t = await setup({ aiReply: '{"items":[]}' });
+    expect(await t.summarize()).toBe(formatNothing({ coveredUntil: 3, remaining: 0, noSheet: ['NoSheet'] }));
+    expect(seqs(t.log)).toEqual([]);
+  });
+
+  it('AI failure or timeout keeps the log', async () => {
+    for (const aiReply of [new Error('timeout'), 'not json']) {
+      const t = await setup({ aiReply });
+      expect(await t.summarize()).toBe(TEXT_APOLOGY);
+      expect(seqs(t.log)).toEqual([1, 2, 3]);
+      expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+    }
+  });
+
+  it('replies when there is nothing new to read', async () => {
+    const t = await setup();
+    await t.log.trimThrough(KEY, 3);
+    expect(await t.summarize()).toBe(TEXT_NO_NEW_MESSAGES);
+    expect(t.ai).not.toHaveBeenCalled();
+  });
+
+  it('not configured', async () => {
+    expect(await (await setup({ sheets: null })).summarize()).toBe(TEXT_NOT_CONFIGURED);
+    expect(await (await setup({ ai: undefined })).summarize()).toBe(TEXT_NOT_CONFIGURED);
+  });
+});
+
+describe('confirm', () => {
+  it('confirm all applies, refreshes and trims', async () => {
+    const t = await setup();
+    await t.summarize();
+    await t.service.record(KEY, { speaker: 'Ann', text: 'later message' });
+    const reply = await t.confirm('  ยืนยัน ');
+    const rowsA = parseTaskGrid(t.state['sheet-a']).rows;
+    expect(rowsA.find((r) => r.title === 'Login page')?.status).toBe('completed');
+    expect(rowsA.find((r) => r.title === 'Remember me')).toMatchObject({ module: 'Login', owner: 'Bob', start: TODAY });
+    expect(parseTaskGrid(t.state['sheet-b']).rows[0].owner).toBe('Ann');
+    expect(t.sleep).toHaveBeenCalledWith(2000);
+    expect(t.refresh).toHaveBeenCalledTimes(2);
+    expect(t.refresh).toHaveBeenCalledWith(url('sheet-a'), ['p1']);
+    expect(t.refresh).toHaveBeenCalledWith(url('sheet-b'), ['p2']);
+    expect(seqs(t.log)).toEqual([4]);
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({ applied: items, skipped: [], refreshed: true }));
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+  });
+
+  it('confirm some applies only those numbers', async () => {
+    const t = await setup();
+    await t.summarize();
+    const reply = await t.confirm('ยืนยัน 1,3');
+    const rowsA = parseTaskGrid(t.state['sheet-a']).rows;
+    expect(rowsA.find((r) => r.title === 'Login page')?.status).toBe('completed');
+    expect(rowsA.find((r) => r.title === 'Remember me')).toBeUndefined();
+    expect(parseTaskGrid(t.state['sheet-b']).rows[0].owner).toBe('Ann');
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({ applied: [items[0], items[2]], skipped: [], refreshed: true }));
+    expect(seqs(t.log)).toEqual([]);
+  });
+
+  it('rejects out-of-range numbers and keeps the proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    expect(await t.confirm('ยืนยัน 2,7')).toBe(TEXT_OUT_OF_RANGE);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    expect(await t.confirm('ยืนยัน 2')).toContain('Remember me');
+  });
+
+  it('cancel keeps the log', async () => {
+    const t = await setup();
+    await t.summarize();
+    expect(await t.confirm('ยกเลิก')).toBe(TEXT_CANCELLED);
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it('ignores a confirm from a staff member', async () => {
+    const t = await setup();
+    await t.summarize();
+    expect(await t.confirm('ยืนยัน', staff)).toBe(TEXT_CONFIRM_NOT_ALLOWED);
+    expect(await t.confirm('ยกเลิก', { platformUserId: 'L-x', taskflowUserId: null })).toBe(TEXT_CONFIRM_NOT_ALLOWED);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+    expect(await t.confirm('ยืนยัน 1')).toContain('Login page');
+  });
+
+  it('admin can confirm another supervisor\'s proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    expect(await t.confirm('ยืนยัน', admin)).toBe(formatResult({ applied: expectedItems().items, skipped: [], refreshed: true }));
+  });
+
+  it('confirm after expiry writes nothing', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.clock.t += 30 * MIN + 1;
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+  });
+
+  it('a new summary replaces the open proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.ai.mockResolvedValueOnce(JSON.stringify({ items: [ITEMS[2]] }));
+    await t.summarize();
+    const reply = await t.confirm('ยืนยัน');
+    expect(reply).toBe(formatResult({ applied: expectedItems(JSON.stringify({ items: [ITEMS[2]] })).items, skipped: [], refreshed: true }));
+    expect(parseTaskGrid(t.state['sheet-a']).rows.find((r) => r.title === 'Login page')?.status).toBe('in_progress');
+  });
+
+  it('skips items whose project was unlinked since the proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    const reply = await t.confirm('ยืนยัน', supervisor, ['p1']);
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({ applied: [items[0], items[1]], skipped: [{ item: items[2], reason: 'project_unlinked' }], refreshed: true }));
+    expect(parseTaskGrid(t.state['sheet-b']).rows[0].owner).toBe('Bob');
+    expect(t.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an unshared sheet with the service-account email', async () => {
+    const t = await setup();
+    await t.summarize();
+    vi.mocked(t.sheets.readTaskSheet).mockImplementation(async (id) => {
+      if (id === 'sheet-b') throw new SheetAccessError(403, 'sheet-b');
+      return structuredClone(t.state[id]);
+    });
+    const reply = await t.confirm('ยืนยัน');
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({
+      applied: [items[0], items[1]], skipped: [{ item: items[2], reason: 'no_access', email: EMAIL }], refreshed: true,
+    }));
+    expect(reply).toContain(EMAIL);
+    expect(reply).not.toContain('private_key');
+    expect(parseTaskGrid(t.state['sheet-a']).rows.find((r) => r.title === 'Login page')?.status).toBe('completed');
+    expect(t.refresh).toHaveBeenCalledWith(url('sheet-a'), ['p1']);
+    expect(t.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips a row that changed in the sheet since the proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.state['sheet-a'].values.splice(1, 0, ['Alpha', 'Login', '', 'Inserted', 'Ann', 'Todo']);
+    t.state['sheet-a'].values[2][0] = '';
+    const reply = await t.confirm('ยืนยัน 1');
+    expect(reply).toBe(formatResult({ applied: [], skipped: [{ item: expectedItems().items[0], reason: 'row_changed' }], refreshed: true }));
+    expect(t.refresh).not.toHaveBeenCalled();
+  });
+
+  it('refresh failure still reports success', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.refresh.mockRejectedValue(new Error('export not ready'));
+    const reply = await t.confirm('ยืนยัน 1');
+    expect(reply).toBe(formatResult({ applied: [expectedItems().items[0]], skipped: [], refreshed: false }));
+    expect(t.refresh).toHaveBeenCalledTimes(2); // retried once
+    expect(seqs(t.log)).toEqual([]);
+  });
+
+  it('retries a refresh once and reports refreshed when the retry works', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.refresh.mockRejectedValueOnce(new Error('export not ready'));
+    expect(await t.confirm('ยืนยัน 1')).toBe(formatResult({ applied: [expectedItems().items[0]], skipped: [], refreshed: true }));
+    expect(t.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies only once when ยืนยัน arrives twice', async () => {
+    const t = await setup();
+    await t.summarize();
+    const [first, second] = await Promise.all([t.confirm('ยืนยัน'), t.confirm('ยืนยัน')]);
+    expect(first).toBe(formatResult({ applied: expectedItems().items, skipped: [], refreshed: true }));
+    expect(second).toBe(TEXT_NOTHING_WAITING);
+    expect(t.sheets.batchUpdate).toHaveBeenCalledTimes(2); // once per sheet
+  });
+
+  it('confirm returns null for non-confirm text or no open proposal', async () => {
+    const t = await setup();
+    expect(await t.confirm('สวัสดี')).toBeNull();
+    expect(await t.confirm('ยืนยันนะ')).toBeNull();
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+    expect(await t.confirm('ยกเลิก')).toBe(TEXT_NOTHING_WAITING);
+    await t.summarize();
+    expect(await t.confirm('hello')).toBeNull();
+  });
+
+  it('forget drops the log and the open proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    await t.service.forget(KEY);
+    expect(seqs(t.log)).toEqual([]);
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it('a forget during apply does not trim the restarted log', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.refresh.mockImplementationOnce(async () => {
+      await t.service.forget(KEY);
+      await t.service.record(KEY, { speaker: 'Ann', text: 'after reset' });
+    });
+    await t.confirm('ยืนยัน 1');
+    expect(t.log.window(KEY).entries.map((e) => e.text)).toEqual(['after reset']);
+  });
+
+  it('a proposal with only flagged items cannot be confirmed', async () => {
+    const t = await setup({ aiReply: JSON.stringify({ items: [{ ...ITEMS[2], owner: 'Zed' }] }) });
+    expect(await t.summarize()).toContain('Zed');
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_CONFIRMABLE);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    expect(await t.confirm('ยกเลิก')).toBe(TEXT_CANCELLED);
+  });
+});
+
+describe('summarize with an unshared sheet', () => {
+  it('names the service-account email and still proposes for the readable sheet', async () => {
+    const t = await setup({ failRead: { 'sheet-b': new SheetAccessError(404, 'sheet-b') } });
+    const reply = await t.summarize();
+    expect(reply).toContain(EMAIL);
+    expect(reply).toContain('Beta');
+    expect(reply).toContain('Login page');
+    expect(reply).not.toContain('private_key');
+  });
+});
+
+describe('createSummaryAi', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is undefined without a key', () => {
+    expect(createSummaryAi(undefined)).toBeUndefined();
+    expect(createSummaryAi('')).toBeUndefined();
+  });
+
+  it('calls DeepSeek in JSON mode and returns the content', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] })));
+    vi.stubGlobal('fetch', fetchMock);
+    const ai = createSummaryAi('k-123')!;
+    const messages = [{ role: 'system' as const, content: 'json please' }];
+    expect(await ai(messages)).toBe('{"items":[]}');
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(target).toBe('https://api.deepseek.com/chat/completions');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer k-123');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      model: 'deepseek-flash', messages, response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 4000,
+    });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('throws on an error status or empty content', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 500 })));
+    await expect(createSummaryAi('k')!([])).rejects.toThrow();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [] }))));
+    await expect(createSummaryAi('k')!([])).rejects.toThrow();
+  });
+});
