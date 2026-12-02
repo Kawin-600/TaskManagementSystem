@@ -62,3 +62,20 @@ export function createSheetRefresher(deps: { run: ReturnType<typeof createWorksp
     });
   };
 }
+
+interface JsonResponse {
+  readonly headersSent: boolean;
+  json(body: unknown): unknown;
+  status(code: number): JsonResponse;
+}
+
+/**
+ * Sends a workspace job's result. A throw while sending the success response is caught too:
+ * it is logged and the 500 goes out only when nothing was sent yet.
+ */
+export function respondWorkspace(work: Promise<unknown>, res: JsonResponse): Promise<void> {
+  return work.then((result) => { res.json({ result: result ?? null }); }).catch((error: unknown) => {
+    console.error('Workspace request failed:', error);
+    if (!res.headersSent) res.status(500).json({ error: error instanceof Error ? error.message : 'Database error' });
+  });
+}

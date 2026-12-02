@@ -249,7 +249,11 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const key = `line:${groupId}`;
     const sheetUpdates = deps.sheetUpdates;
     // The persistent chat log feeds the sheet summary; a failure here must not stop the answer.
-    const recordUser = async () => { try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording LINE group chat failed'); } };
+    // A group removed while this message was handled must not get its log back (forget already ran).
+    const recordUser = async () => {
+      if (!groups.has(groupId)) return;
+      try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording LINE group chat failed'); }
+    };
     if (!addressed) { await recordUser(); return; }
     const quoteToken = message.quoteToken;
     if (sheetUpdates) {
@@ -267,6 +271,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
         return;
       }
     }
+    if (!groups.has(groupId)) return; // Removed while the confirm check ran.
     await recordUser(); // Only ordinary questions are chat; confirm and summary requests are left out of the log.
     try {
       if (!deps.ai || !api) throw new Error('Missing AI configuration');

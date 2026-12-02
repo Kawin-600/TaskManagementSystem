@@ -640,6 +640,20 @@ describe('LINE group sheet updates', () => {
     expect(error).toHaveBeenCalledWith('Recording LINE group chat failed');
   });
 
+  it('does not log a message that was still being handled when the group was removed', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { service, sheetUpdates, ai } = await sheetSetup({ confirm: vi.fn(async () => { await gate; return null; }) });
+    const handling = service.handleEvent(text('บอท งานมีอะไรบ้าง'));
+    await vi.waitFor(() => expect(sheetUpdates.confirm).toHaveBeenCalled());
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    expect(sheetUpdates.forget).toHaveBeenCalledWith(`line:${G}`);
+    release();
+    await handling;
+    expect(sheetUpdates.record).not.toHaveBeenCalled();
+    expect(ai).not.toHaveBeenCalled();
+  });
+
   it('removing or leaving the group forgets its log, even when forget fails', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { service, sheetUpdates } = await sheetSetup({ forget: vi.fn(async () => { throw new Error('x'); }) });

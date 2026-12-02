@@ -2,7 +2,7 @@
 import * as XLSX from 'xlsx';
 import { describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../src/config/appConfig';
-import { createSheetRefresher, createWorkspaceQueue } from '../workspaceQueue';
+import { createSheetRefresher, createWorkspaceQueue, respondWorkspace } from '../workspaceQueue';
 
 function fakeStore(initial: Record<string, unknown> = {}) {
   let data = initial;
@@ -90,5 +90,47 @@ describe('createSheetRefresher', () => {
     expect(tasks).toContainEqual(['pC', 'new task C']);
     expect(tasks).toContainEqual(['pB', 'old tB']);
     expect(tasks).not.toContainEqual(['pA', 'old tA']);
+  });
+});
+
+describe('respondWorkspace', () => {
+  function fakeRes(jsonImpl: (body: unknown) => unknown) {
+    const res = { headersSent: false, json: vi.fn(jsonImpl), status: vi.fn(() => res) };
+    return res;
+  }
+
+  it('sends the result', async () => {
+    const res = fakeRes(() => undefined);
+    await respondWorkspace(Promise.resolve(undefined), res);
+    expect(res.json).toHaveBeenCalledWith({ result: null });
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it('logs a throw while sending the success response and sends the 500 when nothing went out', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = fakeRes((body) => { if ((body as { result?: unknown }).result !== undefined) throw new Error('circular'); });
+    await respondWorkspace(Promise.resolve({ a: 1 }), res);
+    expect(error).toHaveBeenCalledWith('Workspace request failed:', expect.any(Error));
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenLastCalledWith({ error: 'circular' });
+    error.mockRestore();
+  });
+
+  it('does not send a second response when headers already went out', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = fakeRes(() => { res.headersSent = true; throw new Error('late'); });
+    await respondWorkspace(Promise.resolve(1), res);
+    expect(error).toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('sends the 500 when the job fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = fakeRes(() => undefined);
+    await respondWorkspace(Promise.reject(new Error('db down')), res);
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ error: 'db down' });
+    error.mockRestore();
   });
 });

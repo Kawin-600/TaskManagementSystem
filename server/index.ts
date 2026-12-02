@@ -1,9 +1,9 @@
 ﻿import express from 'express';
 import { MongoClient } from 'mongodb';
 import { resolve } from 'node:path';
-import { createSheetRefresher, createWorkspaceQueue } from './workspaceQueue';
+import { createSheetRefresher, createWorkspaceQueue, respondWorkspace } from './workspaceQueue';
 import { GroupChatLog } from './groupChatLog';
-import { createGoogleSheets } from './googleSheets';
+import { googleSheetsFromEnv } from './googleSheets';
 import { createSheetUpdateService, createSummaryAi } from './groupSheetUpdates';
 import { createJsonWriter } from './jsonFileQueue';
 import { deepseekAssistant } from './deepseekAssistant';
@@ -23,19 +23,16 @@ const runWorkspace = createWorkspaceQueue(store);
 const chatLog = new GroupChatLog(resolve('.taskflow-notifications/group-chat-log.json'), createJsonWriter(resolve('.taskflow-notifications')));
 await chatLog.load();
 const sheetUpdates = createSheetUpdateService({
-  sheets: createGoogleSheets(process.env.GOOGLE_SERVICE_ACCOUNT_JSON), ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
+  sheets: googleSheetsFromEnv(process.env.GOOGLE_SERVICE_ACCOUNT_JSON), ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
   loadWorkspace: () => store.load(), refresh: createSheetRefresher({ run: runWorkspace, download: downloadSheetXlsx }), log: chatLog,
 });
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
-  runWorkspace(async (repository) => {
+  void respondWorkspace(runWorkspace(async (repository) => {
     const operation = (repository as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
     return operation.apply(repository, req.body.args);
-  }).then((result) => { res.json({ result: result ?? null }); }, (error: unknown) => {
-    console.error('Workspace request failed:', error);
-    if (!res.headersSent) res.status(500).json({ error: error instanceof Error ? error.message : 'Database error' });
-  });
+  }), res);
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.

@@ -30,6 +30,13 @@ export function spreadsheetIdFromUrl(url: string): string | null {
 
 const b64url = (v: string | Buffer) => Buffer.from(v).toString('base64url');
 
+/** createGoogleSheets for server start-up: a set but unusable key gets a fixed warning that never includes the value. */
+export function googleSheetsFromEnv(value: string | undefined, warn: (message: string) => void = console.warn): GoogleSheets | null {
+  const sheets = createGoogleSheets(value);
+  if (value && !sheets) warn('GOOGLE_SERVICE_ACCOUNT_JSON is set but is not a usable service-account key; Google Sheet updates are off.');
+  return sheets;
+}
+
 export function createGoogleSheets(
   credentialsJson: string | undefined,
   deps: { fetch?: typeof fetch; now?: () => number } = {},

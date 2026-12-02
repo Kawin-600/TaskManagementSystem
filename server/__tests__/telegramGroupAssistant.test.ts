@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { STORAGE_KEYS } from '../../src/config/appConfig';
 import { taskNotifications } from '../taskNotifications';
 
@@ -355,4 +356,38 @@ it('migration forgets the old key, even when forget fails', async () => {
   expect(sheetUpdates.forget).toHaveBeenCalledWith('telegram:-1');
   expect(error).toHaveBeenCalledWith('Forgetting the Telegram group chat log failed');
   error.mockRestore();
+});
+
+it('does not log a message that was still being handled when the group was removed', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
+  const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+  const { deepseekBodies } = fakeTelegram([[
+    { update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานมีอะไรบ้าง' } },
+  ]]);
+  const sheetUpdates = fakeSheetUpdates({ confirm: vi.fn(async () => { await gate; return null; }) });
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  let handler: any;
+  (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(sheetUpdates.confirm).toHaveBeenCalled(), { timeout: 2000, interval: 10 });
+
+  const raw = JSON.stringify({ userId: 'u1', action: 'group-remove', groupId: '-100123' });
+  const req = Object.assign(Readable.from([Buffer.from(raw)]), {
+    url: '/api/task-notifications/telegram', method: 'POST',
+    headers: { host: 'localhost:5173', 'x-taskflow-workspace': '123e4567-e89b-42d3-a456-426614174000', 'content-type': 'application/json' },
+    socket: { remoteAddress: '127.0.0.1' },
+  });
+  let status = 0;
+  await handler(req, { writeHead: (code: number) => { status = code; }, end: () => {} }, vi.fn());
+  expect(status).toBe(200);
+  expect(sheetUpdates.forget).toHaveBeenCalledWith('telegram:-100123');
+
+  release();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sheetUpdates.record).not.toHaveBeenCalled();
+  expect(deepseekBodies).toHaveLength(0);
 });

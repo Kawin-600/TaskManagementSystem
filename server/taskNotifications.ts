@@ -240,7 +240,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     const sheetUpdates = options.sheetUpdates;
     const key = `telegram:${chatId}`;
     // The persistent chat log feeds the sheet summary; a failure here must not stop the answer.
-    const recordUser = async () => { try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording Telegram group chat failed'); } };
+    // A group removed while this message was handled must not get its log back (forget already ran).
+    const recordUser = async () => {
+      if (!groups.has(chatId)) return;
+      try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording Telegram group chat failed'); }
+    };
     if (!addressed) { await recordUser(); return; }
     if (sheetUpdates) {
       try {
@@ -260,6 +264,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         return;
       }
     }
+    if (!groups.has(chatId)) return; // Removed while the confirm check ran.
     await recordUser(); // Only ordinary questions are chat; confirm and summary requests are left out of the log.
     try {
       if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');

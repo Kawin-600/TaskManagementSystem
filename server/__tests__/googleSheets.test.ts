@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import crypto from 'node:crypto';
-import { SheetAccessError, createGoogleSheets, spreadsheetIdFromUrl } from '../googleSheets';
+import { SheetAccessError, createGoogleSheets, googleSheetsFromEnv, spreadsheetIdFromUrl } from '../googleSheets';
 
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -136,5 +136,26 @@ describe('spreadsheetIdFromUrl', () => {
   it('extracts the id', () => {
     expect(spreadsheetIdFromUrl('https://docs.google.com/spreadsheets/d/abc_-1/edit')).toBe('abc_-1');
     expect(spreadsheetIdFromUrl('https://example.com/x')).toBeNull();
+  });
+});
+
+describe('googleSheetsFromEnv', () => {
+  it('warns with a fixed message, never the value, when the variable is set but unusable', () => {
+    const warn = vi.fn();
+    const secret = '{"client_email":"x@y","private_key_typo":"-----BEGIN SECRET-----"}';
+    expect(googleSheetsFromEnv(secret, warn)).toBeNull();
+    expect(googleSheetsFromEnv('not json', warn)).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(2);
+    for (const [message] of warn.mock.calls) {
+      expect(message).toBe('GOOGLE_SERVICE_ACCOUNT_JSON is set but is not a usable service-account key; Google Sheet updates are off.');
+    }
+  });
+
+  it('is silent when the variable is unset or valid', () => {
+    const warn = vi.fn();
+    expect(googleSheetsFromEnv(undefined, warn)).toBeNull();
+    expect(googleSheetsFromEnv('', warn)).toBeNull();
+    expect(googleSheetsFromEnv(CREDS, warn)?.clientEmail).toBe(EMAIL);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
