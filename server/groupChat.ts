@@ -71,7 +71,7 @@ export function groupSystemPrompt(
     line
       ? 'คนในกลุ่มใช้ชื่อ LINE แต่ assignee ของงานเป็นชื่อใน TaskFlow เมื่อถามถึงงานของใคร ให้หาคนนั้นใน members แล้วใช้ค่า taskflow ของเขาเทียบกับ assignee ถ้า taskflow เป็น null ให้ตอบว่าคนนั้นยังไม่ได้เชื่อมบัญชี LINE กับ TaskFlow จึงไม่รู้ว่าเป็นใครในระบบ ห้ามตอบว่าเขาไม่มีงาน'
       : 'คนในกลุ่มใช้ชื่อ Telegram แต่ assignee ของงานเป็นชื่อใน TaskFlow เมื่อถามถึงงานของใคร ให้หาคนนั้นใน members แล้วใช้ค่า taskflow ของเขาเทียบกับ assignee ถ้า taskflow เป็น null ให้ตอบว่าคนนั้นยังไม่ได้เชื่อมบัญชี Telegram กับ TaskFlow จึงไม่รู้ว่าเป็นใครในระบบ ห้ามตอบว่าเขาไม่มีงาน',
-    'งานที่มาจากชีตมี sheetOwner คือชื่อผู้รับผิดชอบตามคอลัมน์ Owner (มักเป็นชื่อเล่น อาจมีหลายคนคั่นด้วยจุลภาค) แทน assignee ส่วนงานอื่นมี assignee เป็นชื่อใน TaskFlow ชื่อในวงเล็บหลังชื่อคน (เช่นใน assignee หรือ asker) คือชื่อเล่นของคนนั้นในชีต เมื่อถามถึงงานของใครด้วยชื่อเล่น ให้นับงานที่ sheetOwner มีชื่อนั้น และถ้าถามจำนวนงาน ให้ใช้ตัวเลขจาก tasksPerSheetOwner ซึ่งนับไว้แล้วจากงานทั้งหมด (ไม่สนตัวพิมพ์เล็กใหญ่) ห้ามพูดชื่อฟิลด์ในข้อมูล เช่น sheetOwner หรือ tasksPerSheetOwner ให้เรียกว่า "ตามชีต" แทน',
+    'งานที่มาจากชีตมี sheetOwner คือชื่อผู้รับผิดชอบตามคอลัมน์ Owner (มักเป็นชื่อเล่น อาจมีหลายคนคั่นด้วยจุลภาค) แทน assignee ถ้าเป็น "(ไม่ระบุในชีต)" แปลว่าชีตไม่ได้ระบุผู้รับผิดชอบ ห้ามนับเป็นงานของใคร ส่วนงานอื่นมี assignee เป็นชื่อใน TaskFlow ชื่อในวงเล็บหลังชื่อคน (เช่นใน assignee หรือ asker) คือชื่อเล่นของคนนั้นในชีต เมื่อถามถึงงานของใครด้วยชื่อเล่น ให้นับงานที่ sheetOwner มีชื่อนั้น และถ้าถามจำนวนงาน ให้ใช้ตัวเลขจาก tasksPerSheetOwner ซึ่งนับไว้แล้วจากงานทั้งหมด (ไม่สนตัวพิมพ์เล็กใหญ่) ห้ามพูดชื่อฟิลด์ในข้อมูล เช่น sheetOwner หรือ tasksPerSheetOwner ให้เรียกว่า "ตามชีต" แทน',
     'tasks.asker คือชื่อ TaskFlow ของคนที่ถามล่าสุด ใช้ตอบคำถามแบบ "งานของฉัน" ถ้าไม่มี asker แปลว่าคนถามยังไม่ได้เชื่อมบัญชี',
     'คุณอ่านข้อมูลได้อย่างเดียว ไม่สามารถสร้างหรือแก้ไขงาน ห้ามอ้างว่าทำสำเร็จ review หมายถึงรอตรวจสอบ ไม่ใช่เสร็จแล้ว in_progress หมายถึงกำลังดำเนินการ ถ้า shownTasks น้อยกว่า totalTasks ให้แจ้งว่าแสดงไม่ครบ',
   ] : [
@@ -114,7 +114,7 @@ export function nameCall(text: string, names: string[]) {
   return null;
 }
 
-type NamedRecord = { id?: unknown; name?: unknown; excelAlias?: unknown };
+type NamedRecord = { id?: unknown; name?: unknown; excelAlias?: unknown; sourceSheetUrl?: unknown };
 type TaskRecord = { title?: unknown; projectId?: unknown; assigneeId?: unknown; collaboratorIds?: unknown; sheetOwner?: unknown; status?: unknown; priority?: unknown; dueDate?: unknown; startDate?: unknown };
 
 /** Counts every task (not only the shown ones) per name in the sheet's Owner cell, so the model never has to count. */
@@ -146,6 +146,7 @@ export function buildGroupTaskContext(snapshot: Record<string, unknown>, project
   const projects = list<NamedRecord>(STORAGE_KEYS.projects).filter((project) => typeof project.id === 'string' && projectIds.includes(project.id));
   if (!projects.length) return null;
   const projectName = new Map(projects.map((project) => [project.id as string, String(project.name ?? '')]));
+  const fromSheet = new Set(projects.filter((project) => typeof project.sourceSheetUrl === 'string' && project.sourceSheetUrl).map((project) => project.id as string));
   const userName = (id: unknown) => users.find((user) => user.id === id)?.name as string | undefined;
   const label = (id: unknown) => personLabel(users.find((user) => user.id === id));
   const tasks = list<TaskRecord>(STORAGE_KEYS.tasks).filter((task) => typeof task.projectId === 'string' && projectName.has(task.projectId));
@@ -163,7 +164,8 @@ export function buildGroupTaskContext(snapshot: Record<string, unknown>, project
     tasks: shown.map((task) => ({
       title: task.title, project: projectName.get(task.projectId as string),
       // A sheet task's TaskFlow assignee is often just the supervisor standing in for someone without an account, so the Owner text replaces it.
-      ...(typeof task.sheetOwner === 'string' && task.sheetOwner ? { sheetOwner: task.sheetOwner } : {
+      // In a sheet project a blank Owner also means the supervisor was only a stand-in.
+      ...(typeof task.sheetOwner === 'string' && task.sheetOwner ? { sheetOwner: task.sheetOwner } : fromSheet.has(task.projectId as string) ? { sheetOwner: '(ไม่ระบุในชีต)' } : {
         assignee: label(task.assigneeId),
         ...(Array.isArray(task.collaboratorIds) && task.collaboratorIds.length ? { collaborators: task.collaboratorIds.map(label).filter(Boolean) } : {}),
       }),

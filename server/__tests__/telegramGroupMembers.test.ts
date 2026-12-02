@@ -103,6 +103,21 @@ describe('buildGroupTaskContext', () => {
     expect(ctx.tasksPerSheetOwner).toEqual({ New: 1, Night: 1 });
     expect(groupSystemPrompt('g', { hasTasks: true })).toContain('sheetOwner');
   });
+  it('never shows the supervisor stand-in for a sheet project task with a blank Owner', () => {
+    const ctx = JSON.parse(buildGroupTaskContext({
+      [STORAGE_KEYS.users]: [{ id: 'u1', name: 'นพดล ใจดี', excelAlias: 'Bank' }],
+      [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'Sheet', sourceSheetUrl: 'https://docs.google.com/spreadsheets/d/x/edit' }, { id: 'p2', name: 'Manual' }],
+      [STORAGE_KEYS.tasks]: [
+        { id: 'a', title: 'blank owner', projectId: 'p1', assigneeId: 'u1', status: 'todo' },
+        { id: 'b', title: 'manual task', projectId: 'p2', assigneeId: 'u1', status: 'todo' },
+      ],
+    }, ['p1', 'p2'])!);
+    expect(ctx.tasks).toEqual([
+      { title: 'blank owner', project: 'Sheet', sheetOwner: '(ไม่ระบุในชีต)', status: 'todo' },
+      { title: 'manual task', project: 'Manual', assignee: 'นพดล ใจดี (Bank)', status: 'todo' },
+    ]);
+    expect(ctx).not.toHaveProperty('tasksPerSheetOwner');
+  });
   it('counts sheet owners over all tasks, case-insensitively and once per task', () => {
     const tasks = Array.from({ length: 205 }, (_, i) => ({ id: `t${i}`, title: `t${i}`, projectId: 'p1', status: 'todo', sheetOwner: i < 200 ? 'Night' : i < 204 ? 'new, New' : '' }));
     const ctx = JSON.parse(buildGroupTaskContext({ [STORAGE_KEYS.users]: [], [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One' }], [STORAGE_KEYS.tasks]: tasks }, ['p1'])!);
