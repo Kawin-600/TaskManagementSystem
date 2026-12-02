@@ -13,9 +13,10 @@ import {
 } from './telegramGroupChat';
 import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 import { createJsonWriter } from './jsonFileQueue';
+import type { SheetUpdateService } from './groupSheetUpdates';
 import { isLocalRequest } from './localRequest';
 
-export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {}): Plugin {
+export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
   const storage = options.storageDir ?? resolve('.taskflow-notifications');
@@ -103,6 +104,25 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     return names;
   }
   const groupHistory = new GroupChatHistory();
+  /** Drops the persistent sheet-summary chat log of a group; a failure must not break the caller. */
+  async function forgetSheetLog(chatId: string) {
+    try { await options.sheetUpdates?.forget(`telegram:${chatId}`); } catch { console.error('Forgetting the Telegram group chat log failed'); }
+  }
+  /** Sends sheet-update text as plain text (chat and sheet content must not be read as markup); the first chunk replies to the asker. */
+  async function sendPlain(chatId: number, text: string, replyTo: number) {
+    for (const [index, chunk] of splitTelegramText(text).entries()) {
+      await api('sendMessage', { chat_id: chatId, text: chunk, ...(index === 0 ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) }).catch(() => {});
+    }
+  }
+  async function summarizeGroup(message: any, sender: number) {
+    const chatId = String(message.chat.id);
+    const config = groups.get(chatId);
+    const text = await options.sheetUpdates!.summarize({
+      key: `telegram:${chatId}`, groupName: config?.name ?? '', projectIds: [...(config?.projectIds ?? [])],
+      requester: { platformUserId: String(sender), taskflowUserId: await linkedUser(String(sender)) },
+    });
+    if (groups.has(chatId)) await sendPlain(message.chat.id, text, message.message_id);
+  }
   /** Bumped whenever a group's links or identity change; an answer started under an older epoch is dropped. */
   const groupEpochs = new Map<string, number>();
   /** Forgets a group's conversation and invalidates answers that are still being written. */
@@ -175,6 +195,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     groupMembers.move(fromChatId, toChatId);
     resetGroupConversation(fromChatId);
     resetGroupConversation(toChatId);
+    await forgetSheetLog(fromChatId);
     const count = memberCounts.get(fromChatId);
     memberCounts.delete(fromChatId);
     if (count !== undefined) memberCounts.set(toChatId, count);
@@ -216,7 +237,30 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     const quote = !addressed || !quoted || quoted.from?.username?.toLowerCase() === botUsername.toLowerCase() || typeof quoted.text !== 'string' ? ''
       : ` (ตอบกลับข้อความของ ${speakerLabel(quoted.from)}: "${quoted.text.replace(/\s+/g, ' ').slice(0, 300)}")`;
     groupHistory.add(chatId, { role: 'user', content: userTurn(label, prompt + quote) });
-    if (!addressed) return;
+    const sheetUpdates = options.sheetUpdates;
+    const key = `telegram:${chatId}`;
+    // The persistent chat log feeds the sheet summary; a failure here must not stop the answer.
+    const recordUser = async () => { try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording Telegram group chat failed'); } };
+    if (!addressed) { await recordUser(); return; }
+    if (sheetUpdates) {
+      try {
+        const requester = { platformUserId: String(sender), taskflowUserId: await linkedUser(String(sender)) };
+        const confirmed = await sheetUpdates.confirm({ key, projectIds: [...(groups.get(chatId)?.projectIds ?? [])], requester, text: prompt });
+        if (confirmed !== null) {
+          if (groups.has(chatId)) await sendPlain(message.chat.id, confirmed, message.message_id);
+          return;
+        }
+        if (prompt.includes('สรุป') && await sheetUpdates.canSummarize(requester.taskflowUserId)) {
+          await summarizeGroup(message, sender);
+          return;
+        }
+      } catch {
+        console.error('Telegram group sheet update failed');
+        await api('sendMessage', { chat_id: message.chat.id, text: 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาตรวจสอบการตั้งค่า AI แล้วลองอีกครั้ง', reply_parameters: { message_id: message.message_id } }).catch(() => {});
+        return;
+      }
+    }
+    await recordUser(); // Only ordinary questions are chat; confirm and summary requests are left out of the log.
     try {
       if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');
       await refreshGroupAdmins(chatId);
@@ -252,6 +296,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         return;
       }
       groupHistory.add(chatId, { role: 'assistant', content: answer });
+      try { await sheetUpdates?.record(key, { speaker: 'TaskFlow Bot', text: answer, bot: true }); } catch { console.error('Recording Telegram group chat failed'); }
       await sendRich(message.chat.id, answer, message.message_id);
     } catch {
       await api('sendMessage', { chat_id: message.chat.id, text: 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาตรวจสอบการตั้งค่า AI แล้วลองอีกครั้ง', reply_parameters: { message_id: message.message_id } }).catch(() => {});
@@ -272,11 +317,20 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     const isPrivate = message.chat?.type === 'private';
     if (!isPrivate && (!['group', 'supergroup'].includes(message.chat?.type) || !groups.has(String(message.chat.id)))) return;
     if (!isPrivate) {
-      const command = /^\/(clearai|members)(?:@(\w+))?\s*$/i.exec(message.text.trim());
+      const command = (options.sheetUpdates ? /^\/(clearai|members|summary)(?:@(\w+))?\s*$/i : /^\/(clearai|members)(?:@(\w+))?\s*$/i).exec(message.text.trim());
       if (command) {
         // `/members@OtherBot` is meant for another bot in the group.
         if (command[2] && (await botIdentity()).toLowerCase() !== command[2].toLowerCase()) return;
         const chatId = String(message.chat.id);
+        if (command[1].toLowerCase() === 'summary') {
+          const sender = message.from?.id;
+          if (!Number.isSafeInteger(sender) || sender <= 0) return;
+          try { await summarizeGroup(message, sender); } catch {
+            console.error('Telegram group summary failed');
+            await api('sendMessage', { chat_id: message.chat.id, text: 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาตรวจสอบการตั้งค่า AI แล้วลองอีกครั้ง', reply_parameters: { message_id: message.message_id } }).catch(() => {});
+          }
+          return;
+        }
         if (command[1].toLowerCase() === 'clearai') {
           groupHistory.clear(chatId);
           await api('sendMessage', { chat_id: message.chat.id, text: 'ล้างความจำบทสนทนาของ AI ในกลุ่มนี้แล้ว' }).catch(() => {});
@@ -623,6 +677,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
           resetGroupConversation(payload.groupId);
           groupMembers.forget(payload.groupId);
           memberCounts.delete(payload.groupId);
+          await forgetSheetLog(payload.groupId);
           membersDirty = true;
           await saveGroups();
           await saveMembers();

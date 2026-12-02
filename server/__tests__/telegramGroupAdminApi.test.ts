@@ -17,12 +17,12 @@ const workspace = {
   [STORAGE_KEYS.tasks]: [],
 };
 
-async function setup(withWorkspace = true) {
+async function setup(withWorkspace = true, sheetUpdates?: any) {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, result: { username: 'taskbot' } }) })));
   const storageDir = await mkdtemp(join(tmpdir(), 'tg-api-'));
   const groupFile = join(storageDir, 'ai-groups.json');
   await writeFile(groupFile, JSON.stringify({ '-1': { name: 'ทีม', projectIds: ['p1'] } }));
-  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't' }, { groupAssistant: true, storageDir, ...(withWorkspace ? { loadWorkspace: async () => workspace } : {}) });
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't' }, { groupAssistant: true, storageDir, sheetUpdates, ...(withWorkspace ? { loadWorkspace: async () => workspace } : {}) });
   let handler: any;
   (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
   const call = async (body: Record<string, unknown>) => {
@@ -157,4 +157,14 @@ it('reports the linked TaskFlow user of each known member', async () => {
     { id: 11, name: 'Alice', status: 'member', taskflowName: 'Sup' },
     { id: 12, name: 'Guest', status: 'member', taskflowName: null },
   ]);
+});
+
+it('removing a group forgets its chat log key, and a forget failure does not break removal', async () => {
+  const forget = vi.fn(async () => { throw new Error('disk'); });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { call, groupFile } = await setup(true, { record: vi.fn(), forget, canSummarize: vi.fn(), summarize: vi.fn(), confirm: vi.fn() });
+  expect(await call({ userId: 'u1', action: 'group-remove', groupId: '-1' })).toEqual({ status: 200, body: { removed: true } });
+  expect(forget).toHaveBeenCalledWith('telegram:-1');
+  expect(JSON.parse(await readFile(groupFile, 'utf8'))).toEqual({});
+  error.mockRestore();
 });

@@ -234,3 +234,125 @@ it('keeps handling updates when saving a migrated group fails', async () => {
   await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(sent).toHaveLength(1); }, { timeout: 8000, interval: 10 });
   expect(sent[0].reply_parameters.message_id).toBe(3);
 });
+
+function fakeSheetUpdates(overrides: Record<string, unknown> = {}) {
+  return {
+    record: vi.fn(async () => {}), forget: vi.fn(async () => {}), canSummarize: vi.fn(async () => true),
+    summarize: vi.fn(async () => 'ข้อเสนอ *ไม่ใช่* markdown'), confirm: vi.fn(async () => null), ...overrides,
+  };
+}
+
+async function sheetGroup(texts: { id?: number; text: string; from?: number }[], overrides: Record<string, unknown> = {}) {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
+  const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+  const telegram = fakeTelegram([texts.map((item, index) => ({
+    update_id: index + 1, message: { message_id: item.id ?? index + 1, chat: group, from: { id: item.from ?? 11, first_name: 'Alice' }, text: item.text },
+  }))]);
+  const sheetUpdates = fakeSheetUpdates(overrides);
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  await vi.advanceTimersByTimeAsync(3000);
+  return { ...telegram, sheetUpdates, storageDir };
+}
+
+it('/summary and /summary@taskbot call summarize and reply as plain text; /summary@otherbot is ignored', async () => {
+  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([
+    { id: 5, text: '/summary' }, { id: 6, text: '/summary@taskbot' }, { id: 7, text: '/summary@otherbot' },
+  ]);
+  await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
+  expect(sheetUpdates.summarize).toHaveBeenCalledTimes(2);
+  expect(sheetUpdates.summarize).toHaveBeenCalledWith({
+    key: 'telegram:-100123', groupName: 'ทีม', projectIds: ['p1'], requester: { platformUserId: '11', taskflowUserId: null },
+  });
+  expect(sent[0]).toMatchObject({ chat_id: -100123, text: 'ข้อเสนอ *ไม่ใช่* markdown', reply_parameters: { message_id: 5 } });
+  expect(sent[0]).not.toHaveProperty('parse_mode');
+  expect(sent[1].reply_parameters.message_id).toBe(6);
+  expect(sheetUpdates.record).not.toHaveBeenCalled();
+  expect(deepseekBodies).toHaveLength(0);
+});
+
+it('records ordinary group text as telegram:<chatId>, but not commands', async () => {
+  const { sent, sheetUpdates } = await sheetGroup([{ text: 'พรุ่งนี้ส่งงาน' }, { text: '/clearai' }]);
+  await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0), { timeout: 2000, interval: 10 });
+  expect(sheetUpdates.record).toHaveBeenCalledTimes(1);
+  expect(sheetUpdates.record).toHaveBeenCalledWith('telegram:-100123', { speaker: expect.stringContaining('Alice'), text: 'พรุ่งนี้ส่งงาน' });
+});
+
+it('an addressed "ยืนยัน" goes to confirm first, is sent as plain text and is not recorded', async () => {
+  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ id: 9, text: 'บอท ยืนยัน 1,3' }], { confirm: vi.fn(async () => 'อัปเดตแล้ว') });
+  await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(sheetUpdates.confirm).toHaveBeenCalledWith({ key: 'telegram:-100123', projectIds: ['p1'], requester: { platformUserId: '11', taskflowUserId: null }, text: 'ยืนยัน 1,3' });
+  expect(sent[0]).toMatchObject({ text: 'อัปเดตแล้ว', reply_parameters: { message_id: 9 } });
+  expect(sent[0]).not.toHaveProperty('parse_mode');
+  expect(sheetUpdates.summarize).not.toHaveBeenCalled();
+  expect(sheetUpdates.record).not.toHaveBeenCalled();
+  expect(deepseekBodies).toHaveLength(0);
+});
+
+it('an addressed "สรุป" from a supervisor summarizes without recording', async () => {
+  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ id: 4, text: 'บอท สรุปงานให้หน่อย' }]);
+  await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(sheetUpdates.summarize).toHaveBeenCalledTimes(1);
+  expect(sheetUpdates.record).not.toHaveBeenCalled();
+  expect(deepseekBodies).toHaveLength(0);
+});
+
+it('an addressed "สรุป" from a non-supervisor stays Q&A and the exchange is recorded', async () => {
+  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ text: 'บอท สรุปงานให้หน่อย' }], { canSummarize: vi.fn(async () => false) });
+  await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(sheetUpdates.summarize).not.toHaveBeenCalled();
+  expect(deepseekBodies).toHaveLength(1);
+  expect(sheetUpdates.record).toHaveBeenCalledWith('telegram:-100123', expect.objectContaining({ text: 'สรุปงานให้หน่อย' }));
+  expect(sheetUpdates.record).toHaveBeenCalledWith('telegram:-100123', { speaker: 'TaskFlow Bot', text: 'คำตอบ', bot: true });
+});
+
+it('a failing summary apologises with a fixed log line', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const failing = await sheetGroup([{ text: '/summary' }], { summarize: vi.fn(async () => { throw new Error('secret-token'); }) });
+  await vi.waitFor(() => expect(failing.sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(failing.sent[0].text).toContain('ขออภัย');
+  expect(error).toHaveBeenCalledWith('Telegram group summary failed');
+  expect(JSON.stringify(error.mock.calls)).not.toContain('secret-token');
+  error.mockRestore();
+});
+
+it('a failing record does not stop the answer', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const broken = await sheetGroup([{ text: 'บอท งานค้างมีอะไร' }], { record: vi.fn(async () => { throw new Error('disk'); }) });
+  await vi.waitFor(() => expect(broken.sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(broken.sent[0].text).toContain('คำตอบ');
+  expect(error).toHaveBeenCalledWith('Recording Telegram group chat failed');
+  error.mockRestore();
+});
+
+it('without sheetUpdates /summary is ignored as before', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
+  const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+  const batches = [[{ update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'A' }, text: '/summary' } }]];
+  const { sent } = fakeTelegram(batches);
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(batches).toHaveLength(0);
+  expect(sent).toHaveLength(0);
+});
+
+it('migration forgets the old key, even when forget fails', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-1': { name: 'G', projectIds: ['p1'] } }));
+  const { sent } = fakeTelegram([[
+    { update_id: 1, message: { message_id: 1, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'Alice' }, migrate_to_chat_id: -1007 } },
+    { update_id: 2, message: { message_id: 2, chat: { id: -1007, type: 'supergroup', title: 'G' }, from: { id: 11, first_name: 'Alice' }, text: 'บอท มีงานอะไร' } },
+  ]]);
+  const sheetUpdates = fakeSheetUpdates({ forget: vi.fn(async () => { throw new Error('disk'); }) });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(sheetUpdates.forget).toHaveBeenCalledWith('telegram:-1');
+  expect(error).toHaveBeenCalledWith('Forgetting the Telegram group chat log failed');
+  error.mockRestore();
+});
