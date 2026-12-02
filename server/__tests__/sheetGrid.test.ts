@@ -434,6 +434,45 @@ describe('buildSheetRequests deletes', () => {
   });
 });
 
+describe('buildSheetRequests merges the Feature of new rows', () => {
+  it('merges new rows with the same Feature and joins the row above when it has that Feature too', () => {
+    const { after } = apply(fixture(), [add('Alpha', 'Report', 'Line chart', { feature: 'Charts' }), add('Alpha', 'Report', 'Pie chart', { feature: 'charts' })]);
+    expect(after.merges).toContainEqual(range(6, 9, 2, 3));
+    expect(parseTaskGrid(after).rows.filter((r) => r.module === 'Report').map((r) => [r.title, r.feature])).toEqual([
+      ['Export', 'Export'], ['Bar chart', 'Charts'], ['Line chart', 'Charts'], ['Pie chart', 'Charts'],
+    ]);
+  });
+
+  it('joins several unmerged rows above that share the Feature', () => {
+    const grid = fixture();
+    grid.values[2][2] = 'Auth2'; grid.values[3][2] = 'Auth2';
+    grid.merges = grid.merges.filter((m) => m.startColumnIndex !== COL.feature);
+    const { after } = apply(grid, [add('Alpha', 'Login', 'Two factor', { feature: 'Auth2' })]);
+    expect(after.merges).toContainEqual(range(2, 5, 2, 3));
+    expect(parseTaskGrid(after).rows.filter((r) => r.module === 'Login').map((r) => r.feature)).toEqual(['Auth', 'Auth2', 'Auth2', 'Auth2']);
+  });
+
+  it('grows an existing merged Feature cell', () => {
+    const { after } = apply(fixture(), [add('Alpha', 'Login', 'Two factor', { feature: 'Auth' })]);
+    expect(after.merges).toContainEqual(range(1, 5, 2, 3));
+    expect(after.merges).not.toContainEqual(range(1, 4, 2, 3));
+    expect(parseTaskGrid(after).rows.filter((r) => r.module === 'Login').map((r) => r.feature)).toEqual(['Auth', 'Auth', 'Auth', 'Auth']);
+  });
+
+  it('merges new rows of a new module, and leaves different or blank Features alone', () => {
+    const built = buildSheetRequests(fixture(), [
+      add('Alpha', 'Pay', 'A', { feature: 'Cash' }), add('Alpha', 'Pay', 'B', { feature: 'Cash' }),
+      add('Alpha', 'Pay', 'C', { feature: 'Card' }), add('Alpha', 'Pay', 'D'), add('Alpha', 'Pay', 'E'),
+    ]);
+    const merged = (built.requests as { mergeCells?: { range: GridRange } }[]).filter((r) => r.mergeCells && r.mergeCells.range.startColumnIndex === COL.feature);
+    expect(merged.map((r) => [r.mergeCells!.range.startRowIndex, r.mergeCells!.range.endRowIndex])).toEqual([[7, 9]]);
+    const after = applySheetRequests(fixture(), built.requests);
+    expect(parseTaskGrid(after).rows.filter((r) => r.module === 'Pay').map((r) => [r.title, r.feature])).toEqual([
+      ['A', 'Cash'], ['B', 'Cash'], ['C', 'Card'], ['D', ''], ['E', ''],
+    ]);
+  });
+});
+
 describe('buildSheetRequests duplicate adds', () => {
   it('skips an add whose project, module and title already exist (trimmed, any case)', () => {
     const dup = add('Alpha', 'Login', ' LOGOUT ');
