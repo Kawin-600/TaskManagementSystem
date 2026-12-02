@@ -249,8 +249,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const key = `line:${groupId}`;
     const sheetUpdates = deps.sheetUpdates;
     // The persistent chat log feeds the sheet summary; a failure here must not stop the answer.
-    try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording LINE group chat failed'); }
-    if (!addressed) return;
+    const recordUser = async () => { try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording LINE group chat failed'); } };
+    if (!addressed) { await recordUser(); return; }
     const quoteToken = message.quoteToken;
     if (sheetUpdates) {
       const requester = { platformUserId: String(userId ?? ''), taskflowUserId: taskflowId ?? null };
@@ -262,11 +262,12 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
           return;
         }
       } catch (error) {
-        console.error('LINE group sheet update failed', error);
+        console.error('LINE group sheet update failed');
         if (groups.has(groupId)) await reply(groupId, event.replyToken, APOLOGY_TEXT, quoteToken);
         return;
       }
     }
+    await recordUser(); // Only ordinary questions are chat; confirm and summary requests are left out of the log.
     try {
       if (!deps.ai || !api) throw new Error('Missing AI configuration');
       let taskContext: string | null = null;
@@ -313,7 +314,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
       if (!deps.sheetUpdates) return;
       const taskflowUserId = isLineUserId(userId) ? (await taskflowData()).links.get(userId) : undefined;
       try { await summarize(event, groupId, { platformUserId: String(userId ?? ''), taskflowUserId: taskflowUserId ?? null }); } catch (error) {
-        console.error('LINE group summary failed', error);
+        console.error('LINE group summary failed');
         await reply(groupId, event.replyToken, APOLOGY_TEXT, message.quoteToken);
       }
       return;

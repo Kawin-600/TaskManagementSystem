@@ -649,3 +649,40 @@ describe('LINE group sheet updates', () => {
     expect(error).toHaveBeenCalled();
   });
 });
+
+describe('LINE group sheet updates: what the chat log keeps', () => {
+  const workspace = { taskflow_v2_users: [{ id: 'u1', name: 'A' }], taskflow_v2_projects: [{ id: 'p1', name: 'Alpha' }], taskflow_v2_tasks: [] };
+  async function logSetup(sheetUpdates: Record<string, any>) {
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const api = fakeApi();
+    const service = createLineGroupService({
+      api, storageDir, ai: async () => 'ANSWER', sheetUpdates: sheetUpdates as any,
+      loadWorkspace: async () => workspace, lineLinks: async () => new Map([[U(1), 'u1']]),
+    });
+    await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    return service;
+  }
+  const base = () => ({ record: vi.fn(async () => {}), forget: vi.fn(), canSummarize: vi.fn(async () => true), summarize: vi.fn(async () => 'P'), confirm: vi.fn(async () => null) });
+
+  it('does not log an addressed message that confirm handled', async () => {
+    const s = { ...base(), confirm: vi.fn(async () => 'DONE') };
+    const service = await logSetup(s);
+    await service.handleEvent(text('บอท ยืนยัน 1'));
+    expect(s.record).not.toHaveBeenCalled();
+  });
+
+  it('does not log an addressed summary request', async () => {
+    const s = base();
+    const service = await logSetup(s);
+    await service.handleEvent(text('บอท สรุปงาน'));
+    expect(s.summarize).toHaveBeenCalled();
+    expect(s.record).not.toHaveBeenCalled();
+  });
+
+  it('logs an addressed question that goes to Q&A', async () => {
+    const s = base();
+    const service = await logSetup(s);
+    await service.handleEvent(text('บอท งานมีอะไรบ้าง'));
+    expect(s.record).toHaveBeenCalledWith(`line:${G}`, expect.objectContaining({ text: 'งานมีอะไรบ้าง' }));
+  });
+});
