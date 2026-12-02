@@ -1,6 +1,7 @@
 // Platform-neutral helpers for group chatbots (Telegram, LINE): per-group conversation memory, prompts,
 // name-call detection and task context. Kept free of I/O so they can be unit tested.
 import { STORAGE_KEYS } from '../src/config/appConfig';
+import { splitOwnerNames } from '../src/services/excelProjectImport';
 
 export type GroupChatEntry = { role: 'user' | 'assistant'; content: string; at: number };
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -70,7 +71,7 @@ export function groupSystemPrompt(
     line
       ? 'คนในกลุ่มใช้ชื่อ LINE แต่ assignee ของงานเป็นชื่อใน TaskFlow เมื่อถามถึงงานของใคร ให้หาคนนั้นใน members แล้วใช้ค่า taskflow ของเขาเทียบกับ assignee ถ้า taskflow เป็น null ให้ตอบว่าคนนั้นยังไม่ได้เชื่อมบัญชี LINE กับ TaskFlow จึงไม่รู้ว่าเป็นใครในระบบ ห้ามตอบว่าเขาไม่มีงาน'
       : 'คนในกลุ่มใช้ชื่อ Telegram แต่ assignee ของงานเป็นชื่อใน TaskFlow เมื่อถามถึงงานของใคร ให้หาคนนั้นใน members แล้วใช้ค่า taskflow ของเขาเทียบกับ assignee ถ้า taskflow เป็น null ให้ตอบว่าคนนั้นยังไม่ได้เชื่อมบัญชี Telegram กับ TaskFlow จึงไม่รู้ว่าเป็นใครในระบบ ห้ามตอบว่าเขาไม่มีงาน',
-    'sheetOwner คือชื่อผู้รับผิดชอบตามคอลัมน์ Owner ในชีต (มักเป็นชื่อเล่น และอาจมีหลายคนคั่นด้วยจุลภาค) ถ้ามี sheetOwner ให้ถือเป็นข้อมูลหลักว่าใครรับผิดชอบงาน เพราะคนที่ไม่มีบัญชี TaskFlow จะถูกใส่เป็นหัวหน้าโครงการใน assignee แทน ชื่อในวงเล็บหลัง assignee หรือ collaborators คือชื่อเล่นของคนนั้นในชีต เมื่อถามถึงงานของใครด้วยชื่อเล่น ให้นับงานที่ sheetOwner มีชื่อนั้น',
+    'sheetOwner คือชื่อผู้รับผิดชอบตามคอลัมน์ Owner ในชีต (มักเป็นชื่อเล่น และอาจมีหลายคนคั่นด้วยจุลภาค) ถ้ามี sheetOwner ให้ถือเป็นข้อมูลหลักว่าใครรับผิดชอบงาน เพราะคนที่ไม่มีบัญชี TaskFlow จะถูกใส่เป็นหัวหน้าโครงการใน assignee แทน ชื่อในวงเล็บหลัง assignee หรือ collaborators คือชื่อเล่นของคนนั้นในชีต เมื่อถามถึงงานของใครด้วยชื่อเล่น ให้นับงานที่ sheetOwner มีชื่อนั้น และถ้าถามจำนวนงาน ให้ใช้ตัวเลขจาก tasksPerSheetOwner ซึ่งนับไว้แล้วจากงานทั้งหมด (ไม่สนตัวพิมพ์เล็กใหญ่)',
     'tasks.asker คือชื่อ TaskFlow ของคนที่ถามล่าสุด ใช้ตอบคำถามแบบ "งานของฉัน" ถ้าไม่มี asker แปลว่าคนถามยังไม่ได้เชื่อมบัญชี',
     'คุณอ่านข้อมูลได้อย่างเดียว ไม่สามารถสร้างหรือแก้ไขงาน ห้ามอ้างว่าทำสำเร็จ review หมายถึงรอตรวจสอบ ไม่ใช่เสร็จแล้ว in_progress หมายถึงกำลังดำเนินการ ถ้า shownTasks น้อยกว่า totalTasks ให้แจ้งว่าแสดงไม่ครบ',
   ] : [
@@ -116,6 +117,18 @@ export function nameCall(text: string, names: string[]) {
 type NamedRecord = { id?: unknown; name?: unknown; excelAlias?: unknown };
 type TaskRecord = { title?: unknown; projectId?: unknown; assigneeId?: unknown; collaboratorIds?: unknown; sheetOwner?: unknown; status?: unknown; priority?: unknown; dueDate?: unknown; startDate?: unknown };
 
+/** Counts every task (not only the shown ones) per name in the sheet's Owner cell, so the model never has to count. */
+function ownerCounts(tasks: TaskRecord[]) {
+  const counts: Record<string, number> = {};
+  const display = new Map<string, string>();
+  for (const task of tasks) {
+    const names = new Set(splitOwnerNames(typeof task.sheetOwner === 'string' ? task.sheetOwner : '').map((name) => name.toLocaleLowerCase()));
+    for (const name of splitOwnerNames(typeof task.sheetOwner === 'string' ? task.sheetOwner : '')) if (!display.has(name.toLocaleLowerCase())) display.set(name.toLocaleLowerCase(), name);
+    for (const key of names) counts[display.get(key)!] = (counts[display.get(key)!] ?? 0) + 1;
+  }
+  return Object.keys(counts).length ? counts : null;
+}
+
 /** "Name (alias)" when the user has an Excel alias, so a question by nickname can be matched. */
 export function personLabel(user: { name?: unknown; excelAlias?: unknown } | undefined) {
   if (!user || typeof user.name !== 'string') return undefined;
@@ -139,11 +152,13 @@ export function buildGroupTaskContext(snapshot: Record<string, unknown>, project
   const due = (task: TaskRecord) => (typeof task.dueDate === 'string' && task.dueDate ? task.dueDate : '9999');
   const shown = tasks.slice().sort((a, b) => due(a).localeCompare(due(b))).slice(0, 200);
   const asker = askerUserId ? userName(askerUserId) : undefined;
+  const perOwner = ownerCounts(tasks);
   return JSON.stringify({
     today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now),
     projects: projects.map((project) => projectName.get(project.id as string)),
     ...(asker ? { asker } : {}),
     totalTasks: tasks.length,
+    ...(perOwner ? { tasksPerSheetOwner: perOwner } : {}),
     shownTasks: shown.length,
     tasks: shown.map((task) => ({
       title: task.title, project: projectName.get(task.projectId as string), assignee: label(task.assigneeId),

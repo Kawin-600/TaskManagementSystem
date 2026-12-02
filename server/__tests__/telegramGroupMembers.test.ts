@@ -98,7 +98,16 @@ describe('buildGroupTaskContext', () => {
     }, ['p1'])!);
     expect(ctx.tasks[0]).toMatchObject({ assignee: 'นพดล ใจดี (New)', collaborators: ['B'], sheetOwner: 'New, Night' });
     expect(ctx.tasks[1]).toEqual({ title: 'nobody', project: 'One', assignee: 'B', status: 'todo' });
+    expect(ctx.tasksPerSheetOwner).toEqual({ New: 1, Night: 1 });
     expect(groupSystemPrompt('g', { hasTasks: true })).toContain('sheetOwner');
+  });
+  it('counts sheet owners over all tasks, case-insensitively and once per task', () => {
+    const tasks = Array.from({ length: 205 }, (_, i) => ({ id: `t${i}`, title: `t${i}`, projectId: 'p1', status: 'todo', sheetOwner: i < 200 ? 'Night' : i < 204 ? 'new, New' : '' }));
+    const ctx = JSON.parse(buildGroupTaskContext({ [STORAGE_KEYS.users]: [], [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One' }], [STORAGE_KEYS.tasks]: tasks }, ['p1'])!);
+    expect(ctx.tasksPerSheetOwner).toEqual({ Night: 200, new: 4 });
+    expect(ctx.shownTasks).toBe(200);
+    const none = JSON.parse(buildGroupTaskContext({ [STORAGE_KEYS.users]: [], [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One' }], [STORAGE_KEYS.tasks]: [{ id: 'a', title: 'a', projectId: 'p1' }] }, ['p1'])!);
+    expect(none).not.toHaveProperty('tasksPerSheetOwner');
   });
   it('caps task context at 200 tasks sorted by due date', () => {
     const tasks = Array.from({ length: 205 }, (_, i) => ({ id: `t${i}`, title: `t${i}`, projectId: 'p1', status: 'todo', dueDate: i === 0 ? undefined : `2026-12-${String((i % 28) + 1).padStart(2, '0')}` }));
