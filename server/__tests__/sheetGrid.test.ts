@@ -6,6 +6,7 @@ import {
   buildSheetRequests,
   isoToSerial,
   parseTaskGrid,
+  rowSnapshot,
   serialToIso,
   type SheetAdd,
   type SheetUpdate,
@@ -50,8 +51,11 @@ function fixture(): SheetGrid {
 const summary = (grid: SheetGrid) =>
   parseTaskGrid(grid).rows.map((r) => `${r.project}/${r.module}/${r.title}`);
 
+/** An update as proposed against fixture(): the snapshot is the fixture row at ref (blank when there is none), with `old` on top. */
 function update(ref: string, project: string, module: string, title: string, old: SheetUpdate['old'], changes: SheetUpdate['changes']): SheetUpdate {
-  return { kind: 'update', ref, project, module, title, old, changes };
+  const row = parseTaskGrid(fixture()).rows.find((r) => r.ref === ref && r.title === title);
+  const base = row ? rowSnapshot(row) : { feature: '', title, owner: '', status: 'todo', start: '', end: '', note: '' };
+  return { kind: 'update', ref, project, module, title, snapshot: { ...base, ...old }, old, changes };
 }
 
 function add(project: string, module: string, title: string, extra: Partial<SheetAdd> = {}): SheetAdd {
@@ -159,16 +163,65 @@ describe('buildSheetRequests updates', () => {
     expect(after).toMatchObject({ title: 'Logout', status: 'completed', end: '2026-07-24', start: '2026-07-08' });
   });
 
-  it('buildSheetRequests skips an update whose row shifted', () => {
+  it('buildSheetRequests follows an update whose row shifted to the one row that still matches', () => {
     const shifted = applySheetRequests(fixture(), [
       { insertDimension: { range: { sheetId: SHEET_ID, dimension: 'ROWS', startIndex: 2, endIndex: 3 }, inheritFromBefore: true } },
       { updateCells: { range: range(2, 3, COL.title, COL.title + 1), rows: [{ values: [{ userEnteredValue: { stringValue: 'Inserted' } }] }], fields: 'userEnteredValue' } },
     ]);
     const change = update('R3', 'Alpha', 'Login', 'Logout', { status: 'in_progress' }, { status: 'completed' });
     const { requests, applied, skipped } = buildSheetRequests(shifted, [change]);
-    expect(requests).toEqual([]);
-    expect(applied).toEqual([]);
-    expect(skipped).toEqual([{ change, reason: 'row_changed' }]);
+    expect(applied).toEqual([change]);
+    expect(skipped).toEqual([]);
+    expect(cellsWritten(requests)).toEqual([[3, COL.status]]);
+    const rows = parseTaskGrid(applySheetRequests(shifted, requests)).rows;
+    expect(rows.find((r) => r.title === 'Logout')).toMatchObject({ ref: 'R4', status: 'completed' });
+    expect(rows.find((r) => r.title === 'Inserted')?.status).toBe('todo');
+  });
+
+  describe('repeated titles', () => {
+    // Alpha/Ops repeats "Daily check" / "Weekly" pairs; only the dates tell them apart.
+    const ops = (pairs: number[]): SheetGrid => ({
+      spreadsheetId: 'sheet-1', sheetId: SHEET_ID, title: 'Plan', merges: [],
+      values: [HEADER, ...pairs.flatMap((start, i) => [
+        [i === 0 ? 'Alpha' : '', i === 0 ? 'Ops' : '', '', 'Daily check', 'Ann', 'Todo', start, start],
+        ['', '', '', 'Weekly', 'Bob', 'Todo', start + 1, start + 1],
+      ])],
+    });
+    const proposed = (grid: SheetGrid, ref: string): SheetUpdate => {
+      const row = parseTaskGrid(grid).rows.find((r) => r.ref === ref)!;
+      return {
+        kind: 'update', ref, project: row.project, module: row.module, title: row.title, snapshot: rowSnapshot(row),
+        old: { status: 'todo' }, changes: { status: 'completed' },
+      };
+    };
+
+    it('writes to the moved row, not the look-alike now at the ref, after a shift by the repeat period', () => {
+      const change = proposed(ops([46200, 46202]), 'R4'); // the Daily check starting 46202
+      const shifted = ops([46200, 46190, 46202]); // a pair inserted above: R4 is now another Daily check, same title and status
+      const { requests, applied, skipped } = buildSheetRequests(shifted, [change]);
+      expect(skipped).toEqual([]);
+      expect(applied).toEqual([change]);
+      expect(cellsWritten(requests)).toEqual([[5, COL.status]]);
+      const rows = parseTaskGrid(applySheetRequests(shifted, requests)).rows;
+      expect(rows.find((r) => r.ref === 'R4')).toMatchObject({ title: 'Daily check', status: 'todo' });
+      expect(rows.find((r) => r.ref === 'R6')).toMatchObject({ title: 'Daily check', start: serialToIso(46202), status: 'completed' });
+    });
+
+    it('skips when more than one row matches the snapshot', () => {
+      const change = proposed(ops([46200, 46202]), 'R4');
+      const shifted = ops([46200, 46190, 46202, 46202]);
+      const { requests, applied, skipped } = buildSheetRequests(shifted, [change]);
+      expect(requests).toEqual([]);
+      expect(applied).toEqual([]);
+      expect(skipped).toEqual([{ change, reason: 'row_changed' }]);
+    });
+
+    it('compares every field of the snapshot, not only the changed ones', () => {
+      const change = proposed(ops([46200, 46202]), 'R4');
+      const grid = ops([46200, 46202]);
+      grid.values[3][COL.note] = 'edited by hand';
+      expect(buildSheetRequests(grid, [change]).skipped).toEqual([{ change, reason: 'row_changed' }]);
+    });
   });
 
   it('buildSheetRequests skips an update whose ref points past the tasks', () => {
@@ -315,6 +368,60 @@ describe('buildSheetRequests adds', () => {
     expect(requests).toEqual([]);
     expect(applied).toEqual([]);
     expect(skipped).toEqual([{ change, reason: 'project_missing' }]);
+  });
+});
+
+describe('buildSheetRequests duplicate adds', () => {
+  it('skips an add whose project, module and title already exist (trimmed, any case)', () => {
+    const dup = add('Alpha', 'Login', ' LOGOUT ');
+    const other = add('Alpha', 'Report', 'Logout'); // same title in another module is a different task
+    const { requests, applied, skipped } = buildSheetRequests(fixture(), [dup, other]);
+    expect(skipped).toEqual([{ change: dup, reason: 'already_exists' }]);
+    expect(applied).toEqual([other]);
+    expect(summary(applySheetRequests(fixture(), requests)).filter((t) => t.endsWith('/Logout'))).toEqual(['Alpha/Login/Logout', 'Alpha/Report/Logout']);
+  });
+
+  it('a retried confirm does not insert the same add twice', () => {
+    const change = add('Alpha', 'Login', 'Two factor');
+    const once = applySheetRequests(fixture(), buildSheetRequests(fixture(), [change]).requests);
+    const again = buildSheetRequests(once, [change]);
+    expect(again.requests).toEqual([]);
+    expect(again.skipped).toEqual([{ change, reason: 'already_exists' }]);
+  });
+
+  it('inserts only the first of two identical adds in one batch', () => {
+    const first = add('Alpha', 'Billing', 'Invoices');
+    const second = add('Alpha', 'Billing', 'invoices');
+    const { requests, applied, skipped } = buildSheetRequests(fixture(), [first, second]);
+    expect(applied).toEqual([first]);
+    expect(skipped).toEqual([{ change: second, reason: 'already_exists' }]);
+    expect(summary(applySheetRequests(fixture(), requests)).filter((t) => t.toLowerCase().includes('invoices'))).toEqual(['Alpha/Billing/Invoices']);
+  });
+});
+
+describe('buildSheetRequests missing columns', () => {
+  // The same sheet without the เพิ่มเติม (note) column header.
+  const noNote = (): SheetGrid => {
+    const grid = fixture();
+    grid.values[0] = HEADER.map((h) => (h === 'เพิ่มเติม' ? '' : h));
+    return grid;
+  };
+
+  it('does not report an update applied when a changed field has no column', () => {
+    const change = update('R3', 'Alpha', 'Login', 'Logout', { owner: 'Bob' }, { owner: 'Ann', note: 'x' });
+    const { requests, applied, skipped } = buildSheetRequests(noNote(), [change]);
+    expect(requests).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(skipped).toEqual([{ change, reason: 'column_missing' }]);
+  });
+
+  it('skips an add with a value for a missing column, and writes one without', () => {
+    const withNote = add('Alpha', 'Login', 'Two factor', { note: 'soon' });
+    const plain = add('Alpha', 'Login', 'Captcha');
+    const { requests, applied, skipped } = buildSheetRequests(noNote(), [withNote, plain]);
+    expect(skipped).toEqual([{ change: withNote, reason: 'column_missing' }]);
+    expect(applied).toEqual([plain]);
+    expect(summary(applySheetRequests(noNote(), requests))).toContain('Alpha/Login/Captcha');
   });
 });
 

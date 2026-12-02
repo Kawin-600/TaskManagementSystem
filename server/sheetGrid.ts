@@ -21,8 +21,12 @@ type ColumnKey = 'project' | 'module' | 'feature' | 'title' | 'owner' | 'status'
 /** Column index per field, or -1 when the header is missing. */
 export type ParsedSheet = { columns: Record<ColumnKey, number>; rows: SheetTaskRow[] };
 
+/** Every task field of a row as text ('' for a blank date), taken when the change was proposed. */
+export type RowSnapshot = Record<TaskField, string>;
 export type SheetUpdate = {
   kind: 'update'; ref: string; project: string; module: string; title: string;
+  /** The whole row at proposal time; the confirm writes only to a row that still matches all of it. */
+  snapshot: RowSnapshot;
   old: Partial<Record<TaskField, string>>; changes: Partial<Record<TaskField, string>>;
 };
 export type SheetAdd = {
@@ -30,7 +34,20 @@ export type SheetAdd = {
   status: TaskStatus; start: string; end: string; note: string;
 };
 export type SheetChange = SheetUpdate | SheetAdd;
-type SkipReason = 'row_changed' | 'feature_merged' | 'project_missing';
+export type SkipReason = 'row_changed' | 'feature_merged' | 'project_missing' | 'already_exists' | 'column_missing';
+
+const TASK_FIELDS: TaskField[] = ['feature', 'title', 'owner', 'status', 'start', 'end', 'note'];
+const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export function rowSnapshot(row: SheetTaskRow): RowSnapshot {
+  return Object.fromEntries(TASK_FIELDS.map((field) => [field, currentValue(row, field)])) as RowSnapshot;
+}
+
+/** True when the rows hold a task with this project, module and title (trimmed, any case). */
+type TaskKey = { project: string; module: string; title: string };
+export function hasTask(rows: TaskKey[], task: TaskKey): boolean {
+  return rows.some((r) => sameText(r.project, task.project) && sameText(r.module, task.module) && sameText(r.title, task.title));
+}
 
 const HEADERS: Record<ColumnKey, string> = {
   project: 'ประเภท', module: 'Module', feature: 'Feature', title: 'Task', owner: 'Owner',
@@ -168,18 +185,28 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
       .sort((a, b) => columns[a] - columns[b]);
     for (const field of fields) writeCell(row, columns[field], cellData(field, values[field]!));
   };
+  const missingColumn = (values: Partial<Record<TaskField, string>>) =>
+    (Object.keys(values) as TaskField[]).some((field) => values[field] !== undefined && columns[field] < 0);
+  /** The row an update was proposed for: still at its ref, or else the only row of its project/module that matches the whole snapshot. */
+  const matches = (row: SheetTaskRow, change: SheetUpdate) =>
+    row.project === change.project && row.module === change.module && TASK_FIELDS.every((field) => currentValue(row, field) === change.snapshot[field]);
+  const targetOf = (change: SheetUpdate) => {
+    const match = /^R(\d+)$/.exec(change.ref);
+    const atRef = match ? byRow.get(Number(match[1]) - 1) : undefined;
+    if (atRef && matches(atRef, change)) return atRef;
+    const moved = rows.filter((r) => matches(r, change));
+    return moved.length === 1 ? moved[0] : undefined;
+  };
 
   // Slots for adds, keyed by insert index.
   const slots = new Map<number, { existing: SheetAdd[]; newModules: Map<string, SheetAdd[]> }>();
+  const added: SheetAdd[] = [];
 
   for (const change of changes) {
     if (change.kind === 'update') {
-      const match = /^R(\d+)$/.exec(change.ref);
-      const row = match ? byRow.get(Number(match[1]) - 1) : undefined;
-      const stale =
-        !row || row.project !== change.project || row.module !== change.module || row.title !== change.title ||
-        (Object.keys(change.old) as TaskField[]).some((field) => currentValue(row, field) !== change.old[field]);
-      if (stale) skippedBy.set(change, 'row_changed');
+      const row = targetOf(change);
+      if (!row) skippedBy.set(change, 'row_changed');
+      else if (missingColumn(change.changes)) skippedBy.set(change, 'column_missing');
       else if (change.changes.feature !== undefined && row.featureMerged) skippedBy.set(change, 'feature_merged');
       else writeFields(row.row, change.changes);
       continue;
@@ -189,6 +216,19 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
       skippedBy.set(change, 'project_missing');
       continue;
     }
+    // A retried confirm (or someone adding it by hand meanwhile) must not insert the task twice.
+    if (hasTask(rows, change) || hasTask(added, change)) {
+      skippedBy.set(change, 'already_exists');
+      continue;
+    }
+    if (columns.title < 0 || columns.module < 0 || missingColumn({
+      feature: change.feature || undefined, owner: change.owner || undefined, status: change.status === 'todo' ? undefined : change.status,
+      start: change.start || undefined, end: change.end || undefined, note: change.note || undefined,
+    })) {
+      skippedBy.set(change, 'column_missing');
+      continue;
+    }
+    added.push(change);
     const moduleRows = projectRows.filter((r) => r.module === change.module);
     const anchor = moduleRows.length ? moduleRows : projectRows;
     const index = anchor[anchor.length - 1].row + 1;

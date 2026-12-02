@@ -1,7 +1,7 @@
 import type { TaskStatus } from '../src/types/models';
 import type { ChatLogEntry } from './groupChatLog';
 import type { ChatMessage } from './groupChat';
-import type { SheetAdd, SheetChange, SheetTaskRow, SheetUpdate, TaskField } from './sheetGrid';
+import { hasTask, rowSnapshot, type SheetAdd, type SheetChange, type SheetTaskRow, type SheetUpdate, type TaskField } from './sheetGrid';
 
 export type ProposalSheet = {
   spreadsheetId: string; sheetUrl: string; projects: { id: string; name: string }[]; rows: SheetTaskRow[];
@@ -21,6 +21,8 @@ const SKIP_TEXT: Record<string, string> = {
   feature_merged: 'Feature เป็นเซลล์รวม แก้ในชีตเอง',
   project_missing: 'ไม่พบโปรเจคในชีต',
   project_unlinked: 'โปรเจคถูกถอดออกจากกลุ่มแล้ว',
+  already_exists: 'มีงานนี้ในชีตแล้ว',
+  column_missing: 'ไม่พบคอลัมน์ในชีต',
 };
 
 const line = (value: unknown, max: number) =>
@@ -149,7 +151,9 @@ export function validateProposal(
         realChange = true;
       }
       if (!realChange && problems.length === 0) continue;
-      change = { kind: 'update', ref, project: target.project, module: target.module, title: target.title, old, changes } satisfies SheetUpdate;
+      change = {
+        kind: 'update', ref, project: target.project, module: target.module, title: target.title, snapshot: rowSnapshot(target), old, changes,
+      } satisfies SheetUpdate;
     } else if (item.kind === 'add') {
       const title = line(item.title, 300);
       if (!title) continue;
@@ -157,6 +161,7 @@ export function validateProposal(
       const projectRows = sheet.rows.filter((r) => r.project === projectName);
       const existing = projectRows.find((r) => key(r.module) === key(moduleGiven));
       const module = existing ? existing.module : moduleGiven;
+      if (module && hasTask(projectRows, { project: projectName, module, title })) continue; // already in the sheet
       if (!module) problems.push('ไม่ระบุ Module');
 
       let owner = '';

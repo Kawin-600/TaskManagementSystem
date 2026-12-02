@@ -303,11 +303,22 @@ describe('confirm', () => {
     expect(t.refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('writes an update to its row after a row was inserted above it', async () => {
+    const t = await setup();
+    await t.summarize();
+    t.state['sheet-a'].values.splice(1, 0, ['Alpha', 'Login', '', 'Inserted', 'Ann', 'Doing']);
+    t.state['sheet-a'].values[2][0] = '';
+    const reply = await t.confirm('ยืนยัน 1');
+    expect(reply).toBe(formatResult({ applied: [expectedItems().items[0]], skipped: [], refreshed: true }));
+    const rows = parseTaskGrid(t.state['sheet-a']).rows;
+    expect(rows.find((r) => r.title === 'Login page')).toMatchObject({ ref: 'R3', status: 'completed' });
+    expect(rows.find((r) => r.title === 'Inserted')?.status).toBe('in_progress');
+  });
+
   it('skips a row that changed in the sheet since the proposal', async () => {
     const t = await setup();
     await t.summarize();
-    t.state['sheet-a'].values.splice(1, 0, ['Alpha', 'Login', '', 'Inserted', 'Ann', 'Todo']);
-    t.state['sheet-a'].values[2][0] = '';
+    t.state['sheet-a'].values[1][4] = 'Cid'; // someone changed Login page's owner by hand
     const reply = await t.confirm('ยืนยัน 1');
     expect(reply).toBe(`${formatResult({ applied: [], skipped: [{ item: expectedItems().items[0], reason: 'row_changed' }], refreshed: true })}\n\n${TEXT_STILL_OPEN}`);
     expect(t.refresh).not.toHaveBeenCalled();
@@ -396,11 +407,11 @@ describe('confirm', () => {
       t.service.confirm({ key: KEY2, projectIds: ['p9'], requester: supervisor, text: 'ยืนยัน' }),
     ]);
     const rows = parseTaskGrid(t.state['sheet-a']).rows;
-    // Group 1's insert moved Secret task from R4 to R5: group 2 sees that and skips, instead of writing R4 (now Remember me).
+    // Group 1's insert moved Secret task from R4 to R5: group 2 reads the sheet after that write and follows
+    // the task to R5, instead of writing R4 (now Remember me) from a stale read.
     expect(rows.find((r) => r.title === 'Remember me')?.status).toBe('todo');
-    expect(rows.find((r) => r.title === 'Secret task')).toMatchObject({ ref: 'R5', status: 'todo' });
-    expect(second).toContain('มีคนแก้แถวนี้ในชีตหลังเสนอ');
-    expect(second).toContain(TEXT_STILL_OPEN);
+    expect(rows.find((r) => r.title === 'Secret task')).toMatchObject({ ref: 'R5', status: 'completed' });
+    expect(second).toContain('เขียนลงชีตแล้ว 1 รายการ');
   });
 
   it('refresh failure still reports success', async () => {

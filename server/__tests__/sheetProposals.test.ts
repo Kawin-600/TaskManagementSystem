@@ -50,6 +50,15 @@ describe('validateProposal', () => {
     } });
     expect(items[0].flag).toBeUndefined();
   });
+  it('keeps a snapshot of the whole target row on an update', () => {
+    const { items } = run([{ kind: 'update', project: 'Alpha', ref: 'R5', status: 'completed', evidence: ev }]);
+    expect((items[0].change as { snapshot: object }).snapshot).toEqual({
+      feature: 'Login', title: 'Build form', owner: 'Som', status: 'in_progress', start: '2026-11-01', end: '2026-11-30', note: 'n',
+    });
+  });
+  it('drops an add of a task that is already in the sheet', () => {
+    expect(run([{ kind: 'add', project: 'alpha', module: 'WEB', title: ' build FORM ', owner: 'Som', evidence: ev }]).items).toEqual([]);
+  });
   it('drops an update with no real change', () => {
     expect(run([{ kind: 'update', project: 'Alpha', ref: 'R5', status: 'in_progress', owner: 'som', evidence: ev }]).items).toEqual([]);
   });
@@ -160,9 +169,11 @@ describe('formatting', () => {
   it('formatResult', () => {
     const t = formatResult({ applied: [upd], refreshed: false, skipped: [
       { item: add, reason: 'row_changed' }, { item: add, reason: 'feature_merged' }, { item: add, reason: 'project_missing' },
-      { item: add, reason: 'no_access', email: 'bot@x.iam' }, { item: add, reason: 'project_unlinked' }] });
+      { item: add, reason: 'no_access', email: 'bot@x.iam' }, { item: add, reason: 'project_unlinked' },
+      { item: add, reason: 'already_exists' }, { item: add, reason: 'column_missing' }] });
     for (const s of ['มีคนแก้แถวนี้ในชีตหลังเสนอ', 'Feature เป็นเซลล์รวม แก้ในชีตเอง', 'ไม่พบโปรเจคในชีต',
-      'บอทเปิดชีตไม่ได้ กรุณาแชร์ชีตให้ bot@x.iam เป็นผู้แก้ไข', 'โปรเจคถูกถอดออกจากกลุ่มแล้ว', 'ซิงก์รอบถัดไป', 'Build form']) {
+      'บอทเปิดชีตไม่ได้ กรุณาแชร์ชีตให้ bot@x.iam เป็นผู้แก้ไข', 'โปรเจคถูกถอดออกจากกลุ่มแล้ว', 'ซิงก์รอบถัดไป', 'Build form',
+      'มีงานนี้ในชีตแล้ว', 'ไม่พบคอลัมน์ในชีต']) {
       expect(t).toContain(s);
     }
     expect(formatResult({ applied: [upd], skipped: [], refreshed: true })).not.toContain('ซิงก์');
