@@ -9,6 +9,7 @@ import {
   rowSnapshot,
   serialToIso,
   type SheetAdd,
+  type SheetDelete,
   type SheetUpdate,
 } from '../sheetGrid';
 import { parseProjectExcel } from '../../src/services/excelProjectImport';
@@ -368,6 +369,68 @@ describe('buildSheetRequests adds', () => {
     expect(requests).toEqual([]);
     expect(applied).toEqual([]);
     expect(skipped).toEqual([{ change, reason: 'project_missing' }]);
+  });
+});
+
+/** A delete as proposed against fixture(): the snapshot is the fixture row at ref. */
+function del(ref: string): SheetDelete {
+  const row = parseTaskGrid(fixture()).rows.find((r) => r.ref === ref)!;
+  return { kind: 'delete', ref, project: row.project, module: row.module, title: row.title, snapshot: rowSnapshot(row) };
+}
+const apply = (grid: SheetGrid, changes: Parameters<typeof buildSheetRequests>[1]) => {
+  const built = buildSheetRequests(grid, changes);
+  return { ...built, after: applySheetRequests(grid, built.requests) };
+};
+
+describe('buildSheetRequests deletes', () => {
+  it('removes a middle row and leaves the rest of the module as it was', () => {
+    const { after, applied } = apply(fixture(), [del('R3')]);
+    expect(applied).toHaveLength(1);
+    expect(summary(after)).toEqual(['Alpha/Login/Login page', 'Alpha/Login/Reset pw', 'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Beta/Setup/Install', 'Beta/Setup/Configure']);
+  });
+
+  it('keeps ประเภท, Module and a merged Feature when the top row of their merges is deleted', () => {
+    const { after } = apply(fixture(), [del('R2')]);
+    const rows = parseTaskGrid(after).rows;
+    expect(summary(after).slice(0, 2)).toEqual(['Alpha/Login/Logout', 'Alpha/Login/Reset pw']);
+    expect(rows.slice(0, 2).map((r) => r.feature)).toEqual(['Auth', 'Auth']);
+    expect(after.merges).toContainEqual(range(1, 3, 1, 2)); // Module Login, merged again over the two rows left
+    expect(after.merges).toContainEqual(range(1, 6, 0, 1)); // ประเภท Alpha
+    expect(summary(after).slice(2)).toEqual(['Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Beta/Setup/Install', 'Beta/Setup/Configure']);
+  });
+
+  it('keeps the next project when the first row of a project is deleted', () => {
+    const { after } = apply(fixture(), [del('R8')]);
+    expect(summary(after).slice(-1)).toEqual(['Beta/Setup/Configure']);
+  });
+
+  it('skips a delete whose row was changed since the proposal', () => {
+    const grid = fixture();
+    grid.values[2][4] = 'Zed';
+    const { requests, skipped } = buildSheetRequests(grid, [del('R3')]);
+    expect(requests).toEqual([]);
+    expect(skipped.map((s) => s.reason)).toEqual(['row_changed']);
+  });
+
+  it('moves a task to a new module as a delete plus an add', () => {
+    const { after } = apply(fixture(), [del('R4'), add('Alpha', 'Payments', 'Reset pw', { owner: 'Ann' })]);
+    expect(summary(after)).toEqual(['Alpha/Login/Login page', 'Alpha/Login/Logout', 'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Alpha/Payments/Reset pw', 'Beta/Setup/Install', 'Beta/Setup/Configure']);
+  });
+
+  it('writes updates and adds at their rows as they are after the deletes', () => {
+    const { after } = apply(fixture(), [
+      del('R2'),
+      update('R9', 'Beta', 'Setup', 'Configure', { status: 'review' }, { status: 'completed' }),
+      add('Alpha', 'Login', 'Two factor'),
+    ]);
+    const rows = parseTaskGrid(after).rows;
+    expect(summary(after)).toEqual(['Alpha/Login/Logout', 'Alpha/Login/Reset pw', 'Alpha/Login/Two factor', 'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Beta/Setup/Install', 'Beta/Setup/Configure']);
+    expect(rows.find((r) => r.title === 'Configure')?.status).toBe('completed');
+  });
+
+  it('deletes two rows of one run and still carries the module down', () => {
+    const { after } = apply(fixture(), [del('R2'), del('R3')]);
+    expect(summary(after).slice(0, 1)).toEqual(['Alpha/Login/Reset pw']);
   });
 });
 

@@ -1,7 +1,7 @@
 import type { TaskStatus } from '../src/types/models';
 import type { ChatLogEntry } from './groupChatLog';
 import type { ChatMessage } from './groupChat';
-import { hasTask, rowSnapshot, type SheetAdd, type SheetChange, type SheetTaskRow, type SheetUpdate, type TaskField } from './sheetGrid';
+import { hasTask, rowSnapshot, type SheetAdd, type SheetChange, type SheetDelete, type SheetTaskRow, type SheetUpdate, type TaskField } from './sheetGrid';
 
 export type ProposalSheet = {
   spreadsheetId: string; sheetUrl: string; projects: { id: string; name: string }[]; rows: SheetTaskRow[];
@@ -42,8 +42,10 @@ const SYSTEM_PROMPT = [
   '6. owner ต้องใช้ excelAlias ตามรายชื่อ people เท่านั้น ถ้ามีหลายคนให้คั่นด้วย ", "',
   '7. kind "update" ใช้แก้งานที่มีอยู่ ต้องระบุ project และ ref ใส่เฉพาะฟิลด์ที่เปลี่ยน (title, owner, status, start, end, note, feature) ห้ามใส่ module',
   '8. kind "add" ใช้เพิ่มงานใหม่ ต้องระบุ project, module, title และ owner ส่วน feature, status, start, end, note ใส่เมื่อมีในแชท',
+  '8.1 kind "delete" ใช้ลบงานที่มีอยู่ ต้องระบุ project และ ref ใช้เฉพาะเมื่อในแชทสั่งลบหรือบอกว่าไม่เอางานนั้นแล้วอย่างชัดเจน',
+  '8.2 ถ้าขอย้ายงานไป Module อื่น (หรือบอกว่าไม่เอาไว้ใน Module เดิมแล้วระบุ Module ใหม่) ให้เสนอ delete แถวเดิม คู่กับ add ใน Module ใหม่ โดยคง feature, title, owner, status, start, end, note เดิมไว้ ถ้าไม่ได้บอก Module ปลายทางห้ามเดา ให้ใส่ใน add เป็น module ว่าง',
   '9. ทุกรายการต้องมี evidence: { "speaker": ชื่อคนที่พูด, "quote": ข้อความสั้นๆ จากแชทที่เป็นหลักฐาน }',
-  '10. ตอบเป็น JSON เท่านั้น รูปแบบ {"items":[{"kind":"add"|"update","project":"...","ref":"R5","module":"...","feature":"...","title":"...","owner":"...","status":"...","start":"YYYY-MM-DD","end":"YYYY-MM-DD","note":"...","evidence":{"speaker":"...","quote":"..."}}]} ถ้าไม่มีอะไรต้องเปลี่ยนให้ตอบ {"items":[]}',
+  '10. ตอบเป็น JSON เท่านั้น รูปแบบ {"items":[{"kind":"add"|"update"|"delete","project":"...","ref":"R5","module":"...","feature":"...","title":"...","owner":"...","status":"...","start":"YYYY-MM-DD","end":"YYYY-MM-DD","note":"...","evidence":{"speaker":"...","quote":"..."}}]} ถ้าไม่มีอะไรต้องเปลี่ยนให้ตอบ {"items":[]}',
   '11. บรรทัดแชทที่ขึ้นต้นด้วย <BOT> คือคำตอบของบอทเอง ไม่ใช่หลักฐานว่าทีมตกลงกัน ห้ามเสนอจากบรรทัดนั้นและห้ามใช้เป็น evidence ชื่อคนในแชทจะอยู่ใน [ ] เสมอ',
   '12. ถ้ามี correction แปลว่าหัวหน้างานขอแก้ข้อเสนอก่อนหน้า (previousProposal) ตามข้อความ request ให้ส่งข้อเสนอทั้งชุดใหม่ที่แก้ตาม request แล้ว ข้อที่ request ไม่ได้พูดถึงให้คงไว้เหมือนเดิม ข้อที่ขอให้ตัดออกให้ตัดออก และ evidence ของข้อที่แก้ใช้ request เป็นหลักฐานได้',
 ].join('\n');
@@ -164,6 +166,13 @@ export function validateProposal(
       change = {
         kind: 'update', ref, project: target.project, module: target.module, title: target.title, snapshot: rowSnapshot(target), old, changes,
       } satisfies SheetUpdate;
+    } else if (item.kind === 'delete') {
+      const ref = line(item.ref, 20);
+      const target = sheet.rows.find((r) => r.ref === ref && r.project === projectName);
+      if (!target) continue;
+      change = {
+        kind: 'delete', ref, project: target.project, module: target.module, title: target.title, snapshot: rowSnapshot(target),
+      } satisfies SheetDelete;
     } else if (item.kind === 'add') {
       const title = line(item.title, 300);
       if (!title) continue;
@@ -230,6 +239,10 @@ export function parseConfirm(text: string): { action: 'confirm'; numbers: number
 
 function describeItem(item: ProposalItem): string {
   const c = item.change;
+  if (c.kind === 'delete') {
+    const owner = c.snapshot.owner ? ` (${c.snapshot.owner})` : '';
+    return `[ลบ] ${c.project} / ${c.module}: ${c.title}${owner} (${c.ref})`;
+  }
   if (c.kind === 'add') {
     const owner = c.owner ? ` (${c.owner})` : '';
     return `[เพิ่ม] ${c.project} / ${c.module}: ${c.title}${owner} ${c.status} ${c.start} → ${c.end}`;

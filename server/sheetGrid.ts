@@ -33,7 +33,11 @@ export type SheetAdd = {
   kind: 'add'; project: string; module: string; feature: string; title: string; owner: string;
   status: TaskStatus; start: string; end: string; note: string;
 };
-export type SheetChange = SheetUpdate | SheetAdd;
+/** Removes a task row; like an update it only touches a row that still matches the whole snapshot. */
+export type SheetDelete = {
+  kind: 'delete'; ref: string; project: string; module: string; title: string; snapshot: RowSnapshot;
+};
+export type SheetChange = SheetUpdate | SheetAdd | SheetDelete;
 export type SkipReason = 'row_changed' | 'feature_merged' | 'project_missing' | 'already_exists' | 'column_missing';
 
 const TASK_FIELDS: TaskField[] = ['feature', 'title', 'owner', 'status', 'start', 'end', 'note'];
@@ -156,8 +160,8 @@ function cellData(field: TaskField, value: string): object {
 
 /**
  * Builds batchUpdate requests for confirmed changes against the sheet as it is now.
- * Updates are written first at their current rows; adds are then inserted bottom-up
- * so earlier inserts never move a later target. Anything that no longer matches is skipped.
+ * Deletes go first (bottom-up), then updates at their rows as they are after the deletes; adds are
+ * then inserted bottom-up so earlier inserts never move a later target. Anything that no longer matches is skipped.
  */
 export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
   requests: object[];
@@ -188,9 +192,9 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
   const missingColumn = (values: Partial<Record<TaskField, string>>) =>
     (Object.keys(values) as TaskField[]).some((field) => values[field] !== undefined && columns[field] < 0);
   /** The row an update was proposed for: still at its ref, or else the only row of its project/module that matches the whole snapshot. */
-  const matches = (row: SheetTaskRow, change: SheetUpdate) =>
+  const matches = (row: SheetTaskRow, change: SheetUpdate | SheetDelete) =>
     row.project === change.project && row.module === change.module && TASK_FIELDS.every((field) => currentValue(row, field) === change.snapshot[field]);
-  const targetOf = (change: SheetUpdate) => {
+  const targetOf = (change: SheetUpdate | SheetDelete) => {
     const match = /^R(\d+)$/.exec(change.ref);
     const atRef = match ? byRow.get(Number(match[1]) - 1) : undefined;
     if (atRef && matches(atRef, change)) return atRef;
@@ -198,26 +202,85 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
     return moved.length === 1 ? moved[0] : undefined;
   };
 
-  // Slots for adds, keyed by insert index.
+  // Deletes run first, bottom-up, so every later request uses row numbers as they are after the deletes.
+  const deleted = new Set<number>();
+  for (const change of changes) {
+    if (change.kind !== 'delete') continue;
+    const row = targetOf(change);
+    if (!row || deleted.has(row.row)) skippedBy.set(change, 'row_changed');
+    else deleted.add(row.row);
+  }
+  let merges = grid.merges.map((m) => ({ ...m }));
+  const cellText = (row: number, col: number) => (col < 0 ? '' : text(grid.values[row]?.[col]));
+  /** A row's index once the deleted rows are gone. */
+  const shift = (row: number) => row - [...deleted].filter((d) => d < row).length;
+  const remerge: GridRange[] = [];
+  for (const row of [...deleted].sort((a, b) => b - a)) {
+    // Handle each run of deleted rows once, from its top row.
+    if (deleted.has(row - 1)) continue;
+    let end = row;
+    while (deleted.has(end + 1)) end += 1;
+    const next = end + 1;
+    const written = new Set<number>();
+    // A merge whose top row is deleted would lose its value (Google Sheets drops it, even if the
+    // next row was written first): unmerge it, put the value on the next row, and merge again after the delete.
+    for (const m of merges.filter((m) => m.startRowIndex >= row && m.startRowIndex <= end && m.endRowIndex > next)) {
+      requests.push({ unmergeCells: { range: { ...m, sheetId } } });
+      const value = cellText(m.startRowIndex, m.startColumnIndex);
+      if (value) writeCell(next, m.startColumnIndex, { userEnteredValue: { stringValue: value } });
+      written.add(m.startColumnIndex);
+      remerge.push({ ...m, startRowIndex: next });
+    }
+    merges = merges.filter((m) => !(m.startRowIndex >= row && m.startRowIndex <= end && m.endRowIndex > next));
+    if (next >= grid.values.length) continue;
+    // Unmerged ประเภท/Module cells carry down: the next row that stays keeps its project and module.
+    const carry = (col: number, allowed: boolean) => {
+      if (col < 0 || !allowed || written.has(col) || cellText(next, col)) return;
+      for (let r = end; r >= row; r -= 1) {
+        const value = cellText(r, col);
+        if (value) { writeCell(next, col, { userEnteredValue: { stringValue: value } }); return; }
+      }
+    };
+    carry(columns.project, true);
+    carry(columns.module, !cellText(next, columns.project));
+  }
+  for (const row of [...deleted].sort((a, b) => b - a)) {
+    requests.push({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: row, endIndex: row + 1 } } });
+    // Sheets shrinks a merge that loses a row and moves the ones below up.
+    merges = merges
+      .map((m) => (m.startRowIndex > row ? { ...m, startRowIndex: m.startRowIndex - 1, endRowIndex: m.endRowIndex - 1 }
+        : row < m.endRowIndex ? { ...m, endRowIndex: m.endRowIndex - 1 } : m))
+      .filter((m) => m.endRowIndex > m.startRowIndex);
+  }
+  for (const m of remerge) {
+    const range = { ...m, startRowIndex: shift(m.startRowIndex), endRowIndex: shift(m.endRowIndex) };
+    if (range.endRowIndex - range.startRowIndex < 2 && range.endColumnIndex - range.startColumnIndex < 2) continue;
+    requests.push({ mergeCells: { range: { ...range, sheetId }, mergeType: 'MERGE_ALL' } });
+    merges.push(range);
+  }
+  const liveRows = rows.filter((r) => !deleted.has(r.row));
+
+  // Slots for adds, keyed by insert index (after the deletes).
   const slots = new Map<number, { existing: SheetAdd[]; newModules: Map<string, SheetAdd[]> }>();
   const added: SheetAdd[] = [];
 
   for (const change of changes) {
+    if (change.kind === 'delete') continue;
     if (change.kind === 'update') {
       const row = targetOf(change);
-      if (!row) skippedBy.set(change, 'row_changed');
+      if (!row || deleted.has(row.row)) skippedBy.set(change, 'row_changed');
       else if (missingColumn(change.changes)) skippedBy.set(change, 'column_missing');
       else if (change.changes.feature !== undefined && row.featureMerged) skippedBy.set(change, 'feature_merged');
-      else writeFields(row.row, change.changes);
+      else writeFields(shift(row.row), change.changes);
       continue;
     }
-    const projectRows = rows.filter((r) => r.project === change.project);
+    const projectRows = liveRows.filter((r) => r.project === change.project);
     if (projectRows.length === 0) {
       skippedBy.set(change, 'project_missing');
       continue;
     }
     // A retried confirm (or someone adding it by hand meanwhile) must not insert the task twice.
-    if (hasTask(rows, change) || hasTask(added, change)) {
+    if (hasTask(liveRows, change) || hasTask(added, change)) {
       skippedBy.set(change, 'already_exists');
       continue;
     }
@@ -231,14 +294,13 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
     added.push(change);
     const moduleRows = projectRows.filter((r) => r.module === change.module);
     const anchor = moduleRows.length ? moduleRows : projectRows;
-    const index = anchor[anchor.length - 1].row + 1;
+    const index = shift(anchor[anchor.length - 1].row) + 1;
     const slot = slots.get(index) ?? { existing: [], newModules: new Map<string, SheetAdd[]>() };
     slots.set(index, slot);
     if (moduleRows.length) slot.existing.push(change);
     else slot.newModules.set(change.module, [...(slot.newModules.get(change.module) ?? []), change]);
   }
 
-  let merges = grid.merges.map((m) => ({ ...m }));
   for (const index of [...slots.keys()].sort((a, b) => b - a)) {
     const { existing, newModules } = slots.get(index)!;
     const fresh = [...newModules.values()];

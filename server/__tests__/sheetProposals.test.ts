@@ -73,6 +73,18 @@ describe('validateProposal', () => {
       feature: 'Login', title: 'Build form', owner: 'Som', status: 'in_progress', start: '2026-11-01', end: '2026-11-30', note: 'n',
     });
   });
+  it('maps a delete to the whole target row and shows it as [ลบ]', () => {
+    const { items } = run([{ kind: 'delete', project: 'Alpha', ref: 'R5', evidence: ev }, { kind: 'delete', project: 'Alpha', ref: 'R99', evidence: ev }]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ n: 1, change: { kind: 'delete', ref: 'R5', project: 'Alpha', module: 'Web', title: 'Build form', snapshot: rowSnapshot(baseRows[0]) } });
+    const text = formatProposal({ items, hidden: 0, coveredUntil: 1, remaining: 0, dropped: false, noSheet: [] });
+    expect(text).toContain('1. [ลบ] Alpha / Web: Build form (Som) (R5)');
+  });
+  it('tells the AI how to delete and how to move a task to another module', () => {
+    const system = buildSummaryMessages({ groupName: 'G', today: '2026-12-02', entries: [], sheets: [sheet(baseRows)], people: [] })[0].content;
+    expect(system).toContain('kind "delete"');
+    expect(system).toContain('ย้ายงานไป Module อื่น');
+  });
   it('drops an add of a task that is already in the sheet', () => {
     expect(run([{ kind: 'add', project: 'alpha', module: 'WEB', title: ' build FORM ', owner: 'Som', evidence: ev }]).items).toEqual([]);
   });

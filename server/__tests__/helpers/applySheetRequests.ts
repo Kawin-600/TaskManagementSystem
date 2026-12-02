@@ -47,6 +47,26 @@ export function applySheetRequests(grid: SheetGrid, requests: object[]): SheetGr
         if (m.startRowIndex < at && at < m.endRowIndex) return { ...m, endRowIndex: m.endRowIndex + count };
         return m;
       });
+    } else if (kind === 'deleteDimension') {
+      // Rows are removed; a merge below moves up, a merge that loses rows shrinks (and goes once empty).
+      // A merge whose top row is deleted loses its value: checked on a real sheet, even a value written
+      // into the next (covered) row beforehand is gone, so this clears the column for the rest of the merge.
+      const { range } = body;
+      checkSheet(range);
+      if (range.dimension !== 'ROWS') throw new Error('only ROWS deletes are supported');
+      const { startIndex: at, endIndex } = range as { startIndex: number; endIndex: number };
+      const count = endIndex - at;
+      for (const m of merges.filter((m) => m.startRowIndex >= at && m.startRowIndex < endIndex && m.endRowIndex > endIndex)) {
+        for (let r = endIndex; r < m.endRowIndex; r += 1) {
+          for (let c = m.startColumnIndex; c < m.endColumnIndex; c += 1) if (values[r]?.[c] !== undefined) values[r][c] = '';
+        }
+      }
+      values.splice(at, count);
+      merges = merges.map((m) => {
+        const start = m.startRowIndex >= endIndex ? m.startRowIndex - count : Math.min(m.startRowIndex, at);
+        const end = m.endRowIndex >= endIndex ? m.endRowIndex - count : Math.min(m.endRowIndex, at);
+        return { ...m, startRowIndex: start, endRowIndex: end };
+      }).filter((m) => m.endRowIndex > m.startRowIndex);
     } else if (kind === 'updateCells') {
       const { range, rows, fields } = body;
       checkSheet(range);
