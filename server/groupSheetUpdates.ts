@@ -20,6 +20,10 @@ export const TEXT_NOTHING_CONFIRMABLE = 'ไม่มีรายการที
 export const TEXT_CANCELLED = 'ยกเลิกแล้ว ไม่มีการแก้ไขชีต';
 export const TEXT_NO_SHEET_PROJECTS = 'กลุ่มนี้ยังไม่มีโปรเจคที่ผูกกับ Google Sheet';
 export const TEXT_NO_NEW_MESSAGES = 'ยังไม่มีข้อความใหม่ให้สรุป';
+export const TEXT_PROPOSAL_CHANGED = 'รายการเปลี่ยนแล้ว กรุณาดูรายการล่าสุดก่อนยืนยัน';
+export const TEXT_STILL_OPEN = 'รายการยังรอยืนยันอยู่ แก้ปัญหาแล้วตอบ "ยืนยัน" อีกครั้ง หรือ "ยกเลิก"';
+/** Skip reason for a sheet write that failed unexpectedly after other items were written. */
+export const REASON_WRITE_FAILED = 'เขียนชีตไม่สำเร็จ กรุณาแก้ในชีตเอง';
 
 const EXPIRY_MS = 30 * 60 * 1000;
 const REFRESH_DELAY_MS = 2000;
@@ -69,7 +73,11 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
   const generations = new Map<string, number>();
   const chains = new Map<string, Promise<unknown>>();
 
-  /** Runs summaries and applies for one group one at a time. */
+  /**
+   * Runs work for one lock key one at a time. Group keys (`line:`/`telegram:`) serialise summaries and
+   * applies per group; `sheet:<spreadsheetId>` serialises read-build-write per spreadsheet across groups,
+   * because row indexes go stale once another group inserts rows.
+   */
   function serial<T>(key: string, work: () => Promise<T>): Promise<T> {
     const result = (chains.get(key) ?? Promise.resolve()).then(work, work);
     const tail = result.catch(() => undefined);
@@ -195,22 +203,33 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     let failed = 0;
     for (const [spreadsheetId, items] of bySpreadsheet) {
       try {
-        const grid = await sheets.readTaskSheet(spreadsheetId);
         const itemOf = new Map<SheetChange, ProposalItem>(items.map((item) => [item.change, item]));
-        const result = buildSheetRequests(grid, items.map((item) => item.change));
-        if (result.requests.length) await sheets.batchUpdate(spreadsheetId, result.requests);
+        const result = await serial(`sheet:${spreadsheetId}`, async () => {
+          const grid = await sheets.readTaskSheet(spreadsheetId);
+          const built = buildSheetRequests(grid, items.map((item) => item.change));
+          if (built.requests.length) await sheets.batchUpdate(spreadsheetId, built.requests);
+          return built;
+        });
         for (const change of result.applied) applied.add(itemOf.get(change)!);
         for (const { change, reason } of result.skipped) skip(itemOf.get(change)!, reason);
       } catch (error) {
         if (error instanceof SheetAccessError) items.forEach((item) => skip(item, 'no_access', sheets.clientEmail));
         else {
           failed += items.length;
-          items.forEach((item) => skip(item, 'เขียนชีตไม่สำเร็จ ลองสรุปใหม่ภายหลัง'));
+          items.forEach((item) => skip(item, REASON_WRITE_FAILED));
         }
       }
     }
     // Nothing reached the sheet because of an unexpected error: keep the proposal and the log so it can be retried.
     if (failed === selected.length) return TEXT_APOLOGY;
+    let refreshed = true;
+    const result = () => formatResult({
+      applied: selected.filter((item) => applied.has(item)),
+      skipped: selected.flatMap((item) => (skipped.has(item) ? [skipped.get(item)!] : [])),
+      refreshed,
+    });
+    // Nothing written: keep the checkpoint and the proposal so people can fix the cause (e.g. share the sheet) and confirm again.
+    if (applied.size === 0) return `${result()}\n\n${TEXT_STILL_OPEN}`;
 
     // Refresh TaskFlow for the projects that got writes, grouped by their sheet URL.
     const writtenBySheet = new Map<string, string[]>();
@@ -220,7 +239,6 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       if (!ids.includes(project.id)) ids.push(project.id);
       writtenBySheet.set(project.sheetUrl, ids);
     }
-    let refreshed = true;
     if (writtenBySheet.size) {
       await sleep(REFRESH_DELAY_MS);
       for (const [sheetUrl, ids] of writtenBySheet) {
@@ -233,11 +251,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     if (proposals.get(proposal.key) === proposal) proposals.delete(proposal.key);
     // After forget() the log's seq restarts, so trimming would drop new messages.
     if (generation(proposal.key) === startGeneration) await deps.log.trimThrough(proposal.key, proposal.upToSeq);
-    return formatResult({
-      applied: selected.filter((item) => applied.has(item)),
-      skipped: selected.flatMap((item) => (skipped.has(item) ? [skipped.get(item)!] : [])),
-      refreshed,
-    });
+    return result();
   }
 
   return {
@@ -258,9 +272,12 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     async confirm(ctx) {
       const command = parseConfirm(ctx.text.trim());
       if (!command) return null;
+      // The proposal the confirmer could have seen; a summary still running may replace it before our turn.
+      const seenId = openProposal(ctx.key)?.id ?? null;
       return serial(ctx.key, async () => {
         const proposal = openProposal(ctx.key);
         if (!proposal) return TEXT_NOTHING_WAITING;
+        if (proposal.id !== seenId) return TEXT_PROPOSAL_CHANGED;
         if (ctx.requester.platformUserId !== proposal.requester.platformUserId) {
           let role: string | null;
           try { role = await roleOf(ctx.requester.taskflowUserId); } catch { return TEXT_APOLOGY; }

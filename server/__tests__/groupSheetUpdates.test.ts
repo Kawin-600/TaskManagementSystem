@@ -16,7 +16,8 @@ import type { ChatMessage } from '../groupChat';
 import {
   createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
   TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,
-  TEXT_SUMMARY_NOT_ALLOWED, type SheetUpdateDeps, type SheetUpdateRequester,
+  TEXT_SUMMARY_NOT_ALLOWED, TEXT_PROPOSAL_CHANGED, TEXT_STILL_OPEN, REASON_WRITE_FAILED,
+  type SheetUpdateDeps, type SheetUpdateRequester,
 } from '../groupSheetUpdates';
 
 const KEY = 'line:g1';
@@ -308,8 +309,98 @@ describe('confirm', () => {
     t.state['sheet-a'].values.splice(1, 0, ['Alpha', 'Login', '', 'Inserted', 'Ann', 'Todo']);
     t.state['sheet-a'].values[2][0] = '';
     const reply = await t.confirm('ยืนยัน 1');
-    expect(reply).toBe(formatResult({ applied: [], skipped: [{ item: expectedItems().items[0], reason: 'row_changed' }], refreshed: true }));
+    expect(reply).toBe(`${formatResult({ applied: [], skipped: [{ item: expectedItems().items[0], reason: 'row_changed' }], refreshed: true })}\n\n${TEXT_STILL_OPEN}`);
     expect(t.refresh).not.toHaveBeenCalled();
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+  });
+
+  it('all sheets unshared: nothing written keeps the log and the proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    vi.mocked(t.sheets.readTaskSheet).mockImplementation(async (id) => { throw new SheetAccessError(403, id); });
+    const reply = await t.confirm('ยืนยัน');
+    const { items } = expectedItems();
+    expect(reply).toBe(`${formatResult({
+      applied: [], skipped: items.map((item) => ({ item, reason: 'no_access', email: EMAIL })), refreshed: true,
+    })}\n\n${TEXT_STILL_OPEN}`);
+    expect(seqs(t.log)).toEqual([1, 2, 3]);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    // The sheet gets shared; confirming again now writes.
+    vi.mocked(t.sheets.readTaskSheet).mockImplementation(async (id) => structuredClone(t.state[id]));
+    expect(await t.confirm('ยืนยัน')).toBe(formatResult({ applied: items, skipped: [], refreshed: true }));
+    expect(seqs(t.log)).toEqual([]);
+  });
+
+  it('a write failure after another sheet applied trims and tells people to fix it in the sheet', async () => {
+    const t = await setup();
+    await t.summarize();
+    const write = vi.mocked(t.sheets.batchUpdate).getMockImplementation()!;
+    vi.mocked(t.sheets.batchUpdate).mockImplementation(async (id, requests) => {
+      if (id === 'sheet-b') throw new Error('HTTP 500');
+      return write(id, requests);
+    });
+    const reply = await t.confirm('ยืนยัน');
+    const { items } = expectedItems();
+    expect(reply).toBe(formatResult({
+      applied: [items[0], items[1]], skipped: [{ item: items[2], reason: REASON_WRITE_FAILED }], refreshed: true,
+    }));
+    expect(reply).toContain('เขียนชีตไม่สำเร็จ กรุณาแก้ในชีตเอง');
+    expect(seqs(t.log)).toEqual([]);
+    expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
+  });
+
+  it('a confirm queued behind a re-summary does not apply the new proposal', async () => {
+    const t = await setup();
+    await t.summarize();
+    let release!: (json: string) => void;
+    t.ai.mockImplementationOnce(() => new Promise<string>((resolve) => { release = resolve; }));
+    const resummary = t.summarize();
+    await vi.waitFor(() => expect(t.ai).toHaveBeenCalledTimes(2));
+    const confirming = t.confirm('ยืนยัน 1');
+    release(JSON.stringify({ items: [ITEMS[2]] }));
+    await resummary;
+    expect(await confirming).toBe(TEXT_PROPOSAL_CHANGED);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+    // The new proposal is still open for a confirm made after it was posted.
+    expect(await t.confirm('ยืนยัน 1')).toContain('Install');
+  });
+
+  it('a confirm sent before any proposal does not apply one that appears meanwhile', async () => {
+    const t = await setup();
+    let release!: (json: string) => void;
+    t.ai.mockImplementationOnce(() => new Promise<string>((resolve) => { release = resolve; }));
+    const summary = t.summarize();
+    await vi.waitFor(() => expect(t.ai).toHaveBeenCalledTimes(1));
+    const confirming = t.confirm('ยืนยัน');
+    release(AI_JSON);
+    await summary;
+    expect(await confirming).toBe(TEXT_PROPOSAL_CHANGED);
+    expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  });
+
+  it('two groups confirming on one spreadsheet never write a stale row', async () => {
+    const t = await setup();
+    const KEY2 = 'telegram:g2';
+    await t.service.record(KEY2, { speaker: 'Bob', text: 'Secret task เสร็จแล้ว' });
+    await t.summarize(); // group 1: Alpha (adds a row above Gamma's rows)
+    t.ai.mockResolvedValueOnce(JSON.stringify({ items: [{ kind: 'update', project: 'Gamma', ref: 'R4', status: 'completed', evidence: ev('Secret task เสร็จแล้ว') }] }));
+    expect(await t.service.summarize({ key: KEY2, groupName: 'G2', projectIds: ['p9'], requester: supervisor })).toContain('Secret task');
+    // Reads snapshot the sheet, then yield, so without a per-spreadsheet lock both groups build from the same old grid.
+    vi.mocked(t.sheets.readTaskSheet).mockImplementation(async (id) => {
+      const grid = structuredClone(t.state[id]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return grid;
+    });
+    const [, second] = await Promise.all([
+      t.confirm('ยืนยัน 2'),
+      t.service.confirm({ key: KEY2, projectIds: ['p9'], requester: supervisor, text: 'ยืนยัน' }),
+    ]);
+    const rows = parseTaskGrid(t.state['sheet-a']).rows;
+    // Group 1's insert moved Secret task from R4 to R5: group 2 sees that and skips, instead of writing R4 (now Remember me).
+    expect(rows.find((r) => r.title === 'Remember me')?.status).toBe('todo');
+    expect(rows.find((r) => r.title === 'Secret task')).toMatchObject({ ref: 'R5', status: 'todo' });
+    expect(second).toContain('มีคนแก้แถวนี้ในชีตหลังเสนอ');
+    expect(second).toContain(TEXT_STILL_OPEN);
   });
 
   it('refresh failure still reports success', async () => {
