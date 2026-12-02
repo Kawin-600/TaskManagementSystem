@@ -97,10 +97,11 @@ export function lineAssistant(
       } catch { /* Send a useful fallback when the provider is unavailable. */ }
     }
     try {
-      await fetch('https://api.line.me/v2/bot/message/reply', {
+      const sent = await fetch('https://api.line.me/v2/bot/message/reply', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ replyToken: event.replyToken, messages: [{ type: 'text', text: answer }] }), signal: AbortSignal.timeout(8000),
       });
+      if (!sent.ok) console.error(`LINE assistant reply failed: ${sent.status} ${String((await sent.json().catch(() => ({})) as { message?: unknown }).message ?? '').slice(0, 200)}`);
     } catch { console.error('LINE assistant reply failed'); }
   }
 
@@ -171,7 +172,10 @@ export function lineAssistant(
     const signature = req.headers['x-line-signature'];
     const expected = createHmac('sha256', secret).update(body).digest();
     const received = typeof signature === 'string' ? Buffer.from(signature, 'base64') : Buffer.alloc(0);
-    if (received.length !== expected.length || !timingSafeEqual(received, expected)) return end(401);
+    if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+      console.warn('LINE webhook rejected: the signature does not match LINE_CHANNEL_SECRET');
+      return end(401);
+    }
     let events: unknown;
     try { events = JSON.parse(body.toString('utf8')).events; } catch { return end(400); }
     if (!Array.isArray(events)) return end(400);
