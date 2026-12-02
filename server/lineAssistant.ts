@@ -7,6 +7,7 @@ import { getVisibleProjects, getVisibleTasks } from '../src/domain/rbac';
 import type { Project, Task, User } from '../src/types/models';
 import type { ChatMessage } from './groupChat';
 import { createLineApi } from './lineApi';
+import type { SheetUpdateService } from './groupSheetUpdates';
 import { createLineGroupService } from './lineGroups';
 import { isLocalRequest } from './localRequest';
 
@@ -35,7 +36,7 @@ export async function readLineLinks(storageDir: string): Promise<Map<string, str
 
 export function lineAssistant(
   env: Record<string, string | undefined>,
-  options: { loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {},
+  options: { loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService } = {},
 ): Plugin {
   const storageDir = options.storageDir ?? resolve('.taskflow-notifications');
   /** DeepSeek caller for group answers; the 1:1 path below keeps its own shorter call. */
@@ -53,6 +54,7 @@ export function lineAssistant(
   const groups = createLineGroupService({
     api: env.LINE_CHANNEL_ACCESS_TOKEN ? createLineApi(env.LINE_CHANNEL_ACCESS_TOKEN) : null,
     storageDir, loadWorkspace: options.loadWorkspace, ai: groupAi, lineLinks: () => readLineLinks(storageDir),
+    sheetUpdates: options.sheetUpdates,
   });
 
   async function workspaceContext(lineId: string): Promise<string | null> {

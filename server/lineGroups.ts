@@ -9,6 +9,7 @@ import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig 
 import { LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineRosterForPrompt, lineSpeakerLabel, lineTrigger, markdownToLinePlain, splitLineText } from './lineGroupChat';
 import type { LineApi, LineText } from './lineApi';
 import { createJsonWriter } from './jsonFileQueue';
+import type { SheetUpdateService, SheetUpdateRequester } from './groupSheetUpdates';
 
 export type LineGroupDeps = {
   api: LineApi | null;
@@ -17,6 +18,8 @@ export type LineGroupDeps = {
   ai?: (messages: ChatMessage[]) => Promise<string>;
   /** LINE user id → TaskFlow user id. */
   lineLinks: () => Promise<Map<string, string>>;
+  /** Chat-to-Google-Sheet updates (`/summary`, "สรุป" requests, confirm words). Absent: the feature is off. */
+  sheetUpdates?: SheetUpdateService;
   now?: () => number;
 };
 
@@ -190,6 +193,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
       if (!groups.has(groupId)) groups.set(groupId, config);
       throw error;
     }
+    try { await deps.sheetUpdates?.forget(`line:${groupId}`); } catch { console.error('Forgetting the LINE group chat log failed'); }
     members.forget(groupId);
     memberCounts.delete(groupId);
     infoFetchedAt.delete(groupId);
@@ -220,6 +224,15 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     return botName;
   }
 
+  /** Asks the sheet service for a proposal and replies with its text. */
+  async function summarize(event: any, groupId: string, requester: SheetUpdateRequester) {
+    const config = groups.get(groupId);
+    const text = await deps.sheetUpdates!.summarize({
+      key: `line:${groupId}`, groupName: config?.name ?? '', projectIds: [...(config?.projectIds ?? [])], requester,
+    });
+    if (groups.has(groupId)) await reply(groupId, event.replyToken, text, event.message?.quoteToken);
+  }
+
   /** Records the user turn and, when the message addresses the bot, answers it from the group's linked projects. */
   async function answer(event: any, groupId: string) {
     const message = event.message;
@@ -233,8 +246,27 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const taskflowId = isLineUserId(userId) ? links.get(userId) : undefined;
     const label = lineSpeakerLabel(registered, userId, isLineUserId(userId) ? names.get(userId) : undefined);
     history.add(groupId, { role: 'user', content: userTurn(label, prompt) }, now());
+    const key = `line:${groupId}`;
+    const sheetUpdates = deps.sheetUpdates;
+    // The persistent chat log feeds the sheet summary; a failure here must not stop the answer.
+    try { await sheetUpdates?.record(key, { speaker: label, text: prompt }); } catch { console.error('Recording LINE group chat failed'); }
     if (!addressed) return;
     const quoteToken = message.quoteToken;
+    if (sheetUpdates) {
+      const requester = { platformUserId: String(userId ?? ''), taskflowUserId: taskflowId ?? null };
+      try {
+        const confirmed = await sheetUpdates.confirm({ key, projectIds: [...(groups.get(groupId)?.projectIds ?? [])], requester, text: prompt });
+        if (confirmed !== null) { await reply(groupId, event.replyToken, confirmed, quoteToken); return; }
+        if (prompt.includes('สรุป') && await sheetUpdates.canSummarize(requester.taskflowUserId)) {
+          await summarize(event, groupId, requester);
+          return;
+        }
+      } catch (error) {
+        console.error('LINE group sheet update failed', error);
+        if (groups.has(groupId)) await reply(groupId, event.replyToken, APOLOGY_TEXT, quoteToken);
+        return;
+      }
+    }
     try {
       if (!deps.ai || !api) throw new Error('Missing AI configuration');
       let taskContext: string | null = null;
@@ -255,6 +287,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
         return;
       }
       history.add(groupId, { role: 'assistant', content: answerText }, now());
+      try { await sheetUpdates?.record(key, { speaker: 'TaskFlow Bot', text: answerText, bot: true }); } catch { console.error('Recording LINE group chat failed'); }
       await reply(groupId, event.replyToken, markdownToLinePlain(answerText), quoteToken);
     } catch (error) {
       console.error('LINE group answer failed', error);
@@ -270,10 +303,19 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const message = event.message;
     if (message?.type !== 'text' || typeof message.text !== 'string') return;
     const text = message.text.trim();
-    const command = /^\/(clearai|members)\s*$/i.exec(text);
+    const command = /^\/(clearai|members|summary)\s*$/i.exec(text);
     if (command?.[1].toLowerCase() === 'clearai') {
       history.clear(groupId);
       await reply(groupId, event.replyToken, CLEAR_TEXT, message.quoteToken);
+      return;
+    }
+    if (command?.[1].toLowerCase() === 'summary') {
+      if (!deps.sheetUpdates) return;
+      const taskflowUserId = isLineUserId(userId) ? (await taskflowData()).links.get(userId) : undefined;
+      try { await summarize(event, groupId, { platformUserId: String(userId ?? ''), taskflowUserId: taskflowUserId ?? null }); } catch (error) {
+        console.error('LINE group summary failed', error);
+        await reply(groupId, event.replyToken, APOLOGY_TEXT, message.quoteToken);
+      }
       return;
     }
     if (command) return showMembers(event, groupId);

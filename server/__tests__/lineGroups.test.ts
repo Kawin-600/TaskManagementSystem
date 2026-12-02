@@ -544,3 +544,108 @@ describe('LINE group admin', () => {
     expect(await noToken.admin({ action: 'group-remove', userId: 'admin', groupId: G })).toEqual({ status: 503, body: { error: 'missing_line_token' } });
   });
 });
+
+describe('LINE group sheet updates', () => {
+  const workspace = { taskflow_v2_users: [{ id: 'u1', name: 'A' }], taskflow_v2_projects: [{ id: 'p1', name: 'Alpha' }], taskflow_v2_tasks: [] };
+  const mention = { mention: { mentionees: [{ index: 0, length: 8, isSelf: true }] } };
+
+  async function sheetSetup(overrides: Partial<Record<string, any>> = {}) {
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const api = fakeApi();
+    const sheetUpdates = {
+      record: vi.fn(async () => {}), forget: vi.fn(async () => {}), canSummarize: vi.fn(async () => true),
+      summarize: vi.fn(async () => 'PROPOSAL'), confirm: vi.fn(async () => null), ...overrides,
+    };
+    const ai = vi.fn(async (_m: ChatMessage[]) => 'ANSWER');
+    const service = createLineGroupService({
+      api, storageDir, ai, sheetUpdates: sheetUpdates as any, loadWorkspace: async () => workspace, lineLinks: async () => new Map([[U(1), 'u1']]),
+    });
+    await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    service.setProjects(G, ['p1']);
+    api.replies.length = 0;
+    return { api, service, sheetUpdates, ai };
+  }
+
+  it('logs ordinary group text with the speaker label, but not commands', async () => {
+    const { service, sheetUpdates } = await sheetSetup();
+    await service.handleEvent(text('คุยกันเฉยๆ'));
+    expect(sheetUpdates.record).toHaveBeenCalledWith(`line:${G}`, { speaker: `Name-01 id:${U(1)}`, text: 'คุยกันเฉยๆ' });
+    await service.handleEvent(text('/members'));
+    await service.handleEvent(text('/clearai'));
+    expect(sheetUpdates.record).toHaveBeenCalledTimes(1);
+  });
+
+  it('/summary calls summarize with the linked user and quotes the asker', async () => {
+    const { api, service, sheetUpdates } = await sheetSetup();
+    await service.handleEvent(text('/summary'));
+    expect(sheetUpdates.summarize).toHaveBeenCalledWith({
+      key: `line:${G}`, groupName: 'ทีมงาน', projectIds: ['p1'], requester: { platformUserId: U(1), taskflowUserId: 'u1' },
+    });
+    expect(api.replies).toHaveLength(1);
+    expect(api.replies[0].messages).toEqual([{ type: 'text', text: 'PROPOSAL', quoteToken: 'q1' }]);
+    expect(sheetUpdates.record).not.toHaveBeenCalled();
+  });
+
+  it('/summary is ignored without a sheet update service', async () => {
+    const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+    const api = fakeApi();
+    const service = createLineGroupService({ api, storageDir, lineLinks: async () => new Map() });
+    await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+    api.replies.length = 0;
+    await service.handleEvent(text('/summary'));
+    expect(api.replies).toHaveLength(0);
+  });
+
+  it('addressed "สรุป" summarises when canSummarize allows, otherwise goes to Q&A', async () => {
+    const { api, service, sheetUpdates, ai } = await sheetSetup();
+    await service.handleEvent(text('บอท สรุปงานวันนี้'));
+    expect(sheetUpdates.canSummarize).toHaveBeenCalledWith('u1');
+    expect(sheetUpdates.summarize).toHaveBeenCalledTimes(1);
+    expect(ai).not.toHaveBeenCalled();
+    expect(api.replies[0].messages[0].text).toBe('PROPOSAL');
+    sheetUpdates.canSummarize.mockResolvedValue(false);
+    await service.handleEvent(text('บอท สรุปงานวันนี้'));
+    expect(sheetUpdates.summarize).toHaveBeenCalledTimes(1);
+    expect(ai).toHaveBeenCalledTimes(1);
+    expect(api.replies[1].messages[0].text).toBe('ANSWER');
+  });
+
+  it('an unaddressed "สรุป" is not a summary request', async () => {
+    const { service, sheetUpdates } = await sheetSetup();
+    await service.handleEvent(text('สรุปงานหน่อย'));
+    expect(sheetUpdates.summarize).not.toHaveBeenCalled();
+    expect(sheetUpdates.confirm).not.toHaveBeenCalled();
+  });
+
+  it('addressed "ยืนยัน 1" goes to confirm first; null falls through to Q&A', async () => {
+    const { api, service, sheetUpdates, ai } = await sheetSetup({ confirm: vi.fn(async () => 'DONE') });
+    await service.handleEvent(text('บอท ยืนยัน 1'));
+    expect(sheetUpdates.confirm).toHaveBeenCalledWith({
+      key: `line:${G}`, projectIds: ['p1'], requester: { platformUserId: U(1), taskflowUserId: 'u1' }, text: 'ยืนยัน 1',
+    });
+    expect(api.replies[0].messages[0].text).toBe('DONE');
+    expect(ai).not.toHaveBeenCalled();
+    sheetUpdates.confirm.mockResolvedValue(null);
+    await service.handleEvent(text('@TaskBot ยืนยัน', mention));
+    expect(ai).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs the bot's own Q&A answer with bot: true, and a record failure does not stop it", async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const record = vi.fn(async (_k: string, entry: { bot?: true }) => { if (!entry.bot) throw new Error('disk secret'); });
+    const { api, service } = await sheetSetup({ record });
+    await service.handleEvent(text('บอท hi'));
+    expect(record).toHaveBeenLastCalledWith(`line:${G}`, expect.objectContaining({ text: 'ANSWER', bot: true }));
+    expect(api.replies[0].messages[0].text).toBe('ANSWER');
+    expect(error).toHaveBeenCalledWith('Recording LINE group chat failed');
+  });
+
+  it('removing or leaving the group forgets its log, even when forget fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { service, sheetUpdates } = await sheetSetup({ forget: vi.fn(async () => { throw new Error('x'); }) });
+    await service.handleEvent({ type: 'leave', source: { type: 'group', groupId: G } });
+    expect(sheetUpdates.forget).toHaveBeenCalledWith(`line:${G}`);
+    expect(service.setProjects(G, ['p1'])).toBeNull();
+    expect(error).toHaveBeenCalled();
+  });
+});
