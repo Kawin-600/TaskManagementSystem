@@ -57,6 +57,8 @@ function normalizeDate(
 
 export async function parseProjectExcel(buffer: ArrayBuffer): Promise<ExcelProjectPreview> {
   const XLSX = await import('xlsx');
+  // Node's ESM build of xlsx keeps SSF only on the default export; bundlers expose it by name.
+  const SSF = XLSX.SSF ?? (XLSX as unknown as { default: typeof XLSX }).default.SSF;
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
   const sheetName = workbook.SheetNames.find((name) => {
     const header = XLSX.utils.sheet_to_json<ExcelRow>(workbook.Sheets[name], {
@@ -105,8 +107,8 @@ export async function parseProjectExcel(buffer: ArrayBuffer): Promise<ExcelProje
     const title = text(row['Task']) || (inheritedFeatureRows.has((row as ExcelRow & { __rowNum__: number }).__rowNum__) ? '' : feature);
     if (!currentProject || !currentModule || !title) continue;
 
-    const startDate = normalizeDate(row['Start'], today, XLSX.SSF.parse_date_code);
-    const dueDateCandidate = normalizeDate(row['End'], startDate, XLSX.SSF.parse_date_code);
+    const startDate = normalizeDate(row['Start'], today, SSF.parse_date_code);
+    const dueDateCandidate = normalizeDate(row['End'], startDate, SSF.parse_date_code);
     const dueDate = dueDateCandidate < startDate ? startDate : dueDateCandidate;
     const project = grouped.get(currentProject) ?? { name: currentProject, tasks: [] };
     project.tasks.push({
