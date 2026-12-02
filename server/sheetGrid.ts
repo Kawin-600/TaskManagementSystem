@@ -260,39 +260,6 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
   }
   const liveRows = rows.filter((r) => !deleted.has(r.row));
 
-  /**
-   * New rows next to each other in one module with the same Feature get one merged Feature cell,
-   * joined to the task rows just above (one merged cell, or unmerged rows) in the same module with the same Feature.
-   */
-  const mergeFeatures = (placed: { row: number; add: SheetAdd }[], index: number) => {
-    if (columns.feature < 0) return;
-    const col = columns.feature;
-    const at = (row: number) => liveRows.find((r) => shift(r.row) === row);
-    for (let i = 0; i < placed.length;) {
-      const first = placed[i].add;
-      let j = i;
-      while (j + 1 < placed.length && placed[j + 1].add.module === first.module && first.feature && sameText(placed[j + 1].add.feature, first.feature)) j += 1;
-      let start = placed[i].row;
-      const end = placed[j].row + 1;
-      for (let above = at(start - 1); first.feature && i === 0 && above && above.module === first.module && sameText(above.feature, first.feature); above = at(start - 1)) {
-        const merge = merges.find((m) => covers(m, start - 1, col));
-        if (!merge) { start -= 1; continue; }
-        if (merge.startColumnIndex === col && merge.endColumnIndex === col + 1 && merge.endRowIndex === start) {
-          requests.push({ unmergeCells: { range: { ...merge, sheetId } } });
-          merges = merges.filter((m) => m !== merge);
-          start = merge.startRowIndex;
-        }
-        break;
-      }
-      if (first.feature && end - start > 1) {
-        const range = { sheetId, startRowIndex: start, endRowIndex: end, startColumnIndex: col, endColumnIndex: col + 1 };
-        requests.push({ mergeCells: { range, mergeType: 'MERGE_ALL' } });
-        merges.push(range);
-      }
-      i = j + 1;
-    }
-  };
-
   // Slots for adds, keyed by insert index (after the deletes).
   const slots = new Map<number, { existing: SheetAdd[]; newModules: Map<string, SheetAdd[]> }>();
   const added: SheetAdd[] = [];
@@ -361,9 +328,7 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
 
     // Existing-module rows first (blank Module carries down), then each new module with its name on its first row.
     let row = index;
-    const placed: { row: number; add: SheetAdd }[] = [];
     const fill = (add: SheetAdd, module?: string) => {
-      placed.push({ row, add });
       if (module) writeCell(row, columns.module, { userEnteredValue: { stringValue: module } });
       writeFields(row, {
         feature: add.feature || undefined, title: add.title, owner: add.owner || undefined, status: add.status,
@@ -373,7 +338,6 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
     };
     existing.forEach((add) => fill(add));
     fresh.forEach((list) => list.forEach((add, i) => fill(add, i === 0 ? add.module : undefined)));
-    mergeFeatures(placed, index);
   }
 
   return {
