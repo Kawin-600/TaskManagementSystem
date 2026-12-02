@@ -49,6 +49,8 @@ export interface Task {
   createdAt: string;
   comments: TaskComment[];
   collaboratorDetails?: Record<string, string>;
+  /** The Owner cell as written in the source sheet, kept so people without a TaskFlow account still show. */
+  sheetOwner?: string;
 }
 
 export interface CreateTaskInput {

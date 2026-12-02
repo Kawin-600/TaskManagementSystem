@@ -70,6 +70,7 @@ export function groupSystemPrompt(
     line
       ? 'คนในกลุ่มใช้ชื่อ LINE แต่ assignee ของงานเป็นชื่อใน TaskFlow เมื่อถามถึงงานของใคร ให้หาคนนั้นใน members แล้วใช้ค่า taskflow ของเขาเทียบกับ assignee ถ้า taskflow เป็น null ให้ตอบว่าคนนั้นยังไม่ได้เชื่อมบัญชี LINE กับ TaskFlow จึงไม่รู้ว่าเป็นใครในระบบ ห้ามตอบว่าเขาไม่มีงาน'
       : 'คนในกลุ่มใช้ชื่อ Telegram แต่ assignee ของงานเป็นชื่อใน TaskFlow เมื่อถามถึงงานของใคร ให้หาคนนั้นใน members แล้วใช้ค่า taskflow ของเขาเทียบกับ assignee ถ้า taskflow เป็น null ให้ตอบว่าคนนั้นยังไม่ได้เชื่อมบัญชี Telegram กับ TaskFlow จึงไม่รู้ว่าเป็นใครในระบบ ห้ามตอบว่าเขาไม่มีงาน',
+    'sheetOwner คือชื่อผู้รับผิดชอบตามคอลัมน์ Owner ในชีต (มักเป็นชื่อเล่น และอาจมีหลายคนคั่นด้วยจุลภาค) ถ้ามี sheetOwner ให้ถือเป็นข้อมูลหลักว่าใครรับผิดชอบงาน เพราะคนที่ไม่มีบัญชี TaskFlow จะถูกใส่เป็นหัวหน้าโครงการใน assignee แทน ชื่อในวงเล็บหลัง assignee หรือ collaborators คือชื่อเล่นของคนนั้นในชีต เมื่อถามถึงงานของใครด้วยชื่อเล่น ให้นับงานที่ sheetOwner มีชื่อนั้น',
     'tasks.asker คือชื่อ TaskFlow ของคนที่ถามล่าสุด ใช้ตอบคำถามแบบ "งานของฉัน" ถ้าไม่มี asker แปลว่าคนถามยังไม่ได้เชื่อมบัญชี',
     'คุณอ่านข้อมูลได้อย่างเดียว ไม่สามารถสร้างหรือแก้ไขงาน ห้ามอ้างว่าทำสำเร็จ review หมายถึงรอตรวจสอบ ไม่ใช่เสร็จแล้ว in_progress หมายถึงกำลังดำเนินการ ถ้า shownTasks น้อยกว่า totalTasks ให้แจ้งว่าแสดงไม่ครบ',
   ] : [
@@ -112,8 +113,15 @@ export function nameCall(text: string, names: string[]) {
   return null;
 }
 
-type NamedRecord = { id?: unknown; name?: unknown };
-type TaskRecord = { title?: unknown; projectId?: unknown; assigneeId?: unknown; status?: unknown; priority?: unknown; dueDate?: unknown; startDate?: unknown };
+type NamedRecord = { id?: unknown; name?: unknown; excelAlias?: unknown };
+type TaskRecord = { title?: unknown; projectId?: unknown; assigneeId?: unknown; collaboratorIds?: unknown; sheetOwner?: unknown; status?: unknown; priority?: unknown; dueDate?: unknown; startDate?: unknown };
+
+/** "Name (alias)" when the user has an Excel alias, so a question by nickname can be matched. */
+export function personLabel(user: { name?: unknown; excelAlias?: unknown } | undefined) {
+  if (!user || typeof user.name !== 'string') return undefined;
+  const alias = typeof user.excelAlias === 'string' ? user.excelAlias.trim() : '';
+  return alias && alias !== user.name ? `${user.name} (${alias})` : user.name;
+}
 
 /**
  * Builds the JSON task context for a group from the tasks of its linked projects only.
@@ -126,6 +134,7 @@ export function buildGroupTaskContext(snapshot: Record<string, unknown>, project
   if (!projects.length) return null;
   const projectName = new Map(projects.map((project) => [project.id as string, String(project.name ?? '')]));
   const userName = (id: unknown) => users.find((user) => user.id === id)?.name as string | undefined;
+  const label = (id: unknown) => personLabel(users.find((user) => user.id === id));
   const tasks = list<TaskRecord>(STORAGE_KEYS.tasks).filter((task) => typeof task.projectId === 'string' && projectName.has(task.projectId));
   const due = (task: TaskRecord) => (typeof task.dueDate === 'string' && task.dueDate ? task.dueDate : '9999');
   const shown = tasks.slice().sort((a, b) => due(a).localeCompare(due(b))).slice(0, 200);
@@ -137,7 +146,9 @@ export function buildGroupTaskContext(snapshot: Record<string, unknown>, project
     totalTasks: tasks.length,
     shownTasks: shown.length,
     tasks: shown.map((task) => ({
-      title: task.title, project: projectName.get(task.projectId as string), assignee: userName(task.assigneeId),
+      title: task.title, project: projectName.get(task.projectId as string), assignee: label(task.assigneeId),
+      ...(Array.isArray(task.collaboratorIds) && task.collaboratorIds.length ? { collaborators: task.collaboratorIds.map(label).filter(Boolean) } : {}),
+      ...(typeof task.sheetOwner === 'string' && task.sheetOwner ? { sheetOwner: task.sheetOwner } : {}),
       status: task.status, priority: task.priority, dueDate: task.dueDate, startDate: task.startDate,
     })),
   });

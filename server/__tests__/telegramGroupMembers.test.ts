@@ -87,6 +87,19 @@ describe('buildGroupTaskContext', () => {
     expect(buildGroupTaskContext(snapshot, [])).toBeNull();
     expect(buildGroupTaskContext(snapshot, ['gone'])).toBeNull();
   });
+  it('shows the sheet Owner text and each Excel alias so questions by nickname can be answered', () => {
+    const ctx = JSON.parse(buildGroupTaskContext({
+      [STORAGE_KEYS.users]: [{ id: 'u1', name: 'นพดล ใจดี', excelAlias: 'New' }, { id: 'u2', name: 'B', excelAlias: ' ' }],
+      [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One' }],
+      [STORAGE_KEYS.tasks]: [
+        { id: 't1', title: 'shared', projectId: 'p1', assigneeId: 'u1', collaboratorIds: ['u2'], sheetOwner: 'New, Night', status: 'todo' },
+        { id: 't2', title: 'nobody', projectId: 'p1', assigneeId: 'u2', status: 'todo' },
+      ],
+    }, ['p1'])!);
+    expect(ctx.tasks[0]).toMatchObject({ assignee: 'นพดล ใจดี (New)', collaborators: ['B'], sheetOwner: 'New, Night' });
+    expect(ctx.tasks[1]).toEqual({ title: 'nobody', project: 'One', assignee: 'B', status: 'todo' });
+    expect(groupSystemPrompt('g', { hasTasks: true })).toContain('sheetOwner');
+  });
   it('caps task context at 200 tasks sorted by due date', () => {
     const tasks = Array.from({ length: 205 }, (_, i) => ({ id: `t${i}`, title: `t${i}`, projectId: 'p1', status: 'todo', dueDate: i === 0 ? undefined : `2026-12-${String((i % 28) + 1).padStart(2, '0')}` }));
     const ctx = JSON.parse(buildGroupTaskContext({ [STORAGE_KEYS.users]: [], [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One' }], [STORAGE_KEYS.tasks]: tasks }, ['p1'])!);

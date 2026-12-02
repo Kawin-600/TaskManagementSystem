@@ -433,6 +433,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
           dueDate: importedTask.dueDate,
           createdAt: this.getToday(),
           comments: [],
+          ...(importedTask.ownerName?.trim() ? { sheetOwner: importedTask.ownerName.trim().slice(0, 300) } : {}),
         });
         taskCount += 1;
       });
