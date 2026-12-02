@@ -79,6 +79,13 @@ describe('validateProposal', () => {
     expect(items[1].flag).toBeTruthy();
     expect(items[1].n).toBe(0);
   });
+  it('treats empty strings on an update as not mentioned', () => {
+    const { items } = run([{ kind: 'update', project: 'Alpha', ref: 'R5', status: 'completed', start: '', end: '', owner: '', note: '', feature: '', title: '', evidence: ev }]);
+    expect(items).toHaveLength(1);
+    expect(items[0].flag).toBeUndefined();
+    expect(items[0].n).toBe(1);
+    expect((items[0].change as { changes: object }).changes).toEqual({ status: 'completed' });
+  });
   it('fills add defaults', () => {
     const { items } = run([
       { kind: 'add', project: 'alpha', module: 'web', title: 'T', owner: 'som', evidence: ev },

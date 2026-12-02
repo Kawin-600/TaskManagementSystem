@@ -131,6 +131,7 @@ export function validateProposal(
         const given = item[field];
         if (given === undefined || given === null) continue;
         let value = line(given, field === 'note' ? 500 : 300);
+        if (value === '') continue; // an empty string means "not mentioned", same as for adds
         const current = field === 'start' || field === 'end' ? target[field] ?? '' : target[field];
         if (field === 'owner') {
           const owner = canonicalOwner(value, aliases);
