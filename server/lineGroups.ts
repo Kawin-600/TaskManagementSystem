@@ -56,6 +56,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
   const membersShownAt = new Map<string, number>();
   /** Bumped whenever a group's links or identity change; an answer started under an older epoch is dropped. */
   const groupEpochs = new Map<string, number>();
+  /** `groupId:lineUserId` → the TaskFlow user id that asker was linked to at their last question (null: unlinked). */
+  const askerLinks = new Map<string, string | null>();
 
   /** Forgets a group's conversation and invalidates answers that are still being written. */
   function resetGroupConversation(groupId: string) {
@@ -232,6 +234,16 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const registered = isLineUserId(userId) ? members.list(groupId).find((member) => member.id === userId)?.name : undefined;
     const taskflowId = isLineUserId(userId) ? links.get(userId) : undefined;
     const label = lineSpeakerLabel(registered, userId, isLineUserId(userId) ? names.get(userId) : undefined);
+    if (snapshot && isLineUserId(userId)) {
+      // The asker linked or unlinked TaskFlow since their last question here: earlier turns name the old
+      // identity and the AI would repeat it, so the group's conversation starts over.
+      const key = `${groupId}:${userId}`;
+      const link = taskflowId ?? null;
+      if (askerLinks.has(key) && askerLinks.get(key) !== link) history.clear(groupId);
+      askerLinks.delete(key);
+      askerLinks.set(key, link);
+      if (askerLinks.size > 5000) askerLinks.delete(askerLinks.keys().next().value!);
+    }
     history.add(groupId, { role: 'user', content: userTurn(label, prompt) }, now());
     if (!addressed) return;
     const quoteToken = message.quoteToken;

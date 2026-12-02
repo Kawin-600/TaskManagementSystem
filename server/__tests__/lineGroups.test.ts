@@ -296,6 +296,23 @@ describe('LINE group answers', () => {
     expect(api.replies).toHaveLength(2);
   });
 
+  it('starts the conversation over when the asker links or unlinks TaskFlow', async () => {
+    const ai = aiFake();
+    const links = new Map<string, string>();
+    const { service } = await answerSetup(ai, links);
+    const allText = (call: number) => ai.mock.calls[call][0].map((message) => message.content).join('\n');
+    await service.handleEvent(text('บอท คำถามตอนยังไม่เชื่อม'));
+    links.set(U(1), 'u1');
+    await service.handleEvent(text('บอท คำถามหลังเชื่อม'));
+    expect(allText(1)).toContain('(TaskFlow: A)');
+    expect(allText(1)).not.toContain('คำถามตอนยังไม่เชื่อม');
+    await service.handleEvent(text('บอท ถามต่อ'));
+    expect(allText(2)).toContain('คำถามหลังเชื่อม'); // An unchanged link keeps the conversation.
+    links.delete(U(1));
+    await service.handleEvent(text('บอท หลังยกเลิก'));
+    expect(allText(3)).not.toContain('คำถามหลังเชื่อม');
+  });
+
   it('ordinary message is context only', async () => {
     const ai = aiFake();
     const { api, service } = await answerSetup(ai);

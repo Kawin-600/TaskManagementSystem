@@ -201,6 +201,27 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     if (taskflowNames.size > 1000) taskflowNames.delete(taskflowNames.keys().next().value!);
     return name;
   }
+  /** The chat id saved in a personal account file, if any. */
+  async function savedChatId(path: string): Promise<string | undefined> {
+    try {
+      const chatId = JSON.parse(await readFile(path, 'utf8')).chatId;
+      return typeof chatId === 'string' ? chatId : undefined;
+    } catch { return undefined; }
+  }
+  /**
+   * A personal link was made or removed: drop the cached TaskFlow names of these Telegram chats and restart
+   * the conversations of the groups they are in, so the AI neither sees nor repeats the old identity.
+   */
+  async function linkChanged(...chatIds: (string | undefined)[]) {
+    const ids = new Set(chatIds.filter((id): id is string => !!id && /^[1-9]\d{0,15}$/.test(id)).map(Number));
+    if (!ids.size) return;
+    for (const id of ids) taskflowNames.delete(id);
+    await loadGroups();
+    await loadMembers();
+    for (const groupId of groups.keys()) {
+      if (groupMembers.list(groupId, true).some((member) => ids.has(member.id))) resetGroupConversation(groupId);
+    }
+  }
   /** Sends a Markdown answer as Telegram HTML, split into chunks; falls back to plain text if Telegram rejects the HTML. */
   async function sendRich(chatId: number, markdown: string, replyTo?: number) {
     for (const [index, chunk] of splitTelegramText(markdown).entries()) {
@@ -395,12 +416,14 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||
             !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0) continue;
         await mkdir(storage, { recursive: true, mode: 0o700 });
+        const previousChatId = await savedChatId(request.path);
         const temporary = resolve(storage, `${randomUUID()}.tmp`);
         try {
           await writeFile(temporary, JSON.stringify({ chatId: String(message.chat.id) }), { mode: 0o600, flag: 'wx' });
           await rename(temporary, request.path);
         } finally { await rm(temporary, { force: true }); }
         pending.delete(match[1]);
+        await linkChanged(previousChatId, String(message.chat.id));
       }
       for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
       await saveMembers().catch(() => console.error('Saving Telegram group members failed'));
@@ -684,7 +707,9 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         }
         if (payload?.action === 'clear') {
           for (const [key, request] of pending) if (request.path === accountPath) pending.delete(key);
+          const previousChatId = await savedChatId(accountPath);
           await rm(accountPath, { force: true });
+          await linkChanged(previousChatId);
           return reply(200, { configured: false });
         }
         return reply(400);
