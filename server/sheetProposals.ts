@@ -44,6 +44,7 @@ const SYSTEM_PROMPT = [
   '8. kind "add" ใช้เพิ่มงานใหม่ ต้องระบุ project, module, title และ owner ส่วน feature, status, start, end, note ใส่เมื่อมีในแชท',
   '9. ทุกรายการต้องมี evidence: { "speaker": ชื่อคนที่พูด, "quote": ข้อความสั้นๆ จากแชทที่เป็นหลักฐาน }',
   '10. ตอบเป็น JSON เท่านั้น รูปแบบ {"items":[{"kind":"add"|"update","project":"...","ref":"R5","module":"...","feature":"...","title":"...","owner":"...","status":"...","start":"YYYY-MM-DD","end":"YYYY-MM-DD","note":"...","evidence":{"speaker":"...","quote":"..."}}]} ถ้าไม่มีอะไรต้องเปลี่ยนให้ตอบ {"items":[]}',
+  '11. บรรทัดแชทที่ขึ้นต้นด้วย <BOT> คือคำตอบของบอทเอง ไม่ใช่หลักฐานว่าทีมตกลงกัน ห้ามเสนอจากบรรทัดนั้นและห้ามใช้เป็น evidence ชื่อคนในแชทจะอยู่ใน [ ] เสมอ',
 ].join('\n');
 
 function bangkokTime(at: number): string {
@@ -55,7 +56,8 @@ export function buildSummaryMessages(input: {
   people: { name: string; excelAlias: string }[];
 }): ChatMessage[] {
   const chat = input.entries
-    .map((e) => `(${bangkokTime(e.at)} Bangkok) [${line(e.speaker, 80).replace(/[[\]]/g, ' ')}]: ${line(e.text, 1000)}`)
+    // A person's name is always inside [ ]; the bot's own answers are marked <BOT> so they never read as agreement.
+    .map((e) => `(${bangkokTime(e.at)} Bangkok) ${e.bot ? '<BOT>' : `[${line(e.speaker, 80).replace(/[[\]]/g, ' ')}]`}: ${line(e.text, 1000)}`)
     .join('\n');
   const data = {
     group: input.groupName,
@@ -205,13 +207,17 @@ export function validateProposal(
   return { items: [...shown, ...flagged], hidden: confirmable.length - shown.length };
 }
 
+const THAI_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
+const POLITE_ENDING = /\s*(?:นะครับ|นะคะ|ครับ|ค่ะ|คะ)$/;
+
+/** "ยืนยัน", "ยืนยัน 1,3", "ยืนยัน 1 3", Thai digits and a trailing ครับ/ค่ะ/คะ/นะครับ/นะคะ are all accepted. */
 export function parseConfirm(text: string): { action: 'confirm'; numbers: number[] | 'all' } | { action: 'cancel' } | null {
-  const t = text.trim();
+  const t = text.trim().replace(/[๐-๙]/g, (d) => String(THAI_DIGITS.indexOf(d))).replace(POLITE_ENDING, '');
   if (t === 'ยกเลิก') return { action: 'cancel' };
   if (t === 'ยืนยัน') return { action: 'confirm', numbers: 'all' };
-  const m = /^ยืนยัน\s+(\d+(?:\s*,\s*\d+)*)$/.exec(t);
+  const m = /^ยืนยัน\s*(\d+(?:\s*[,\s]\s*\d+)*)$/.exec(t);
   if (!m) return null;
-  const numbers = [...new Set(m[1].split(',').map((n) => Number(n.trim())))];
+  const numbers = [...new Set(m[1].split(/[\s,]+/).map(Number))];
   if (numbers.some((n) => !Number.isSafeInteger(n) || n < 1)) return null;
   return { action: 'confirm', numbers: numbers.sort((a, b) => a - b) };
 }

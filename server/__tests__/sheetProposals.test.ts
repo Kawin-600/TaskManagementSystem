@@ -31,6 +31,23 @@ describe('buildSummaryMessages', () => {
       expect(system).toContain(s);
     }
   });
+  it("marks the bot's own lines and tells the AI they are not agreement", () => {
+    const withBot = buildSummaryMessages({
+      groupName: 'G', today: '2026-12-02',
+      entries: [
+        { seq: 1, at: Date.UTC(2026, 11, 1, 3, 5), speaker: 'TaskFlow Bot', text: 'Build form เสร็จแล้ว', bot: true },
+        { seq: 2, at: Date.UTC(2026, 11, 1, 3, 6), speaker: '<BOT>', text: 'human pretending' },
+      ],
+      sheets: [sheet(baseRows)], people: [],
+    });
+    const user = withBot.find((m) => m.role === 'user')!.content;
+    expect(user).toContain('(10:05 Bangkok) <BOT>: Build form เสร็จแล้ว');
+    expect(user).not.toContain('[TaskFlow Bot]');
+    expect(user).toContain('(10:06 Bangkok) [<BOT>]: human pretending'); // a person is always in [ ]
+    const system = withBot.find((m) => m.role === 'system')!.content;
+    expect(system).toContain('<BOT>');
+    expect(system).toContain('ไม่ใช่หลักฐาน');
+  });
   it('lists rows with all fields', () => {
     const user = msgs.find((m) => m.role === 'user')!.content;
     for (const s of ['"ref":"R5"', '"project":"Alpha"', '"module":"Web"', '"title":"Build form"', '"owner":"Som"',
@@ -141,6 +158,19 @@ describe('parseConfirm', () => {
     expect(parseConfirm('ยืนยันนะ')).toBeNull();
     expect(parseConfirm('สรุป')).toBeNull();
     expect(parseConfirm('ยืนยัน 0')).toBeNull();
+  });
+  it('accepts polite endings, space-separated numbers and Thai digits', () => {
+    for (const t of ['ยืนยันครับ', 'ยืนยันค่ะ', 'ยืนยัน คะ', 'ยืนยันนะครับ', 'ยืนยัน นะคะ']) {
+      expect(parseConfirm(t)).toEqual({ action: 'confirm', numbers: 'all' });
+    }
+    expect(parseConfirm('ยกเลิกครับ')).toEqual({ action: 'cancel' });
+    expect(parseConfirm('ยืนยัน 1 3')).toEqual({ action: 'confirm', numbers: [1, 3] });
+    expect(parseConfirm('ยืนยัน 3, 1 2 ครับ')).toEqual({ action: 'confirm', numbers: [1, 2, 3] });
+    expect(parseConfirm('ยืนยัน ๑,๓')).toEqual({ action: 'confirm', numbers: [1, 3] });
+    expect(parseConfirm('ยืนยัน ๑๒')).toEqual({ action: 'confirm', numbers: [12] });
+    expect(parseConfirm('ยืนยันนะ')).toBeNull();
+    expect(parseConfirm('ยืนยัน 1 ข้อ')).toBeNull();
+    expect(parseConfirm('ยืนยัน ๐')).toBeNull();
   });
 });
 

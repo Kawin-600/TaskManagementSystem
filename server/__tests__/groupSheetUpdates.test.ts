@@ -224,6 +224,13 @@ describe('confirm', () => {
     expect(seqs(t.log)).toEqual([]);
   });
 
+  it('accepts a polite confirm with Thai digits separated by spaces', async () => {
+    const t = await setup();
+    await t.summarize();
+    const { items } = expectedItems();
+    expect(await t.confirm('ยืนยัน ๑ ๓ ครับ')).toBe(formatResult({ applied: [items[0], items[2]], skipped: [], refreshed: true }));
+  });
+
   it('rejects out-of-range numbers and keeps the proposal', async () => {
     const t = await setup();
     await t.summarize();
