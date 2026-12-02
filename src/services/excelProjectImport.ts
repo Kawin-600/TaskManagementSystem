@@ -17,7 +17,7 @@ function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
 }
 
-function normalizeStatus(value: unknown): TaskStatus {
+export function normalizeStatus(value: unknown): TaskStatus {
   const status = text(value).toLowerCase();
   if (['done', 'completed', 'complete', 'เสร็จ', 'เสร็จแล้ว'].includes(status)) return 'completed';
   if (['doing', 'in progress', 'in_progress', 'กำลังทำ'].includes(status)) return 'in_progress';

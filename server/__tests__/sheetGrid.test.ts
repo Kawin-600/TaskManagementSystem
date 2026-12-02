@@ -1,0 +1,330 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import * as XLSX from 'xlsx';
+import type { GridRange, SheetGrid } from '../googleSheets';
+import {
+  buildSheetRequests,
+  isoToSerial,
+  parseTaskGrid,
+  serialToIso,
+  type SheetAdd,
+  type SheetUpdate,
+} from '../sheetGrid';
+import { parseProjectExcel } from '../../src/services/excelProjectImport';
+import { applySheetRequests } from './helpers/applySheetRequests';
+
+const SHEET_ID = 7;
+const HEADER = ['ประเภท', 'Module', 'Feature', 'Task', 'Owner', 'Status', 'Start', 'End', 'เพิ่มเติม', '', 'แผนงานละเอียด'];
+const COL = { project: 0, module: 1, feature: 2, title: 3, owner: 4, status: 5, start: 6, end: 7, note: 8 };
+
+const range = (r0: number, r1: number, c0: number, c1: number): GridRange => ({
+  sheetId: SHEET_ID, startRowIndex: r0, endRowIndex: r1, startColumnIndex: c0, endColumnIndex: c1,
+});
+
+// Rows are ragged like the Sheets API returns them (trailing empty cells missing).
+function fixture(): SheetGrid {
+  return {
+    spreadsheetId: 'sheet-1',
+    sheetId: SHEET_ID,
+    title: 'Plan',
+    values: [
+      HEADER,
+      ['Alpha', 'Login', 'Auth', 'Login page', 'Ann', 'Done', 46200, 46210, 'n1', true, 'detail'],
+      ['', '', '', 'Logout', 'Bob', 'Doing', 46211, 46215, '', false],
+      ['', '', '', 'Reset pw', 'Ann', 'Todo', 244550, 46300],
+      ['', 'Report', 'Export', '', 'Cid', 'Review', 46240, 46250],
+      ['', '', '', '', '', '', '', '', '', false],
+      ['', '', 'Charts', 'Bar chart', 'Dee', 'เสร็จ', 46251, 46260],
+      ['Beta', 'Setup', '', 'Install', 'Ann'],
+      ['', '', '', 'Configure', 'Bob', 'review', 46300, 46310],
+    ],
+    merges: [
+      range(1, 7, 0, 1), // ประเภท Alpha
+      range(1, 4, 1, 2), // Module Login
+      range(1, 4, 2, 3), // Feature Auth
+      range(7, 9, 1, 2), // Module Setup
+    ],
+  };
+}
+
+const summary = (grid: SheetGrid) =>
+  parseTaskGrid(grid).rows.map((r) => `${r.project}/${r.module}/${r.title}`);
+
+function update(ref: string, project: string, module: string, title: string, old: SheetUpdate['old'], changes: SheetUpdate['changes']): SheetUpdate {
+  return { kind: 'update', ref, project, module, title, old, changes };
+}
+
+function add(project: string, module: string, title: string, extra: Partial<SheetAdd> = {}): SheetAdd {
+  return {
+    kind: 'add', project, module, feature: '', title, owner: 'Ann', status: 'todo',
+    start: '2026-12-01', end: '2026-12-05', note: '', ...extra,
+  };
+}
+
+const kinds = (requests: object[]) => requests.map((r) => Object.keys(r)[0]);
+const cellsWritten = (requests: object[]) =>
+  (requests as { updateCells?: { range: GridRange } }[])
+    .filter((r) => r.updateCells)
+    .map((r) => [r.updateCells!.range.startRowIndex, r.updateCells!.range.startColumnIndex]);
+
+describe('parseTaskGrid', () => {
+  it('parseTaskGrid carries project and module down', () => {
+    const parsed = parseTaskGrid(fixture());
+    expect(parsed.columns).toEqual(COL);
+    expect(parsed.rows.map((r) => [r.ref, r.project, r.module, r.title])).toEqual([
+      ['R2', 'Alpha', 'Login', 'Login page'],
+      ['R3', 'Alpha', 'Login', 'Logout'],
+      ['R4', 'Alpha', 'Login', 'Reset pw'],
+      ['R5', 'Alpha', 'Report', 'Export'],
+      ['R7', 'Alpha', 'Report', 'Bar chart'],
+      ['R8', 'Beta', 'Setup', 'Install'],
+      ['R9', 'Beta', 'Setup', 'Configure'],
+    ]);
+    expect(parsed.rows[0]).toEqual({
+      row: 1, ref: 'R2', project: 'Alpha', module: 'Login', feature: 'Auth', featureMerged: true, title: 'Login page',
+      owner: 'Ann', status: 'completed', start: '2026-06-27', end: '2026-07-07', note: 'n1',
+    });
+    expect(parsed.rows[5]).toMatchObject({ status: 'todo', start: null, end: null, note: '' });
+  });
+
+  it('parseTaskGrid skips rows without title', () => {
+    const rows = parseTaskGrid(fixture()).rows;
+    expect(rows.find((r) => r.row === 5)).toBeUndefined();
+    // Task blank but Feature present (not from a merge) → Feature is the title.
+    expect(rows.find((r) => r.row === 4)).toMatchObject({ title: 'Export', feature: 'Export', featureMerged: false });
+  });
+
+  it('parseTaskGrid does not use a Feature inherited from a merge as the title', () => {
+    const grid = fixture();
+    grid.values[2][COL.title] = '';
+    const rows = parseTaskGrid(grid).rows;
+    expect(rows.find((r) => r.row === 2)).toBeUndefined();
+  });
+
+  it('parseTaskGrid marks featureMerged', () => {
+    const rows = parseTaskGrid(fixture()).rows;
+    expect(rows.filter((r) => r.featureMerged).map((r) => [r.ref, r.feature])).toEqual([
+      ['R2', 'Auth'], ['R3', 'Auth'], ['R4', 'Auth'],
+    ]);
+  });
+
+  it('parseTaskGrid matches parseProjectExcel', async () => {
+    const grid = fixture();
+    const sheet = XLSX.utils.aoa_to_sheet(grid.values);
+    sheet['!merges'] = grid.merges.map((m) => ({
+      s: { r: m.startRowIndex, c: m.startColumnIndex },
+      e: { r: m.endRowIndex - 1, c: m.endColumnIndex - 1 },
+    }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Plan');
+    const buffer = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const excel = (await parseProjectExcel(buffer)).projects.flatMap((p) =>
+      p.tasks.map((t) => ({ project: p.name, module: t.module, title: t.title, owner: t.ownerName, status: t.status, start: t.startDate, end: t.dueDate })),
+    );
+    const rows = parseTaskGrid(grid).rows;
+    expect(rows.map((r) => ({ project: r.project, module: r.module, title: r.title, owner: r.owner, status: r.status })))
+      .toEqual(excel.map(({ project, module, title, owner, status }) => ({ project, module, title, owner, status })));
+    rows.forEach((r, i) => {
+      if (r.start !== null) expect(r.start).toBe(excel[i].start);
+      if (r.end !== null) expect(r.end).toBe(excel[i].end);
+    });
+    expect(rows.filter((r) => r.start !== null)).toHaveLength(6);
+  });
+});
+
+describe('serial dates', () => {
+  it('converts serials to ISO and back, fixing Buddhist-era years', () => {
+    expect(serialToIso(46227)).toBe('2026-07-24');
+    const be = serialToIso(244550)!;
+    expect(Number(be.slice(0, 4))).toBeLessThan(2400);
+    expect(be).toBe('2026-07-20');
+    expect(isoToSerial('2026-07-24')).toBe(46227);
+    expect(serialToIso('')).toBeNull();
+    expect(serialToIso(undefined)).toBeNull();
+    expect(serialToIso('soon')).toBeNull();
+  });
+});
+
+describe('buildSheetRequests updates', () => {
+  it('buildSheetRequests writes only changed cells of an update', () => {
+    const change = update('R3', 'Alpha', 'Login', 'Logout', { status: 'in_progress', end: '2026-07-12' }, { status: 'completed', end: '2026-07-24' });
+    const { requests, applied, skipped } = buildSheetRequests(fixture(), [change]);
+    expect(applied).toEqual([change]);
+    expect(skipped).toEqual([]);
+    expect(requests).toEqual([
+      { updateCells: { range: range(2, 3, COL.status, COL.status + 1), rows: [{ values: [{ userEnteredValue: { stringValue: 'Done' } }] }], fields: 'userEnteredValue' } },
+      { updateCells: { range: range(2, 3, COL.end, COL.end + 1), rows: [{ values: [{ userEnteredValue: { numberValue: 46227 } }] }], fields: 'userEnteredValue' } },
+    ]);
+    const after = parseTaskGrid(applySheetRequests(fixture(), requests)).rows.find((r) => r.ref === 'R3');
+    expect(after).toMatchObject({ title: 'Logout', status: 'completed', end: '2026-07-24', start: '2026-07-08' });
+  });
+
+  it('buildSheetRequests skips an update whose row shifted', () => {
+    const shifted = applySheetRequests(fixture(), [
+      { insertDimension: { range: { sheetId: SHEET_ID, dimension: 'ROWS', startIndex: 2, endIndex: 3 }, inheritFromBefore: true } },
+      { updateCells: { range: range(2, 3, COL.title, COL.title + 1), rows: [{ values: [{ userEnteredValue: { stringValue: 'Inserted' } }] }], fields: 'userEnteredValue' } },
+    ]);
+    const change = update('R3', 'Alpha', 'Login', 'Logout', { status: 'in_progress' }, { status: 'completed' });
+    const { requests, applied, skipped } = buildSheetRequests(shifted, [change]);
+    expect(requests).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(skipped).toEqual([{ change, reason: 'row_changed' }]);
+  });
+
+  it('buildSheetRequests skips an update whose ref points past the tasks', () => {
+    const change = update('R6', 'Alpha', 'Report', 'Export', {}, { owner: 'Bob' });
+    expect(buildSheetRequests(fixture(), [change]).skipped).toEqual([{ change, reason: 'row_changed' }]);
+  });
+
+  it('buildSheetRequests skips an update whose old value changed', () => {
+    const grid = fixture();
+    grid.values[2][COL.status] = 'Review';
+    const change = update('R3', 'Alpha', 'Login', 'Logout', { status: 'in_progress' }, { status: 'completed' });
+    const other = update('R8', 'Beta', 'Setup', 'Install', { owner: 'Ann', start: '' }, { owner: 'Bob', start: '2026-07-24' });
+    const { requests, applied, skipped } = buildSheetRequests(grid, [change, other]);
+    expect(skipped).toEqual([{ change, reason: 'row_changed' }]);
+    expect(applied).toEqual([other]);
+    expect(cellsWritten(requests)).toEqual([[7, COL.owner], [7, COL.start]]);
+  });
+
+  it('buildSheetRequests skips a feature change on a merged cell', () => {
+    const merged = update('R3', 'Alpha', 'Login', 'Logout', { feature: 'Auth' }, { feature: 'Sessions' });
+    const plain = update('R7', 'Alpha', 'Report', 'Bar chart', { feature: 'Charts' }, { feature: 'Graphs' });
+    const { requests, skipped, applied } = buildSheetRequests(fixture(), [merged, plain]);
+    expect(skipped).toEqual([{ change: merged, reason: 'feature_merged' }]);
+    expect(applied).toEqual([plain]);
+    expect(cellsWritten(requests)).toEqual([[6, COL.feature]]);
+  });
+
+  it('never writes ประเภท, Module or the columns after เพิ่มเติม on an update', () => {
+    const change = update('R2', 'Alpha', 'Login', 'Login page', {}, { title: 'Sign in', owner: 'Bob', note: '', start: '2026-07-01' });
+    const { requests } = buildSheetRequests(fixture(), [change]);
+    expect(cellsWritten(requests)).toEqual([[1, COL.title], [1, COL.owner], [1, COL.start], [1, COL.note]]);
+    const after = applySheetRequests(fixture(), requests);
+    expect(after.values[1]).toEqual(['Alpha', 'Login', 'Auth', 'Sign in', 'Bob', 'Done', 46204, 46210, '', true, 'detail']);
+  });
+});
+
+describe('buildSheetRequests adds', () => {
+  it('buildSheetRequests inserts an add after the module\'s last row', () => {
+    const change = add('Alpha', 'Login', 'Two factor', { feature: '2FA', owner: 'Bob', status: 'in_progress', note: 'soon' });
+    const { requests, applied, skipped } = buildSheetRequests(fixture(), [change]);
+    expect(applied).toEqual([change]);
+    expect(skipped).toEqual([]);
+    expect(kinds(requests).slice(0, 3)).toEqual(['insertDimension', 'unmergeCells', 'mergeCells']);
+    expect(requests[0]).toEqual({
+      insertDimension: { range: { sheetId: SHEET_ID, dimension: 'ROWS', startIndex: 4, endIndex: 5 }, inheritFromBefore: true },
+    });
+    // Module Login ended at the insert index → extended. ประเภท Alpha already spans it (Google grows it).
+    expect(requests[1]).toEqual({ unmergeCells: { range: range(1, 4, 1, 2) } });
+    expect(requests[2]).toEqual({ mergeCells: { range: range(1, 5, 1, 2), mergeType: 'MERGE_ALL' } });
+    const written = cellsWritten(requests);
+    expect(written.every(([r]) => r === 4)).toBe(true);
+    expect(written.map(([, c]) => c)).toEqual([COL.feature, COL.title, COL.owner, COL.status, COL.start, COL.end, COL.note]);
+
+    const after = applySheetRequests(fixture(), requests);
+    expect(after.values[4][COL.project] ?? '').toBe('');
+    expect(after.values[4][COL.module] ?? '').toBe('');
+    expect(after.values[4].slice(COL.feature)).toEqual(['2FA', 'Two factor', 'Bob', 'Doing', isoToSerial('2026-12-01'), isoToSerial('2026-12-05'), 'soon']);
+    expect(parseTaskGrid(after).rows.find((r) => r.row === 4)).toMatchObject({
+      ref: 'R5', project: 'Alpha', module: 'Login', feature: '2FA', featureMerged: false, title: 'Two factor', owner: 'Bob',
+      status: 'in_progress', start: '2026-12-01', end: '2026-12-05', note: 'soon',
+    });
+    expect(summary(after)).toEqual([
+      'Alpha/Login/Login page', 'Alpha/Login/Logout', 'Alpha/Login/Reset pw', 'Alpha/Login/Two factor',
+      'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Beta/Setup/Install', 'Beta/Setup/Configure',
+    ]);
+  });
+
+  it('extends the ประเภท merge when adding to the project\'s last module', () => {
+    const change = add('Alpha', 'Report', 'Pie chart');
+    const { requests } = buildSheetRequests(fixture(), [change]);
+    expect(requests.slice(0, 3)).toEqual([
+      { insertDimension: { range: { sheetId: SHEET_ID, dimension: 'ROWS', startIndex: 7, endIndex: 8 }, inheritFromBefore: true } },
+      { unmergeCells: { range: range(1, 7, 0, 1) } },
+      { mergeCells: { range: range(1, 8, 0, 1), mergeType: 'MERGE_ALL' } },
+    ]);
+    const after = applySheetRequests(fixture(), requests);
+    expect(summary(after).slice(5)).toEqual(['Alpha/Report/Pie chart', 'Beta/Setup/Install', 'Beta/Setup/Configure']);
+  });
+
+  it('buildSheetRequests adds a new module at the project\'s end with Module filled', () => {
+    const change = add('Alpha', 'Billing', 'Invoices');
+    const { requests } = buildSheetRequests(fixture(), [change]);
+    expect(requests[0]).toEqual({
+      insertDimension: { range: { sheetId: SHEET_ID, dimension: 'ROWS', startIndex: 7, endIndex: 8 }, inheritFromBefore: true },
+    });
+    expect(cellsWritten(requests)).toContainEqual([7, COL.module]);
+    expect(cellsWritten(requests)).not.toContainEqual([7, COL.project]);
+    const after = applySheetRequests(fixture(), requests);
+    expect(after.values[7][COL.module]).toBe('Billing');
+    expect(summary(after).slice(3)).toEqual([
+      'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Alpha/Billing/Invoices', 'Beta/Setup/Install', 'Beta/Setup/Configure',
+    ]);
+  });
+
+  it('buildSheetRequests orders inserts bottom-up', () => {
+    const changes = [
+      add('Alpha', 'Login', 'L1'),
+      add('Beta', 'Setup', 'S1'),
+      add('Alpha', 'Report', 'R1'),
+    ];
+    const { requests, applied } = buildSheetRequests(fixture(), changes);
+    expect(applied).toEqual(changes);
+    const inserts = (requests as { insertDimension?: { range: { startIndex: number } } }[])
+      .filter((r) => r.insertDimension).map((r) => r.insertDimension!.range.startIndex);
+    expect(inserts).toEqual([9, 7, 4]);
+    expect(summary(applySheetRequests(fixture(), requests))).toEqual([
+      'Alpha/Login/Login page', 'Alpha/Login/Logout', 'Alpha/Login/Reset pw', 'Alpha/Login/L1',
+      'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Alpha/Report/R1',
+      'Beta/Setup/Install', 'Beta/Setup/Configure', 'Beta/Setup/S1',
+    ]);
+  });
+
+  it('keeps input order for adds at the same position, existing module before new modules', () => {
+    const changes = [
+      add('Alpha', 'Billing', 'B1'),
+      add('Alpha', 'Report', 'R1'),
+      add('Alpha', 'Billing', 'B2'),
+      add('Alpha', 'Report', 'R2'),
+      add('Alpha', 'Audit', 'A1'),
+    ];
+    const { requests } = buildSheetRequests(fixture(), changes);
+    const after = applySheetRequests(fixture(), requests);
+    expect(summary(after).slice(3)).toEqual([
+      'Alpha/Report/Export', 'Alpha/Report/Bar chart', 'Alpha/Report/R1', 'Alpha/Report/R2',
+      'Alpha/Billing/B1', 'Alpha/Billing/B2', 'Alpha/Audit/A1', 'Beta/Setup/Install', 'Beta/Setup/Configure',
+    ]);
+  });
+
+  it('applies updates at their original rows when adds are inserted above them', () => {
+    const changes = [
+      add('Alpha', 'Login', 'L1'),
+      update('R9', 'Beta', 'Setup', 'Configure', { owner: 'Bob' }, { owner: 'Cid' }),
+    ];
+    const { requests } = buildSheetRequests(fixture(), changes);
+    expect(kinds(requests)[0]).toBe('updateCells');
+    const rows = parseTaskGrid(applySheetRequests(fixture(), requests)).rows;
+    expect(rows.find((r) => r.title === 'Configure')).toMatchObject({ owner: 'Cid' });
+    expect(rows.find((r) => r.title === 'L1')).toMatchObject({ owner: 'Ann' });
+  });
+
+  it('buildSheetRequests skips an add for a project not in the sheet', () => {
+    const change = add('Gamma', 'Login', 'X');
+    const { requests, applied, skipped } = buildSheetRequests(fixture(), [change]);
+    expect(requests).toEqual([]);
+    expect(applied).toEqual([]);
+    expect(skipped).toEqual([{ change, reason: 'project_missing' }]);
+  });
+});
+
+describe('applySheetRequests helper', () => {
+  it('shifts merges at/after an insert and grows merges that contain it', () => {
+    const grid = applySheetRequests(fixture(), [
+      { insertDimension: { range: { sheetId: SHEET_ID, dimension: 'ROWS', startIndex: 2, endIndex: 4 }, inheritFromBefore: true } },
+    ]);
+    expect(grid.merges).toEqual([range(1, 9, 0, 1), range(1, 6, 1, 2), range(1, 6, 2, 3), range(9, 11, 1, 2)]);
+    expect(grid.values[2]).toEqual([]);
+    expect(grid.values[4][COL.title]).toBe('Logout');
+  });
+});
