@@ -96,8 +96,10 @@ describe('buildGroupTaskContext', () => {
         { id: 't2', title: 'nobody', projectId: 'p1', assigneeId: 'u2', status: 'todo' },
       ],
     }, ['p1'])!);
-    expect(ctx.tasks[0]).toMatchObject({ assignee: 'นพดล ใจดี (New)', collaborators: ['B'], sheetOwner: 'New, Night' });
+    expect(ctx.tasks[0]).toEqual({ title: 'shared', project: 'One', sheetOwner: 'New, Night', status: 'todo' });
     expect(ctx.tasks[1]).toEqual({ title: 'nobody', project: 'One', assignee: 'B', status: 'todo' });
+    expect(JSON.parse(buildGroupTaskContext({ [STORAGE_KEYS.users]: [{ id: 'u1', name: 'นพดล ใจดี', excelAlias: 'New' }], [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One' }], [STORAGE_KEYS.tasks]: [{ id: 'x', title: 'x', projectId: 'p1', assigneeId: 'u1', collaboratorIds: ['u1'] }] }, ['p1'], 'u1')!))
+      .toMatchObject({ asker: 'นพดล ใจดี (New)', tasks: [{ assignee: 'นพดล ใจดี (New)', collaborators: ['นพดล ใจดี (New)'] }] });
     expect(ctx.tasksPerSheetOwner).toEqual({ New: 1, Night: 1 });
     expect(groupSystemPrompt('g', { hasTasks: true })).toContain('sheetOwner');
   });
