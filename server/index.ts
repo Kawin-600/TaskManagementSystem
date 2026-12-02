@@ -1,7 +1,6 @@
 ﻿import express from 'express';
 import { MongoClient } from 'mongodb';
-import { LocalStorageRepository } from '../src/services/workspaceRepository';
-import { STORAGE_KEYS } from '../src/config/appConfig';
+import { createWorkspaceQueue } from './workspaceQueue';
 import { deepseekAssistant } from './deepseekAssistant';
 import { taskNotifications } from './taskNotifications';
 import { oneDriveImport } from './oneDriveImport';
@@ -14,33 +13,15 @@ const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:2
 await client.connect();
 const store = new MongoWorkspaceStore(client.db(process.env.MONGODB_DB || 'taskflow'));
 await store.initialize();
-const keys = [STORAGE_KEYS.users, STORAGE_KEYS.projects, STORAGE_KEYS.tasks, STORAGE_KEYS.milestones];
 const methods = new Set(['loadAll', 'updateExcelAlias', 'createProject', 'updateProject', 'updateProjectMembers', 'deleteProject', 'importProjects', 'createTask', 'updateTask', 'deleteTask', 'addComment', 'submitTask', 'returnTask', 'saveCollaboratorDetail', 'createMilestone', 'updateMilestone', 'deleteMilestone', 'createUser', 'updateUserRole', 'deleteUser', 'resetSampleData']);
-let queue = Promise.resolve();
+const runWorkspace = createWorkspaceQueue(store);
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
-  const work = queue.then(async () => {
-    const saved = await store.load();
-    const values = new Map(Object.entries(saved).map(([key, value]) => [key, JSON.stringify(value)]));
-    // The existing domain repository uses the Storage interface; each request gets
-    // an isolated in-memory copy, committed only after the operation succeeds.
-    globalThis.localStorage = {
-      get length() { return values.size; },
-      clear: () => values.clear(),
-      getItem: (key) => values.get(key) ?? null,
-      key: (index) => Array.from(values.keys())[index] ?? null,
-      removeItem: (key) => { values.delete(key); },
-      setItem: (key, value) => { values.set(key, String(value)); },
-    };
-    const repository = new LocalStorageRepository();
+  runWorkspace(async (repository) => {
     const operation = (repository as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
-    const result = await operation.apply(repository, req.body.args);
-    const persisted = Object.fromEntries(keys.flatMap((key) => values.has(key) ? [[key, JSON.parse(values.get(key)!)]] : []));
-    if (JSON.stringify(persisted) !== JSON.stringify(saved)) await store.save(persisted);
-    res.json({ result: result ?? null });
-  });
-  queue = work.catch((error: unknown) => {
+    return operation.apply(repository, req.body.args);
+  }).then((result) => { res.json({ result: result ?? null }); }, (error: unknown) => {
     console.error('Workspace request failed:', error);
     if (!res.headersSent) res.status(500).json({ error: error instanceof Error ? error.message : 'Database error' });
   });

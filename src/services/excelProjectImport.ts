@@ -1,10 +1,21 @@
 import { formatDateObj, getTodayStr } from '../domain/dates';
-import type { ImportProjectInput, TaskStatus } from '../types/models';
+import type { ImportProjectInput, ImportProjectTaskInput, TaskStatus, User } from '../types/models';
 
 type ExcelRow = Record<string, unknown>;
 
 export function splitOwnerNames(value?: string): string[] {
   return (value ?? '').split(/[,;\/\n\r]+/).map((name) => name.trim()).filter(Boolean);
+}
+
+/** Maps sheet Owner names to users by Excel alias; unknown or ambiguous aliases fall back to `fallbackUserId`. */
+export function assignImportedOwners(tasks: ImportProjectTaskInput[], users: User[], fallbackUserId: string): ImportProjectTaskInput[] {
+  return tasks.map((task) => {
+    const owners = splitOwnerNames(task.ownerName).map((owner) => {
+      const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
+      return matches.length === 1 ? matches[0].id : fallbackUserId;
+    });
+    return { ...task, assigneeId: owners[0] ?? fallbackUserId, collaboratorIds: owners.slice(1) };
+  });
 }
 
 export interface ExcelProjectPreview {

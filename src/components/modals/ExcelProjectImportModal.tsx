@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { AlertCircle, FileSpreadsheet, Link2, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
-import { parseProjectExcel, splitOwnerNames, type ExcelProjectPreview } from '../../services/excelProjectImport';
+import { assignImportedOwners, parseProjectExcel, splitOwnerNames, type ExcelProjectPreview } from '../../services/excelProjectImport';
 import { Modal } from '../ui/Modal';
 import { readGoogleSheetLinks, saveGoogleSheetLinks, type GoogleSheetLink } from '../../services/googleSheetLinks';
 
@@ -43,11 +43,11 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
 
   const showPreview = (parsed: ExcelProjectPreview, name: string) => {
       const assignments: Record<string, string> = {};
-      for (const project of parsed.projects) for (const task of project.tasks) {
-        for (const owner of splitOwnerNames(task.ownerName)) {
-          const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
-          assignments[owner] = matches.length === 1 ? matches[0].id : currentUser?.id ?? '';
-        }
+      for (const project of parsed.projects) {
+        assignImportedOwners(project.tasks, users, currentUser?.id ?? '').forEach((assigned, index) => {
+          const ids = [assigned.assigneeId, ...(assigned.collaboratorIds ?? [])];
+          splitOwnerNames(project.tasks[index].ownerName).forEach((owner, position) => { assignments[owner] = ids[position] ?? ''; });
+        });
       }
       setOwnerAssignments(assignments);
       setPreview(parsed);
@@ -137,13 +137,7 @@ export function ExcelProjectImportModal({ isOpen, onClose, automatic = false, on
       if (new Set(projects.map((project) => project.name.trim().toLocaleLowerCase())).size !== projects.length) throw new Error('พบชื่อโปรเจคซ้ำระหว่างลิงก์ กรุณาเลือกลิงก์ทีละรายการ');
       if (sync) {
         if (!currentUser) throw new Error('กรุณาเข้าสู่ระบบ');
-        const result = await importProjects({ projects: projects.map((project) => ({ ...project, tasks: project.tasks.map((task) => {
-          const owners = splitOwnerNames(task.ownerName).map((owner) => {
-            const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
-            return matches.length === 1 ? matches[0].id : currentUser.id;
-          });
-          return { ...task, assigneeId: owners[0] ?? currentUser.id, collaboratorIds: owners.slice(1) };
-        }) })), supervisorId: currentUser.id, sourceName: 'Google Sheets', syncSheets: true });
+        const result = await importProjects({ projects: projects.map((project) => ({ ...project, tasks: assignImportedOwners(project.tasks, users, currentUser.id) })), supervisorId: currentUser.id, sourceName: 'Google Sheets', syncSheets: true });
         if (!result) throw new Error('อัปเดตข้อมูลไม่สำเร็จ');
         if (automatic) { onSyncSuccess?.(); onClose(); }
         return;
