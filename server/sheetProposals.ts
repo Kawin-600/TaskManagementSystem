@@ -47,6 +47,7 @@ const SYSTEM_PROMPT = [
   '6. owner ต้องใช้ excelAlias ตามรายชื่อ people เท่านั้น ถ้ามีหลายคนให้คั่นด้วย ", "',
   '7. kind "update" ใช้แก้งานที่มีอยู่ ต้องระบุ project และ ref ใส่เฉพาะฟิลด์ที่เปลี่ยน (title, owner, status, start, end, note, feature) ห้ามใส่ module',
   '8. kind "add" ใช้เพิ่มงานใหม่ ต้องระบุ project, module, title และ owner ส่วน feature, status, start, end, note ใส่เมื่อมีในแชท',
+  '8.0 หนึ่งรายการ add = หนึ่ง Task ถ้า Feature เดียวมีหลาย Task ให้เสนอ add แยกทีละ Task และใส่ feature เดียวกันทุกรายการ ห้ามใช้ชื่อ Feature เป็น title เมื่อแชทระบุ Task ไว้ เช่น "Module ใหม่ Pay มี feature หน้าการเงิน task: ตั้งค่า, สรุปยอด ให้ Som" = add 2 รายการ {module:"Pay",feature:"หน้าการเงิน",title:"ตั้งค่า",owner:"Som"} และ {module:"Pay",feature:"หน้าการเงิน",title:"สรุปยอด",owner:"Som"}',
   '8.1 kind "delete" ใช้ลบงานที่มีอยู่ ต้องระบุ project และ ref ใช้เฉพาะเมื่อในแชทสั่งลบหรือบอกว่าไม่เอางานนั้นแล้วอย่างชัดเจน',
   '8.2 ถ้าขอย้ายงานไป Module อื่น (หรือบอกว่าไม่เอาไว้ใน Module เดิมแล้วระบุ Module ใหม่) ให้เสนอ delete แถวเดิม คู่กับ add ใน Module ใหม่ โดยคง feature, title, owner, status, start, end, note เดิมไว้ ถ้าไม่ได้บอก Module ปลายทางห้ามเดา ให้ใส่ใน add เป็น module ว่าง',
   '9. ทุกรายการต้องมี evidence: { "speaker": ชื่อคนที่พูด, "quote": ข้อความสั้นๆ จากแชทที่เป็นหลักฐาน }',
@@ -186,7 +187,7 @@ export function validateProposal(
         realChange = true;
       }
       if (!realChange && problems.length === 0) {
-        if (same.length) unchanged.push({ about: `${target.project} / ${target.module}: ${target.title}`, reason: same.join(', '), evidence });
+        if (same.length) unchanged.push({ about: where(target.project, target.module, target.feature, target.title), reason: same.join(', '), evidence });
         continue;
       }
       change = {
@@ -207,7 +208,7 @@ export function validateProposal(
       const existing = projectRows.find((r) => key(r.module) === key(moduleGiven));
       const module = existing ? existing.module : moduleGiven;
       if (module && hasTask(projectRows, { project: projectName, module, title, feature: line(item.feature, 300) })) { // already in the sheet
-        unchanged.push({ about: `${projectName} / ${module}: ${title}`, reason: SKIP_TEXT.already_exists, evidence });
+        unchanged.push({ about: where(projectName, module, line(item.feature, 300), title), reason: SKIP_TEXT.already_exists, evidence });
         continue;
       }
       if (!module) problems.push('ไม่ระบุ Module');
@@ -276,19 +277,25 @@ export function parseConfirm(text: string): { action: 'confirm'; numbers: number
   return { action: 'confirm', numbers: numbers.sort((a, b) => a - b) };
 }
 
+/** "project / module / feature: title", leaving out a blank Feature or one that is the title (a row with no Task text). */
+function where(project: string, module: string, feature: string, title: string): string {
+  const showFeature = feature.trim() !== '' && key(feature) !== key(title);
+  return `${project} / ${module}${showFeature ? ` / ${feature}` : ''}: ${title}`;
+}
+
 function describeItem(item: ProposalItem): string {
   const c = item.change;
   if (c.kind === 'delete') {
     const owner = c.snapshot.owner ? ` (${c.snapshot.owner})` : '';
-    return `[ลบ] ${c.project} / ${c.module}: ${c.title}${owner} (${c.ref})`;
+    return `[ลบ] ${where(c.project, c.module, c.snapshot.feature, c.title)}${owner} (${c.ref})`;
   }
   if (c.kind === 'add') {
     const owner = c.owner ? ` (${c.owner})` : '';
-    return `[เพิ่ม] ${c.project} / ${c.module}: ${c.title}${owner} ${c.status} ${c.start} → ${c.end}`;
+    return `[เพิ่ม] ${where(c.project, c.module, c.feature, c.title)}${owner} ${c.status} ${c.start} → ${c.end}`;
   }
   const edits = (Object.keys(c.changes) as TaskField[])
     .map((f) => `${FIELD_LABEL[f]}: ${c.old[f] || '(ว่าง)'} → ${c.changes[f] || '(ว่าง)'}`).join(', ');
-  return `[แก้] ${c.project} / ${c.module}: ${c.title} (${c.ref})${edits ? ` ${edits}` : ''}`;
+  return `[แก้] ${where(c.project, c.module, c.snapshot.feature, c.title)} (${c.ref})${edits ? ` ${edits}` : ''}`;
 }
 
 const evidenceText = (item: ProposalItem) =>
