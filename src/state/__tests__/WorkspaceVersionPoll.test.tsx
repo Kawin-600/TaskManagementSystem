@@ -115,6 +115,27 @@ describe('WorkspaceProvider follows the server data version', () => {
     expect(loadAll).toHaveBeenCalledTimes(1);
   });
 
+  it('a failed load does not record the version, so the next check loads again', async () => {
+    const before = await mount();
+    renameStored('Saved meanwhile');
+    version = 'v2';
+    const loadAll = vi.spyOn(repo, 'loadAll').mockRejectedValueOnce(new Error('network'));
+    await act(async () => { screen.getByText('act').click(); }); // own action: version read ok, then loadAll fails
+    await waitFor(() => expect(loadAll).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('t101')).toHaveTextContent(before);
+    await focus(); // same version v2, but the screen never showed it
+    await waitFor(() => expect(screen.getByTestId('t101')).toHaveTextContent('Saved meanwhile'));
+  });
+
+  it('a failed first version read does not turn polling off', async () => {
+    fetchVersion.mockRejectedValueOnce(new Error('500'));
+    await mount();
+    renameStored('Changed by the bot');
+    version = 'v2';
+    await focus();
+    await waitFor(() => expect(screen.getByTestId('t101')).toHaveTextContent('Changed by the bot'));
+  });
+
   it('stops polling when the endpoint is missing', async () => {
     version = undefined;
     await mount();

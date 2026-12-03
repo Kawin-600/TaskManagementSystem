@@ -108,6 +108,9 @@ async function fetchServerVersion(): Promise<string | null | undefined> {
   return undefined;
 }
 
+/** Stands for "not known": never equal to a version the server sends, so the next check reloads. */
+const UNKNOWN_VERSION = '\u0000unknown';
+
 /** A dialog is open or a field has focus: reloading now could wipe what the user is typing. */
 function userIsBusy(): boolean {
   if (document.querySelector('[role="dialog"]')) return true;
@@ -176,34 +179,44 @@ export function WorkspaceProvider({
     }
   }, [showToast, users]);
 
-  // The version of the data on screen. Read before each load, so a save in between causes one more reload, never a missed one.
-  const shownVersion = useRef<string | null | undefined>(undefined);
-  const readVersion = useCallback(async () => {
-    try { return await fetchVersion(); } catch { return shownVersion.current; }
+  // The version of the data on screen. It is read before each load and recorded only once that load is shown, so a save
+  // in between causes one more reload, and a failed load or version read is retried by the next check.
+  const shownVersion = useRef<string | null>(UNKNOWN_VERSION);
+  const endpointMissing = useRef(false);
+  const readVersion = useCallback(async (): Promise<string | null> => {
+    try {
+      const version = await fetchVersion();
+      if (version === undefined) {
+        endpointMissing.current = true;
+        return UNKNOWN_VERSION;
+      }
+      return version;
+    } catch {
+      return UNKNOWN_VERSION;
+    }
   }, [fetchVersion]);
 
   const reload = useCallback(async () => {
-    shownVersion.current = await readVersion();
+    const version = await readVersion();
     const snap = await repository.loadAll();
     setUsers(snap.users);
     setProjects(snap.projects);
     setTasks(snap.tasks);
     setMilestones(snap.milestones);
-  }, [repository]);
+    shownVersion.current = version;
+  }, [repository, readVersion]);
 
   useEffect(() => {
     let active = true;
     readVersion()
-      .then((version) => {
-        shownVersion.current = version;
-        return repository.loadAll();
-      })
-      .then((snap) => {
+      .then(async (version) => ({ version, snap: await repository.loadAll() }))
+      .then(({ version, snap }) => {
         if (!active) return;
         setUsers(snap.users);
         setProjects(snap.projects);
         setTasks(snap.tasks);
         setMilestones(snap.milestones);
+        shownVersion.current = version;
       })
       .catch((err) => {
         if (!active) return;
@@ -215,13 +228,13 @@ export function WorkspaceProvider({
     return () => {
       active = false;
     };
-  }, [repository, showToast]);
+  }, [repository, showToast, readVersion]);
 
   // Follow changes saved elsewhere: check the version every 15 s while visible, and when the page is looked at again.
   useEffect(() => {
     if (isLoading) return;
     let active = true;
-    let stopped = shownVersion.current === undefined;
+    let stopped = endpointMissing.current;
     let pending = false;
     let checking = false;
     async function check() {
@@ -231,7 +244,7 @@ export function WorkspaceProvider({
         let version: string | null | undefined;
         try { version = await fetchVersion(); } catch { return; }
         if (!active) return;
-        if (version === undefined) { stopped = true; return; }
+        if (version === undefined) { endpointMissing.current = true; stopped = true; return; }
         if (version !== shownVersion.current) pending = true;
         if (!pending || userIsBusy()) return;
         pending = false;
