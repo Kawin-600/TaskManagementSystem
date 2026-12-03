@@ -37,6 +37,17 @@ describe('createSheetTaskReader', () => {
     expect((await reader.rows(URL_A)).map((r) => r.title)).toEqual(['T1']);
   });
 
+  it('a read in flight when forget runs is not reused afterwards', async () => {
+    let resolve!: (g: SheetGrid) => void;
+    const readTaskSheet = vi.fn().mockImplementationOnce(() => new Promise<SheetGrid>((r) => { resolve = r; })).mockResolvedValue(grid('T2'));
+    const reader = createSheetTaskReader({ sheets: { readTaskSheet } });
+    const first = reader.rows(URL_A);
+    reader.forget('sheetA');
+    resolve(grid('T1'));
+    await first;
+    expect((await reader.rows(URL_A)).map((r) => r.title)).toEqual(['T2']);
+  });
+
   it('forget drops the cache', async () => {
     const readTaskSheet = vi.fn(async () => grid('T1'));
     const reader = createSheetTaskReader({ sheets: { readTaskSheet } });
@@ -67,10 +78,26 @@ describe('loadSheetRows', () => {
     const read = vi.fn(async () => [row('alpha', 'A1'), row('BETA', 'B1'), row('Delta', 'D1')]);
     const map = await loadSheetRows(snapshot, ['p1', 'p2', 'p3', 'p5'], read);
     expect(read).toHaveBeenCalledTimes(1);
-    expect([...map.keys()].sort()).toEqual(['p1', 'p2', 'p5']);
+    expect([...map.keys()].sort()).toEqual(['p1', 'p2']);
     expect(map.get('p1')!.map((r) => r.title)).toEqual(['A1']);
     expect(map.get('p2')!.map((r) => r.title)).toEqual(['B1']);
-    expect(map.get('p5')).toEqual([]);
+  });
+
+  it('leaves out a project with no matching rows, so a renamed project keeps its database tasks', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const map = await loadSheetRows(snapshot, ['p5'], async () => [row('alpha', 'A1')]);
+    expect(map.has('p5')).toBe(false);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('gives up on a slow sheet after the time budget', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = loadSheetRows(snapshot, ['p1'], () => new Promise(() => {}), 4000);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect((await pending).size).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 
   it('leaves out a project whose sheet read fails', async () => {
