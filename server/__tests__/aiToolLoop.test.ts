@@ -11,7 +11,7 @@ const start = [{ role: 'user', content: 'hi' }];
 
 describe('runToolLoop', () => {
   it('returns a plain answer after one call, without tools', async () => {
-    const complete = vi.fn(async () => say('answer'));
+    const complete = vi.fn(async (_m: LoopMessage[], _t: ToolDef[] | undefined, _ms: number) => say('answer'));
     expect(await runToolLoop({ complete, messages: start, tools: [] })).toBe('answer');
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete.mock.calls[0][1]).toBeUndefined();
@@ -50,7 +50,7 @@ describe('runToolLoop', () => {
 
   it('stops on the 45 s deadline and gives each call only the time left', async () => {
     let t = 0;
-    const complete = vi.fn(async (_m: LoopMessage[], tools: ToolDef[] | undefined) => { t += 20_000; return tools ? callTool('echo', '{}') : say('late'); });
+    const complete = vi.fn(async (_m: LoopMessage[], tools: ToolDef[] | undefined, _ms: number) => { t += 20_000; return tools ? callTool('echo', '{}') : say('late'); });
     expect(await runToolLoop({ complete, messages: start, tools: [echo], now: () => t })).toBe('late');
     // rounds at t=0 and t=20 s; at 40 s only 5 s are left, so the final call gets 5 s
     expect(complete.mock.calls.map((c) => c[2])).toEqual([45_000, 25_000, 5_000]);
