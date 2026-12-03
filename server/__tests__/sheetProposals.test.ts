@@ -99,9 +99,19 @@ describe('validateProposal', () => {
       { kind: 'delete', project: 'Alpha', ref: 'R99', evidence: ev },
       { kind: 'update', project: 'Gamma', ref: 'R4', status: 'completed', evidence: ev },
     ]);
-    expect(r.unchanged.map((u) => u.reason)).toEqual(['มีงานนี้ในชีตแล้ว', 'ไม่พบแถว R99 ในโปรเจค Alpha', 'ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้']);
+    expect(r.unchanged.map((u) => u.reason)).toEqual(['มีงานนี้ในชีตแล้ว', 'ไม่พบแถว R99 ในโปรเจค Alpha', 'ไม่พบโปรเจคนี้ในชีตที่บอทอ่านได้']);
     expect(r.unchanged[1].about).toBe('Alpha: R99');
+    expect(r.unchanged[2].about).toBe('โปรเจคที่ไม่พบในชีตที่บอทอ่านได้');
     expect(JSON.stringify(r.unchanged)).not.toContain('Gamma');
+  });
+  it('does not call a linked project with no rows yet unlinked', () => {
+    const withEmpty = { ...ctx, sheets: [{ ...sheet(baseRows), projects: [{ id: 'p1', name: 'Alpha' }, { id: 'p2', name: 'Empty' }] }] };
+    const r = validateProposal(JSON.stringify({ items: [{ kind: 'update', project: 'empty', ref: 'R2', status: 'completed', evidence: ev }] }), withEmpty);
+    expect(r.unchanged).toEqual([{ about: 'Empty', reason: 'ยังไม่มีงานของโปรเจค Empty ในชีต', evidence: ev }]);
+  });
+  it('says no row was given when an update or delete has no ref', () => {
+    const r = run([{ kind: 'update', project: 'Alpha', status: 'completed', evidence: ev }, { kind: 'delete', project: 'Alpha', evidence: ev }]);
+    expect(r.unchanged.map((u) => [u.about, u.reason])).toEqual([['Alpha', 'ไม่ได้ระบุแถว'], ['Alpha', 'ไม่ได้ระบุแถว']]);
   });
   it('keeps a no-change update with a problem as a flagged item', () => {
     const r = run([{ kind: 'update', project: 'Alpha', ref: 'R5', owner: 'Zed', evidence: ev }]);

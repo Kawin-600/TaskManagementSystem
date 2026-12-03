@@ -40,7 +40,7 @@ a short description of the target (project / module: title when known) and the e
 - update with no real change: names the fields that already hold the value, e.g. `สถานะเป็น "completed" อยู่แล้ว`
 - add already in the sheet: `มีงานนี้ในชีตแล้ว`
 - update/delete whose ref is not a row of the project: `ไม่พบแถว R5 ในโปรเจค ลอยกระทง`
-- project not among the group's sheets: `ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้`, described as `โปรเจคที่ไม่ได้ผูกกับกลุ่มนี้`
+- project not among the sheets the bot read: `ไม่พบโปรเจคนี้ในชีตที่บอทอ่านได้`, described as `โปรเจคที่ไม่พบในชีตที่บอทอ่านได้` (a linked project whose sheet has no rows yet: `ยังไม่มีงานของโปรเจค X ในชีต`; an update or delete with no ref: `ไม่ได้ระบุแถว`)
   without echoing the name, title or ref the model wrote, so another group's project names never leak into a reply
   (an existing test guards this)
 

@@ -138,15 +138,20 @@ export function validateProposal(
     const project = line(item.project, 200);
     const sheet = input.sheets.find((s) => s.rows.some((r) => key(r.project) === key(project)));
     if (!sheet) {
-      // The model's project name, title and ref are not echoed: another group's project must never show up here.
       if (item.kind === 'add' || item.kind === 'update' || item.kind === 'delete') {
-        unchanged.push({ about: 'โปรเจคที่ไม่ได้ผูกกับกลุ่มนี้', reason: 'ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้', evidence: evidenceOf(item.evidence) });
+        // A linked project whose sheet has no rows yet is named; any other name the model wrote is not echoed.
+        const linked = input.sheets.flatMap((s) => s.projects).find((p) => key(p.name) === key(project));
+        unchanged.push(linked
+          ? { about: linked.name, reason: `ยังไม่มีงานของโปรเจค ${linked.name} ในชีต`, evidence: evidenceOf(item.evidence) }
+          : { about: 'โปรเจคที่ไม่พบในชีตที่บอทอ่านได้', reason: 'ไม่พบโปรเจคนี้ในชีตที่บอทอ่านได้', evidence: evidenceOf(item.evidence) });
       }
       continue;
     }
     const projectName = sheet.rows.find((r) => key(r.project) === key(project))!.project;
     const evidence = evidenceOf(item.evidence);
-    const missingRow = (ref: string) => unchanged.push({ about: `${projectName}: ${ref}`, reason: `ไม่พบแถว ${ref} ในโปรเจค ${projectName}`, evidence });
+    const missingRow = (ref: string) => unchanged.push(ref
+      ? { about: `${projectName}: ${ref}`, reason: `ไม่พบแถว ${ref} ในโปรเจค ${projectName}`, evidence }
+      : { about: projectName, reason: 'ไม่ได้ระบุแถว', evidence });
     const problems: string[] = [];
     if (!evidence.quote) problems.push('ไม่มีหลักฐานจากแชท');
 

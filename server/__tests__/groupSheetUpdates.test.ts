@@ -158,7 +158,7 @@ describe('summarize', () => {
     for (const text of ['login เสร็จแล้ว', 'เพิ่มงาน remember me ให้ Bob', 'Install ให้ Ann ทำ', 'Login page', 'Install']) expect(user).toContain(text);
     expect(user).not.toContain('Secret task'); // other projects in a shared sheet stay out of reach
     const { items, hidden, unchanged, unsure } = expectedItems(JSON.stringify({ items: [...ITEMS, { kind: 'update', project: 'Gamma', ref: 'R4', status: 'completed', evidence: ev('x') }] }));
-    expect(unchanged).toEqual([{ about: 'โปรเจคที่ไม่ได้ผูกกับกลุ่มนี้', reason: 'ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้', evidence: ev('x') }]);
+    expect(unchanged).toEqual([{ about: 'โปรเจคที่ไม่พบในชีตที่บอทอ่านได้', reason: 'ไม่พบโปรเจคนี้ในชีตที่บอทอ่านได้', evidence: ev('x') }]);
     expect(reply).toBe(formatProposal({ items, hidden, coveredUntil: 3, remaining: 0, dropped: false, noSheet: ['NoSheet'], unchanged, unsure }));
     expect(reply).not.toContain('Gamma');
     expect(seqs(t.log)).toEqual([1, 2, 3]);
