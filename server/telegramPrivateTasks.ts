@@ -19,6 +19,22 @@ function deadline(date: string, today: string) {
 }
 type Button = { text: string; callback_data: string };
 
+export function telegramTaskList(heading: string, entries: string[], pageLabel = '', boldEntries = true) {
+  let text = heading;
+  const entities = [{ type: 'bold', offset: 0, length: heading.split('\n', 1)[0].length }];
+  if (pageLabel) {
+    text += ' · ';
+    entities.push({ type: 'italic', offset: text.length, length: pageLabel.length });
+    text += pageLabel;
+  }
+  for (const entry of entries) {
+    text += '\n\n';
+    if (boldEntries) entities.push({ type: 'bold', offset: text.length, length: entry.split('\n', 1)[0].length });
+    text += entry;
+  }
+  return { text, entities };
+}
+
 export function privateTaskView(snapshot: Record<string, unknown>, userId: string, action: string) {
   const users = snapshot[STORAGE_KEYS.users] as User[];
   const projects = snapshot[STORAGE_KEYS.projects] as Project[];
@@ -43,29 +59,46 @@ export function privateTaskView(snapshot: Record<string, unknown>, userId: strin
     if (page + 1 < pages) nav.push({ text: 'ถัดไป ⟫', callback_data: 'tf:p:' + (page + 1) });
     if (nav.length) rows.push(nav);
     rows.push([cancel]);
-    const text = items.length ? [`งานที่ควรทำก่อน · หน้า ${page + 1}/${pages}`, ...lines].join('\n\n') : 'คุณไม่มีงานที่ยังไม่เสร็จ';
-    return { text, reply_markup: { inline_keyboard: rows } };
+    const list = telegramTaskList(items.length ? 'งานที่ควรทำก่อน' : 'คุณไม่มีงานที่ยังไม่เสร็จ', lines, items.length ? `หน้า ${page + 1}/${pages}` : '');
+    return { ...list, reply_markup: { inline_keyboard: rows } };
   }
   const index = own.findIndex(item => taskKey(item.id) === action.slice(5));
   const task = own[index];
   rows.push([{ text: '← กลับไปรายการ', callback_data: 'tf:p:' + Math.floor(Math.max(0, index) / pageSize) }], [cancel]);
   if (!task) return { text: 'ไม่พบงานนี้ในรายการงานของคุณแล้ว', reply_markup: { inline_keyboard: rows } };
-  const text = telegramTaskDetail(task, `งานของฉัน · ${index + 1}/${own.length}`, projects.find(p => p.id === task.projectId)?.name, users, today);
-  return { text, reply_markup: { inline_keyboard: rows } };
+  const detail = telegramTaskDetail(task, `งานของฉัน · งาน ${index + 1}/${own.length}`, projects.find(p => p.id === task.projectId)?.name, users, today);
+  return { ...detail, reply_markup: { inline_keyboard: rows } };
 }
 
 export function telegramTaskDetail(task: Task, heading: string, projectName: string | undefined, users: User[], today: string) {
-  let text = [
-    heading,
-    task.title.slice(0, 250),
-    'โครงการ · ' + (projectName ?? 'ไม่ระบุ').slice(0, 160),
-    'ผู้รับผิดชอบ · ' + (users.find((u) => u.id === task.assigneeId)?.name ?? 'ยังไม่ระบุ').slice(0, 160),
-    'สถานะ · ' + statusLabels[task.status],
-    'ความสำคัญ · ' + (telegramPriorityLabels[task.priority] ?? 'ไม่ระบุความสำคัญ'),
-    'วันเริ่ม · ' + (task.startDate || 'ไม่ระบุ'),
-    'กำหนดส่ง · ' + deadline(task.dueDate, today),
-    '', 'รายละเอียด', task.description || 'ยังไม่มีรายละเอียด',
-  ].join('\n');
+  const title = task.title.trim().slice(0, 250) || 'ไม่ระบุชื่องาน';
+  let text = heading + '\n\n';
+  const entities = [{ type: 'italic', offset: 0, length: heading.length },
+  { type: 'bold', offset: text.length, length: title.length }];
+  text += title + '\n\n';
+  const fields = [
+    ['โครงการ', (projectName ?? 'ไม่ระบุ').slice(0, 160)],
+    ['โมดูล', (task.module?.trim() || 'ไม่ระบุโมดูล').slice(0, 160)],
+    ['ผู้รับผิดชอบ', (users.find(u => u.id === task.assigneeId)?.name ?? 'ยังไม่ระบุ').slice(0, 160)],
+    ['สถานะ', statusLabels[task.status]],
+    ['ความสำคัญ', telegramPriorityLabels[task.priority] ?? 'ไม่ระบุความสำคัญ'],
+    ['วันเริ่ม', task.startDate || 'ไม่ระบุ'],
+    ['กำหนดส่ง', deadline(task.dueDate, today)],
+  ];
+  for (const [label, value] of fields) {
+    entities.push({ type: 'bold', offset: text.length, length: label.length });
+    text += label + ': ' + value + '\n';
+  }
+  text += '\n';
+  entities.push({ type: 'bold', offset: text.length, length: 'รายละเอียด'.length });
+  text += 'รายละเอียด\n\n' + (task.description || 'ยังไม่มีรายละเอียด');
   if (text.length > 4000) text = text.slice(0, 3980) + '… (ดูต่อใน TaskFlow)';
-  return text;
+  const url = 'http://127.0.0.1:3000/tasks/' + encodeURIComponent(task.id);
+  const label = 'เปิดงานนี้ใน TaskFlow';
+  text += '\n\n';
+  return {
+    text: text + label,
+    entities: [...entities, { type: 'text_link', offset: text.length, length: label.length, url }],
+    link_preview_options: { is_disabled: true },
+  };
 }

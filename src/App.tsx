@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { canAccessAdmin, canManageUsers } from './domain/rbac';
 import { ToastProvider } from './state/ToastContext';
@@ -25,6 +25,7 @@ import { AdminTelegramPage } from './pages/AdminTelegramPage';
 import { TelegramSettingsPage } from './pages/TelegramSettingsPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
+  const taskLink = useMatch('/tasks/:taskId');
   const { currentUser, isLoading } = useAuth();
   if (isLoading) {
     return (
@@ -34,9 +35,19 @@ function ProtectedRoute({ children }: { children: JSX.Element }) {
     );
   }
   if (!currentUser) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" replace state={{ taskId: taskLink?.params.taskId }} />;
   }
   return children;
+}
+
+function LinkedTask() {
+  const { taskId } = useParams();
+  const { visibleTasks, isLoading } = useWorkspace();
+  const navigate = useNavigate();
+  if (isLoading) return <p className="p-6">กำลังโหลดงาน…</p>;
+  const task = visibleTasks.find(item => item.id === taskId);
+  if (!task) return <p className="p-6">ไม่พบงานนี้ในบัญชีของคุณ</p>;
+  return <TaskDetailModal taskId={task.id} onClose={() => navigate('/projects/' + encodeURIComponent(task.projectId), { replace: true })} />;
 }
 
 function AdminRoute({ children }: { children: JSX.Element }) {
@@ -145,6 +156,7 @@ export function AppRoutes({
           }
         >
           <Route path="/" element={<DashboardPage onOpenTaskDetail={handleOpenTaskDetail} />} />
+          <Route path="/tasks/:taskId" element={<LinkedTask />} />
           <Route
             path="/my-tasks"
             element={

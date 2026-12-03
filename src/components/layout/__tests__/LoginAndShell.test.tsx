@@ -40,6 +40,14 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     localStorage.clear();
   });
 
+  it('opens the linked task after login', async () => {
+    const user = userEvent.setup();
+    renderApp(['/tasks/t101']);
+    await user.click(await screen.findByRole('button', { name: /Admin/i }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('location-display')).toHaveTextContent('/tasks/t101');
+  });
+
   it('redirects unauthenticated visits to /login, supports demo quick-login and logout', async () => {
     const user = userEvent.setup();
     renderApp(['/']);

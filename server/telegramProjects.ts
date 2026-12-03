@@ -1,7 +1,7 @@
-import { telegramTaskDetail } from './telegramPrivateTasks';
+import { telegramTaskDetail, telegramTaskList } from './telegramPrivateTasks';
 import { createHash } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
-import { getVisibleProjects, getVisibleTasks } from '../src/domain/rbac';
+import { getVisibleProjects, getVisibleTasks, participatesInTask } from '../src/domain/rbac';
 import type { Project, Task, User } from '../src/types/models';
 
 const key = (value: string) => createHash('sha256').update(value).digest('base64url').slice(0, 16);
@@ -28,7 +28,8 @@ function menu(title: string, entries: { label: string; action: string }[], prefi
   if (back) rows.push([back]);
   rows.push([cancel]);
   const lines = visible.map((entry, i) => `${offset + i + 1}. ${entry.label}`);
-  return { text: [title + ' · หน้า ' + (page + 1) + '/' + pages, ...lines].join('\n\n'), reply_markup: { inline_keyboard: rows } };
+  const list = telegramTaskList(title, lines, `หน้า ${page + 1}/${pages}`, prefix.startsWith('pr:t:'));
+  return { ...list, reply_markup: { inline_keyboard: rows } };
 }
 
 export const projectAction = /^pr:(?:p:\d{1,10}|m:[\w-]{16}:\d{1,10}|t:[\w-]{16}:[\w-]{16}:\d{1,10}|d:[\w-]{16})$/;
@@ -38,12 +39,18 @@ export function projectView(snapshot: Record<string, unknown>, userId: string, a
   const user = users.find(u => u.id === userId);
   if (!user) throw new Error('Account unavailable');
   const allTasks = snapshot[STORAGE_KEYS.tasks] as Task[];
+  const visibleProjects = getVisibleProjects(user, snapshot[STORAGE_KEYS.projects] as Project[]);
+  const visibleTasks = getVisibleTasks(user, visibleProjects, allTasks);
+  const myOpenTasks = visibleTasks.filter(task => task.status !== 'completed' && participatesInTask(task, userId));
   const projectsWithTasks = new Set(allTasks.map(task => task.projectId));
   const projectsWithOpenTasks = new Set(allTasks.filter(task => task.status !== 'completed').map(task => task.projectId));
-  const projects = getVisibleProjects(user, snapshot[STORAGE_KEYS.projects] as Project[])
-    .filter(project => !project.completedSince && (!projectsWithTasks.has(project.id) || projectsWithOpenTasks.has(project.id)))
+  const projectsWithMyOpenTasks = new Set(myOpenTasks.map(task => task.projectId));
+  const projects = visibleProjects
+    .filter(project => !project.completedSince && (!projectsWithTasks.has(project.id) || projectsWithOpenTasks.has(project.id))
+      && projectsWithMyOpenTasks.has(project.id))
     .sort((a, b) => compare(a.name, b.name));
-  const tasks = getVisibleTasks(user, projects, allTasks);
+  const visibleProjectIds = new Set(projects.map(project => project.id));
+  const tasks = myOpenTasks.filter(task => visibleProjectIds.has(task.projectId));
   const [, level, id, moduleId, page] = action.split(':');
   const list = 'pr:p:';
   const home = button('← กลับไปเลือกโปรเจกต์', list + '0');
@@ -88,8 +95,8 @@ export function projectView(snapshot: Record<string, unknown>, userId: string, a
   const heading = projectName + ' › ' + clean(group.name);
   if (selectedTask) {
     const index = group.tasks.indexOf(selectedTask);
-    const text = telegramTaskDetail(selectedTask, `งานในโมดูล ${clean(group.name)} · ${index + 1}/${group.tasks.length}`, project.name, users, today);
-    return { text, reply_markup: { inline_keyboard: [[button('← กลับไปงานในโมดูล', prefix + Math.floor(index / pageSize))], [cancel]] } };
+    const detail = telegramTaskDetail(selectedTask, `งานในโมดูล ${clean(group.name)} · งาน ${index + 1}/${group.tasks.length}`, project.name, users, today);
+    return { ...detail, reply_markup: { inline_keyboard: [[button('← กลับไปงานในโมดูล', prefix + Math.floor(index / pageSize))], [cancel]] } };
   }
   return menu(heading, group.tasks.map(t => ({
     label: `${clean(t.title)}\n   ${status[t.status]} · ${t.dueDate ? 'กำหนดส่ง ' + t.dueDate : 'ไม่มีกำหนดส่ง'}`,

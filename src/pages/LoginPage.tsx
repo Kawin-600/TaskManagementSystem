@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Layers, Lock, Mail, AlertCircle } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -9,6 +9,8 @@ export function LoginPage() {
   const { currentUser, login, loginAsDemoUser } = useAuth();
   const { users } = useWorkspace();
   const navigate = useNavigate();
+  const taskId = useLocation().state?.taskId;
+  const destination = typeof taskId === 'string' && taskId ? '/tasks/' + encodeURIComponent(taskId) : '/';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,7 +18,7 @@ export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (currentUser) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={destination} replace />;
   }
 
   const handleSubmit = async (e: FormEvent) => {
@@ -25,7 +27,7 @@ export function LoginPage() {
     setIsSubmitting(true);
     try {
       await login(email, password);
-      navigate('/', { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');
     } finally {
@@ -38,7 +40,7 @@ export function LoginPage() {
     setIsSubmitting(true);
     try {
       await loginAsDemoUser(userId);
-      navigate('/', { replace: true });
+      navigate(destination, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'เข้าสู่ระบบไม่สำเร็จ');
     } finally {
