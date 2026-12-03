@@ -13,6 +13,14 @@ const MAX_RESULTS = 30;
 const key = (value: unknown) => (typeof value === 'string' ? value.trim().toLocaleLowerCase() : '');
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined);
 
+/** A sheet row as a tool task, under `project`. */
+export function sheetRowTask(project: string, r: SheetTaskRow): ToolTask {
+  return {
+    project, ref: r.ref, module: text(r.module), feature: text(r.feature), title: r.title, owner: text(r.owner),
+    status: r.status, startDate: r.start ?? undefined, dueDate: r.end ?? undefined, note: text(r.note),
+  };
+}
+
 /** The linked projects' tasks: live sheet rows where given, database tasks otherwise. Unlinked projects are never included. */
 export function groupToolTasks(snapshot: Record<string, unknown>, projectIds: string[], sheetRows?: Map<string, SheetTaskRow[]>): ToolTask[] {
   const list = (k: string) => (Array.isArray(snapshot[k]) ? snapshot[k] as Record<string, unknown>[] : []);
@@ -23,12 +31,7 @@ export function groupToolTasks(snapshot: Record<string, unknown>, projectIds: st
     const name = String(project.name ?? '');
     const rows = sheetRows?.get(project.id as string);
     if (rows) {
-      for (const r of rows) {
-        out.push({
-          project: name, ref: r.ref, module: text(r.module), feature: text(r.feature), title: r.title, owner: text(r.owner),
-          status: r.status, startDate: r.start ?? undefined, dueDate: r.end ?? undefined, note: text(r.note),
-        });
-      }
+      out.push(...rows.map((r) => sheetRowTask(name, r)));
       continue;
     }
     for (const t of list(STORAGE_KEYS.tasks).filter((task) => task.projectId === project.id)) {

@@ -106,7 +106,7 @@ async function setup(over: Partial<SheetUpdateDeps> & { aiReply?: string | Error
     }),
     batchUpdate: vi.fn(async (id: string, requests: object[]) => { state[id] = applySheetRequests(state[id], requests); }),
   };
-  const ai = vi.fn(async (_messages: ChatMessage[]) => {
+  const ai = vi.fn(async (_messages: ChatMessage[], _tools?: unknown[]) => {
     const reply = over.aiReply ?? AI_JSON;
     if (reply instanceof Error) throw reply;
     return reply;
@@ -130,6 +130,16 @@ async function setup(over: Partial<SheetUpdateDeps> & { aiReply?: string | Error
 const seqs = (log: GroupChatLog) => log.window(KEY).entries.map((e) => e.seq);
 
 describe('summarize', () => {
+  it('gives the AI read-only tools over the linked sheets', async () => {
+    const t = await setup();
+    await t.summarize();
+    const tools = t.ai.mock.calls[0][1] as { name: string; run(a: object): any }[];
+    expect(tools.map((tool) => tool.name)).toEqual(['search_tasks', 'get_task', 'check_proposal']);
+    const found = tools[0].run({ query: 'login' });
+    expect(found.total).toBeGreaterThan(0);
+    expect(found.tasks[0]).toHaveProperty('ref');
+  });
+
   it('refuses staff and unlinked requesters', async () => {
     const t = await setup();
     expect(await t.summarize(staff)).toBe(TEXT_SUMMARY_NOT_ALLOWED);

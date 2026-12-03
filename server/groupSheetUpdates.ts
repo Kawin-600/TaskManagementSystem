@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import { SheetAccessError, spreadsheetIdFromUrl, type GoogleSheets } from './googleSheets';
 import type { ChatMessage } from './groupChat';
+import { deepSeekComplete, runToolLoop, type ToolDef } from './aiToolLoop';
+import { proposalCheckTool, sheetRowTask, taskTools } from './groupTools';
 import type { GroupChatLog } from './groupChatLog';
 import { buildSheetRequests, hasTask, parseTaskGrid, type SheetAdd, type SheetChange, type SheetTaskRow } from './sheetGrid';
 import {
@@ -41,7 +43,8 @@ const SUMMARY_ROLES = ['admin', 'supervisor'];
 
 export type SheetUpdateRequester = { platformUserId: string; taskflowUserId: string | null };
 export type SheetUpdateDeps = {
-  sheets: GoogleSheets | null; ai?: (messages: ChatMessage[]) => Promise<string>;
+  /** `tools`: read-only tools the AI may call before it answers. */
+  sheets: GoogleSheets | null; ai?: (messages: ChatMessage[], tools?: ToolDef[]) => Promise<string>;
   loadWorkspace: () => Promise<Record<string, unknown>>;
   refresh: (sheetUrl: string, projectIds: string[]) => Promise<void>;
   log: GroupChatLog; now?: () => number;
@@ -190,8 +193,10 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       let validated: ReturnType<typeof validateProposal>;
       try {
         const correction = ctx.correction && before ? { previousProposal: before.shown, speaker: ctx.correction.speaker, request: ctx.correction.request } : undefined;
-        const raw = await ai(buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people, correction }));
-        validated = validateProposal(raw, { sheets: proposalSheets, aliases: people.map((p) => p.excelAlias), today });
+        const checkInput = { sheets: proposalSheets, aliases: people.map((p) => p.excelAlias), today };
+        const tools = [...taskTools(proposalSheets.flatMap((s) => s.rows.map((row) => sheetRowTask(row.project, row)))), proposalCheckTool(checkInput)];
+        const raw = await ai(buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people, correction }), tools);
+        validated = validateProposal(raw, checkInput);
       } catch { return TEXT_APOLOGY; }
       if (generation(ctx.key) !== startGeneration) return TEXT_APOLOGY; // the group was reset meanwhile
 
@@ -378,20 +383,10 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
 /** DeepSeek JSON-mode call used for summaries; undefined without an API key. */
 export function createSummaryAi(apiKey: string | undefined): SheetUpdateDeps['ai'] {
   if (!apiKey) return undefined;
-  return async (messages) => {
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: 'deepseek-flash', messages, response_format: { type: 'json_object' }, thinking: { type: 'disabled' },
-        temperature: 0.2, max_tokens: 4000,
-      }),
-      signal: AbortSignal.timeout(45_000),
-    });
-    if (!response.ok) throw new Error(`AI request failed: ${response.status}`);
-    const body = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
-    const content = body.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || !content.trim()) throw new Error('Empty AI response');
+  const complete = deepSeekComplete(apiKey, { temperature: 0.2, max_tokens: 4000, json: true });
+  return async (messages, tools) => {
+    const content = await runToolLoop({ complete, messages, tools: tools ?? [] });
+    if (!content.trim()) throw new Error('Empty AI response');
     return content;
   };
 }
