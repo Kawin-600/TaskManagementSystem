@@ -185,7 +185,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       const users = list(snapshot, STORAGE_KEYS.users);
       const people = users.flatMap((u) => (str(u.excelAlias).trim() ? [{ name: str(u.name), excelAlias: str(u.excelAlias).trim() }] : []));
       const today = new Date(now() + BANGKOK_OFFSET_MS).toISOString().slice(0, 10);
-      let validated: { items: ProposalItem[]; hidden: number };
+      let validated: ReturnType<typeof validateProposal>;
       try {
         const correction = ctx.correction && before ? { previousProposal: before.shown, speaker: ctx.correction.speaker, request: ctx.correction.request } : undefined;
         const raw = await ai(buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people, correction }));
@@ -201,9 +201,11 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
         proposals.delete(ctx.key);
         // While a proposal was waiting, its chat is still needed: only a summary with nothing open moves the checkpoint.
         if (!before) await deps.log.trimThrough(ctx.key, upToSeq);
-        return withNote(formatNothing(summary));
+        return withNote(formatNothing({ ...summary, unchanged: validated.unchanged, unsure: validated.unsure }));
       }
-      const shown = withNote(formatProposal({ ...summary, items: validated.items, hidden: validated.hidden, dropped: window.dropped }));
+      const shown = withNote(formatProposal({
+        ...summary, items: validated.items, hidden: validated.hidden, dropped: window.dropped, unchanged: validated.unchanged, unsure: validated.unsure,
+      }));
       proposals.set(ctx.key, {
         id: randomUUID(), key: ctx.key, requester: { ...(ctx.correction && before ? before.requester : ctx.requester) }, createdAt: now(), upToSeq,
         items: validated.items, groupName: ctx.groupName, shown,

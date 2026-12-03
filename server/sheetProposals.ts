@@ -14,6 +14,8 @@ export type ProposalItem = {
 
 const MAX_ITEMS = 20;
 const MAX_UNSURE = 10;
+/** Entries shown per "not proposed" section, so a re-summary of written work stays short. */
+const MAX_SECTION = 10;
 const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'review', 'completed'];
 const UPDATE_FIELDS: TaskField[] = ['title', 'owner', 'status', 'start', 'end', 'note', 'feature'];
 const FIELD_LABEL: Record<TaskField, string> = {
@@ -294,9 +296,29 @@ function tail(p: { remaining: number; noSheet: string[] }): string[] {
   return out;
 }
 
+type NotProposedLists = { unchanged?: NotProposed[]; unsure?: NotProposed[] };
+
+/** The "ไม่ต้องแก้" and "บอทไม่แน่ใจ" sections, each after a blank line; nothing for an empty list. */
+function notProposedSections(p: NotProposedLists): string[] {
+  const out: string[] = [];
+  const section = (heading: string, list: NotProposed[] = []) => {
+    if (!list.length) return;
+    out.push('', heading);
+    for (const entry of list.slice(0, MAX_SECTION)) {
+      out.push(`- ${entry.about}`);
+      if (entry.reason) out.push(`  ${entry.reason}`);
+      if (entry.evidence.quote) out.push(`   จาก ${entry.evidence.speaker || '?'}: "${entry.evidence.quote}"`);
+    }
+    if (list.length > MAX_SECTION) out.push(`- และอีก ${list.length - MAX_SECTION} รายการ`);
+  };
+  section('ไม่ต้องแก้:', p.unchanged);
+  section('บอทไม่แน่ใจ (ไม่ได้เสนอ):', p.unsure);
+  return out;
+}
+
 export function formatProposal(p: {
   items: ProposalItem[]; hidden: number; coveredUntil: number; remaining: number; dropped: boolean; noSheet: string[];
-}): string {
+} & NotProposedLists): string {
   const numbered = p.items.filter((i) => i.n > 0);
   const flagged = p.items.filter((i) => i.n === 0);
   const out: string[] = ['สรุปการแก้ไขที่เสนอสำหรับชีต:'];
@@ -311,12 +333,16 @@ export function formatProposal(p: {
     ? 'ตอบกลับบอทว่า "ยืนยัน" เพื่อเขียนทั้งหมดลงชีต, "ยืนยัน 1,3" เพื่อเลือกบางข้อ, "แก้ข้อ 2 ..." เพื่อขอแก้ หรือ "ยกเลิก" (หมดอายุใน 30 นาที)'
     : 'ไม่มีรายการที่ยืนยันได้ ตอบกลับบอทว่า "ยกเลิก" เพื่อปิด');
   if (p.dropped) out.push('หมายเหตุ: ข้อความเก่าบางส่วนถูกลบออกจากบันทึกแล้ว จึงสรุปไม่ครบ');
+  const sections = notProposedSections(p);
+  out.push(...sections);
+  if (sections.length && tail(p).length) out.push('');
   out.push(...tail(p));
   return out.filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 }
 
-export function formatNothing(p: { coveredUntil: number; remaining: number; noSheet: string[] }): string {
-  return ['ไม่พบรายการที่ต้องแก้ในชีตจากแชทที่ผ่านมา', ...tail(p)].join('\n');
+export function formatNothing(p: { coveredUntil: number; remaining: number; noSheet: string[] } & NotProposedLists): string {
+  const sections = notProposedSections(p);
+  return ['ไม่พบรายการที่ต้องแก้ในชีตจากแชทที่ผ่านมา', ...sections, ...(sections.length && tail(p).length ? [''] : []), ...tail(p)].join('\n');
 }
 
 /** skipped[].email is the service-account email, used only for the `no_access` reason. */

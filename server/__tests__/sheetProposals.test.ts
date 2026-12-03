@@ -231,6 +231,30 @@ describe('formatting', () => {
     expect(t).toContain('ถูกลบ');
     expect(formatProposal({ items: [upd], hidden: 0, coveredUntil: 1, remaining: 0, dropped: false, noSheet: [] })).not.toContain('เหลืออีก');
   });
+  const nu = { about: 'Alpha / Web: Build form', reason: 'สถานะเป็น "completed" อยู่แล้ว', evidence: { speaker: 'Ann', quote: 'เสร็จแล้ว' } };
+  const ns = { about: 'Install เสร็จ', reason: 'ไม่แน่ใจว่าหมายถึงแถวไหน', evidence: { speaker: '', quote: '' } };
+  it('formatNothing explains what was not proposed', () => {
+    const t = formatNothing({ coveredUntil: 1, remaining: 0, noSheet: [], unchanged: [nu], unsure: [ns] });
+    expect(t.startsWith('ไม่พบรายการที่ต้องแก้ในชีตจากแชทที่ผ่านมา')).toBe(true);
+    expect(t).toContain('ไม่ต้องแก้:\n- Alpha / Web: Build form\n  สถานะเป็น "completed" อยู่แล้ว\n   จาก Ann: "เสร็จแล้ว"');
+    expect(t).toContain('บอทไม่แน่ใจ (ไม่ได้เสนอ):\n- Install เสร็จ\n  ไม่แน่ใจว่าหมายถึงแถวไหน');
+    expect(t).not.toContain('จาก ?');
+    expect(formatNothing({ coveredUntil: 1, remaining: 0, noSheet: [] })).not.toContain('ไม่ต้องแก้:');
+  });
+  it('lists at most 10 entries per section', () => {
+    const many = Array.from({ length: 13 }, (_, i) => ({ ...nu, about: `X${i}` }));
+    const t = formatNothing({ coveredUntil: 1, remaining: 0, noSheet: [], unchanged: many });
+    expect(t).toContain('- X9');
+    expect(t).not.toContain('- X10');
+    expect(t).toContain('และอีก 3 รายการ');
+  });
+  it('formatProposal adds the sections without numbering them', () => {
+    const t = formatProposal({ items: [upd], hidden: 0, coveredUntil: 1, remaining: 0, dropped: false, noSheet: [], unchanged: [nu] });
+    expect(t).toContain('1. [แก้]');
+    expect(t).toContain('ไม่ต้องแก้:\n- Alpha / Web: Build form');
+    expect(t).not.toContain('2.');
+    expect(t).not.toContain('บอทไม่แน่ใจ');
+  });
   it('formatNothing', () => {
     const t = formatNothing({ coveredUntil: 3, remaining: 4, noSheet: ['Beta'] });
     expect(t).toContain('เหลืออีก 4 ข้อความ');

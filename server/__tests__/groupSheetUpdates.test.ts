@@ -157,12 +157,24 @@ describe('summarize', () => {
     const user = messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
     for (const text of ['login เสร็จแล้ว', 'เพิ่มงาน remember me ให้ Bob', 'Install ให้ Ann ทำ', 'Login page', 'Install']) expect(user).toContain(text);
     expect(user).not.toContain('Secret task'); // other projects in a shared sheet stay out of reach
-    const { items, hidden } = expectedItems();
-    expect(reply).toBe(formatProposal({ items, hidden, coveredUntil: 3, remaining: 0, dropped: false, noSheet: ['NoSheet'] }));
+    const { items, hidden, unchanged, unsure } = expectedItems(JSON.stringify({ items: [...ITEMS, { kind: 'update', project: 'Gamma', ref: 'R4', status: 'completed', evidence: ev('x') }] }));
+    expect(unchanged).toEqual([{ about: 'โปรเจคที่ไม่ได้ผูกกับกลุ่มนี้', reason: 'ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้', evidence: ev('x') }]);
+    expect(reply).toBe(formatProposal({ items, hidden, coveredUntil: 3, remaining: 0, dropped: false, noSheet: ['NoSheet'], unchanged, unsure }));
     expect(reply).not.toContain('Gamma');
     expect(seqs(t.log)).toEqual([1, 2, 3]);
   });
 
+  it('nothing to change says why', async () => {
+    const t = await setup({ aiReply: JSON.stringify({
+      items: [{ kind: 'update', project: 'Alpha', ref: 'R2', status: 'in_progress', evidence: ev('login เสร็จแล้ว') }],
+      skipped: [{ about: 'Install', reason: 'ไม่แน่ใจ', evidence: ev('Install ให้ Ann ทำ') }],
+    }) });
+    const reply = await t.summarize();
+    expect(reply.startsWith('ไม่พบรายการที่ต้องแก้ในชีตจากแชทที่ผ่านมา')).toBe(true);
+    expect(reply).toContain('ไม่ต้องแก้:\n- Alpha / Login: Login page\n  สถานะเป็น "in_progress" อยู่แล้ว');
+    expect(reply).toContain('บอทไม่แน่ใจ (ไม่ได้เสนอ):\n- Install\n  ไม่แน่ใจ');
+    expect(seqs(t.log)).toEqual([]);
+  });
   it('nothing to change moves the checkpoint', async () => {
     const t = await setup({ aiReply: '{"items":[]}' });
     expect(await t.summarize()).toBe(formatNothing({ coveredUntil: 3, remaining: 0, noSheet: ['NoSheet'] }));
@@ -447,7 +459,8 @@ describe('confirm', () => {
     // The next summary proposes only what is still missing: written adds are already in the sheet.
     const again = await t.summarize();
     expect(again).toContain('1. [เพิ่ม] Alpha / Login: T20');
-    expect(again).not.toContain('T19');
+    expect(again).not.toContain('. [เพิ่ม] Alpha / Login: T19'); // written: no longer proposed
+    expect(again).toContain('และอีก 10 รายการ'); // the 20 written adds are only listed up to 10
   });
 
   it('refuses a confirm from a requester who is no longer a supervisor or admin, but lets them cancel', async () => {
