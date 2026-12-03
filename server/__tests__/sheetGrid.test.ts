@@ -167,7 +167,7 @@ describe('buildSheetRequests updates', () => {
     expect(skipped).toEqual([]);
     expect(requests).toEqual([
       { updateCells: { range: range(2, 3, COL.status, COL.status + 1), rows: [{ values: [{ userEnteredValue: { stringValue: 'Done' } }] }], fields: 'userEnteredValue' } },
-      { updateCells: { range: range(2, 3, COL.end, COL.end + 1), rows: [{ values: [{ userEnteredValue: { numberValue: 46227 } }] }], fields: 'userEnteredValue' } },
+      { updateCells: { range: range(2, 3, COL.end, COL.end + 1), rows: [{ values: [{ userEnteredValue: { numberValue: 46227 }, userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'd-mmm' } } }] }], fields: 'userEnteredValue,userEnteredFormat.numberFormat' } },
     ]);
     const after = parseTaskGrid(applySheetRequests(fixture(), requests)).rows.find((r) => r.ref === 'R3');
     expect(after).toMatchObject({ title: 'Logout', status: 'completed', end: '2026-07-24', start: '2026-07-08' });
@@ -269,6 +269,16 @@ describe('buildSheetRequests updates', () => {
 });
 
 describe('buildSheetRequests adds', () => {
+  it('gives the dates of an added row a date format, so a new row does not show 46360', () => {
+    const { requests } = buildSheetRequests(fixture(), [add('Alpha', 'Login', 'Two factor')]);
+    const dateWrites = requests.filter((r: any) => r.updateCells?.rows?.[0]?.values?.[0]?.userEnteredValue?.numberValue !== undefined) as any[];
+    expect(dateWrites).toHaveLength(2);
+    for (const w of dateWrites) {
+      expect(w.updateCells.rows[0].values[0].userEnteredFormat).toEqual({ numberFormat: { type: 'DATE', pattern: 'd-mmm' } });
+      expect(w.updateCells.fields).toBe('userEnteredValue,userEnteredFormat.numberFormat');
+    }
+  });
+
   it('buildSheetRequests inserts an add after the module\'s last row', () => {
     const change = add('Alpha', 'Login', 'Two factor', { feature: '2FA', owner: 'Bob', status: 'in_progress', note: 'soon' });
     const { requests, applied, skipped } = buildSheetRequests(fixture(), [change]);

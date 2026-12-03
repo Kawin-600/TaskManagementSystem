@@ -88,6 +88,8 @@ export function serialToIso(value: unknown): string | null {
   return match ? isoFromParts(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
 }
 
+const DATE_FORMAT = { type: 'DATE', pattern: 'd-mmm' };
+
 export function isoToSerial(iso: string): number {
   const match = ISO_DATE.exec(iso);
   if (!match) throw new Error(`invalid date ${iso}`);
@@ -161,7 +163,8 @@ function cellData(field: TaskField, value: string): object {
     if (!word) throw new Error(`invalid status ${value}`);
     return { userEnteredValue: { stringValue: word } };
   }
-  if (field === 'start' || field === 'end') return { userEnteredValue: { numberValue: isoToSerial(value) } };
+  // A date is a serial number: without a date format a fresh cell shows it as e.g. 46360. d-mmm matches the task sheet.
+  if (field === 'start' || field === 'end') return { userEnteredValue: { numberValue: isoToSerial(value) }, userEnteredFormat: { numberFormat: DATE_FORMAT } };
   return { userEnteredValue: { stringValue: value } };
 }
 
@@ -186,7 +189,8 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
       updateCells: {
         range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: col, endColumnIndex: col + 1 },
         rows: [{ values: [data] }],
-        fields: 'userEnteredValue',
+        // Only the number format beside the value, so the cell keeps its font, colour and borders.
+        fields: 'userEnteredFormat' in data ? 'userEnteredValue,userEnteredFormat.numberFormat' : 'userEnteredValue',
       },
     });
   };

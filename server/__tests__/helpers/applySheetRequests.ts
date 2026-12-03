@@ -70,7 +70,7 @@ export function applySheetRequests(grid: SheetGrid, requests: object[]): SheetGr
     } else if (kind === 'updateCells') {
       const { range, rows, fields } = body;
       checkSheet(range);
-      if (fields !== 'userEnteredValue') throw new Error(`unexpected fields ${fields}`);
+      if (fields !== 'userEnteredValue' && fields !== 'userEnteredValue,userEnteredFormat.numberFormat') throw new Error(`unexpected fields ${fields}`);
       (rows as { values?: { userEnteredValue?: Record<string, unknown> }[] }[]).forEach((row, i) => {
         (row.values ?? []).forEach((cell, j) => {
           const v = cell.userEnteredValue;
