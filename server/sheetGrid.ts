@@ -47,10 +47,15 @@ export function rowSnapshot(row: SheetTaskRow): RowSnapshot {
   return Object.fromEntries(TASK_FIELDS.map((field) => [field, currentValue(row, field)])) as RowSnapshot;
 }
 
-/** True when the rows hold a task with this project, module and title (trimmed, any case). */
-type TaskKey = { project: string; module: string; title: string };
+/**
+ * True when the rows hold a task with this project, module and title (trimmed, any case). When the task has a
+ * Feature, the row's Feature must match too: the same title under another Feature is a different task.
+ */
+type TaskKey = { project: string; module: string; title: string; feature?: string };
 export function hasTask(rows: TaskKey[], task: TaskKey): boolean {
-  return rows.some((r) => sameText(r.project, task.project) && sameText(r.module, task.module) && sameText(r.title, task.title));
+  const feature = (task.feature ?? '').trim();
+  return rows.some((r) => sameText(r.project, task.project) && sameText(r.module, task.module) && sameText(r.title, task.title)
+    && (!feature || sameText(r.feature ?? '', feature)));
 }
 
 const HEADERS: Record<ColumnKey, string> = {

@@ -85,6 +85,11 @@ describe('validateProposal', () => {
     expect(system).toContain('kind "delete"');
     expect(system).toContain('ย้ายงานไป Module อื่น');
   });
+  it('proposes an add with a title that exists under another Feature', () => {
+    const r = run([{ kind: 'add', project: 'Alpha', module: 'Web', feature: 'Signup', title: 'Build form', owner: 'Som', evidence: ev }]);
+    expect(r.items).toHaveLength(1);
+    expect(r.unchanged).toEqual([]);
+  });
   it('drops an add of a task that is already in the sheet', () => {
     expect(run([{ kind: 'add', project: 'alpha', module: 'WEB', title: ' build FORM ', owner: 'Som', evidence: ev }]).items).toEqual([]);
   });

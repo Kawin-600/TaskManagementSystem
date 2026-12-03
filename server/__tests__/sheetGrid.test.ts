@@ -444,6 +444,27 @@ describe('buildSheetRequests duplicate adds', () => {
     expect(summary(applySheetRequests(fixture(), requests)).filter((t) => t.endsWith('/Logout'))).toEqual(['Alpha/Login/Logout', 'Alpha/Report/Logout']);
   });
 
+  it('treats the same title under another Feature as a different task', () => {
+    const other = add('Alpha', 'Login', 'Logout', { feature: 'Billing' });
+    const same = add('Alpha', 'Login', 'logout', { feature: ' auth ' });
+    const { applied, skipped } = buildSheetRequests(fixture(), [other, same]);
+    expect(applied).toEqual([other]);
+    expect(skipped).toEqual([{ change: same, reason: 'already_exists' }]);
+  });
+
+  it('still finds a row whose title came from its Feature', () => {
+    const dup = add('Alpha', 'Report', 'Export', { feature: 'Export' });
+    expect(buildSheetRequests(fixture(), [dup]).skipped).toEqual([{ change: dup, reason: 'already_exists' }]);
+  });
+
+  it('a retried confirm of a feature add does not insert it twice', () => {
+    const change = add('Alpha', 'Login', 'Logout', { feature: 'Billing' });
+    const first = buildSheetRequests(fixture(), [change]);
+    expect(first.applied).toEqual([change]);
+    const once = applySheetRequests(fixture(), first.requests);
+    expect(buildSheetRequests(once, [change]).skipped).toEqual([{ change, reason: 'already_exists' }]);
+  });
+
   it('a retried confirm does not insert the same add twice', () => {
     const change = add('Alpha', 'Login', 'Two factor');
     const once = applySheetRequests(fixture(), buildSheetRequests(fixture(), [change]).requests);

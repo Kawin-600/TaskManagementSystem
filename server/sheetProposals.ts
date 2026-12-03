@@ -206,7 +206,7 @@ export function validateProposal(
       const projectRows = sheet.rows.filter((r) => r.project === projectName);
       const existing = projectRows.find((r) => key(r.module) === key(moduleGiven));
       const module = existing ? existing.module : moduleGiven;
-      if (module && hasTask(projectRows, { project: projectName, module, title })) { // already in the sheet
+      if (module && hasTask(projectRows, { project: projectName, module, title, feature: line(item.feature, 300) })) { // already in the sheet
         unchanged.push({ about: `${projectName} / ${module}: ${title}`, reason: SKIP_TEXT.already_exists, evidence });
         continue;
       }
