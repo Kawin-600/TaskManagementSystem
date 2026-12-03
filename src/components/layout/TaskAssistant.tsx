@@ -8,6 +8,14 @@ import { getThaiStatusName } from '../ui/Badges';
 
 const suggestions = ['วันนี้ครบกำหนดส่งงานอะไร', 'มีงานไหนเกินกำหนด', 'ช่วยวางแผน 7 วัน', 'สรุปงานทีม'];
 
+function renderBoldText(text: string) {
+  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part, index) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4
+      ? <strong key={index}>{part.slice(2, -2)}</strong>
+      : part,
+  );
+}
+
 export function TaskAssistant({ userId, onOpenTaskDetail }: {
   userId: string;
   onOpenTaskDetail: (taskId: string) => void;
@@ -110,7 +118,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
                 <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-white shadow-md shadow-indigo-600/20">{question}</p>
                 <div className="mr-6 rounded-2xl rounded-tl-md border border-slate-100 bg-white p-3.5 text-slate-800 shadow-sm">
                   <p className="mb-1.5 text-[11px] font-medium text-slate-400">{model ?? 'DeepSeek ใช้งานไม่ได้ · คำตอบจากกฎในแอป'}</p>
-                  <p className="whitespace-pre-line break-words">{reply.text}</p>
+                  <p className="whitespace-pre-line break-words">{renderBoldText(reply.text)}</p>
                   {!!reply.tasks?.length && (
                     <ol className="mt-2 space-y-1">
                       {reply.tasks.map(({ id }) => {
