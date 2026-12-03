@@ -85,3 +85,13 @@ export function getThaiMonthShort(month1to12: number): string {
 export function getThaiMonthFull(month1to12: number): string {
   return THAI_MONTHS_FULL[month1to12 - 1] ?? '';
 }
+
+/**
+ * The Gregorian year meant by a year read from a task sheet. Buddhist-era years (e.g. 2569) lose 543. A two-digit year
+ * typed in a Thai sheet ("25-พ.ย.-69", meaning 2569) is stored by Sheets as 1930–1999, so 57 is added (1969 → 2026).
+ */
+export function sheetYearToGregorian(year: number): number {
+  if (year > 2400) return year - 543;
+  if (year >= 1930 && year <= 1999) return year + 57;
+  return year;
+}

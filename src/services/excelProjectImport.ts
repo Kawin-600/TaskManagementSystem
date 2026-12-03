@@ -1,4 +1,4 @@
-import { formatDateObj, getTodayStr } from '../domain/dates';
+import { formatDateObj, getTodayStr, sheetYearToGregorian } from '../domain/dates';
 import type { ImportProjectInput, ImportProjectTaskInput, TaskStatus, User } from '../types/models';
 
 type ExcelRow = Record<string, unknown>;
@@ -51,7 +51,7 @@ function normalizeDate(
     if (!Number.isNaN(parsed.getTime())) date = parsed;
   }
   if (!date) return fallback;
-  const year = date.getFullYear() > 2400 ? date.getFullYear() - 543 : date.getFullYear();
+  const year = sheetYearToGregorian(date.getFullYear());
   return formatDateObj(new Date(year, date.getMonth(), date.getDate()));
 }
 

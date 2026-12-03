@@ -72,6 +72,18 @@ describe('parseProjectExcel', () => {
     });
   });
 
+  it('reads a two-digit Buddhist year that Sheets took as 19xx as that BE year', async () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['ประเภท', 'Module', 'Feature', 'Task', 'Status', 'Start', 'End'],
+      ['โปรเจค A', 'Module A', '', 'รื้อถอน', 'Todo', new Date(1969, 10, 25), new Date(1969, 10, 26)],
+    ]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Task-Work');
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const preview = await parseProjectExcel(buffer);
+    expect(preview.projects[0].tasks[0]).toMatchObject({ startDate: '2026-11-25', dueDate: '2026-11-26' });
+  });
+
   it('rejects sheets without the required headers', async () => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['ชื่อ', 'งาน']]), 'Sheet1');

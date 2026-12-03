@@ -1,6 +1,7 @@
 import type { GridRange, SheetGrid } from './googleSheets';
 import type { TaskStatus } from '../src/types/models';
 import { normalizeStatus } from '../src/services/excelProjectImport';
+import { sheetYearToGregorian } from '../src/domain/dates';
 
 export type TaskField = 'title' | 'owner' | 'status' | 'start' | 'end' | 'note' | 'feature';
 export type SheetTaskRow = {
@@ -71,8 +72,8 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const text = (value: unknown) => (value == null ? '' : String(value).trim());
 
 function isoFromParts(year: number, monthIndex: number, day: number): string {
-  // Buddhist-era years (e.g. 2569) are stored as if Gregorian; same rule as parseProjectExcel.
-  const fixed = new Date(Date.UTC(year > 2400 ? year - 543 : year, monthIndex, day));
+  // Buddhist-era and two-digit Buddhist years are stored as if Gregorian; same rule as parseProjectExcel.
+  const fixed = new Date(Date.UTC(sheetYearToGregorian(year), monthIndex, day));
   return fixed.toISOString().slice(0, 10);
 }
 

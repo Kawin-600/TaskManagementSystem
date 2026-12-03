@@ -148,6 +148,15 @@ describe('serial dates', () => {
     expect(serialToIso(undefined)).toBeNull();
     expect(serialToIso('soon')).toBeNull();
   });
+
+  it('reads a two-digit Buddhist year that Sheets took as 19xx (typed "25-พ.ย.-69") as that BE year', () => {
+    expect(serialToIso(25532)).toBe('2026-11-25'); // the sheet holds 1969-11-25
+    expect(serialToIso(25490)).toBe('2026-10-14');
+    expect(serialToIso('1969-11-25')).toBe('2026-11-25');
+    expect(serialToIso(10959)).toBe('1987-01-01'); // 1930-01-01: the lowest year Sheets gives a two-digit "30"
+    expect(serialToIso(10958)).toBe('1929-12-31'); // below that range: left alone
+    expect(serialToIso(46351)).toBe('2026-11-25'); // a real 2026 date is unchanged
+  });
 });
 
 describe('buildSheetRequests updates', () => {
