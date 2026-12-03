@@ -48,3 +48,9 @@ The rule also gives a worked example. One Feature with three tasks becomes three
 ## Left to the builder
 
 The exact example wording in the prompt, and where the tests go. Follow server/__tests__/sheetProposals.test.ts and sheetGrid.test.ts.
+
+## Decided after review (2026-12-03)
+
+The user picked: an existing row with a blank Feature matches an add of the same title, whatever the add's Feature.
+A blank Feature on either side matches any Feature. The same title counts as a different task only when both sides
+have a Feature and the two differ.

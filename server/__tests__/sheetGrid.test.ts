@@ -452,6 +452,16 @@ describe('buildSheetRequests duplicate adds', () => {
     expect(skipped).toEqual([{ change: same, reason: 'already_exists' }]);
   });
 
+  it('a row with a blank Feature matches an add of the same title whatever its Feature', () => {
+    const grid = fixture(); // Beta/Setup/Configure has no Feature
+    const dup = add('Beta', 'Setup', 'configure', { feature: 'Auth' });
+    expect(buildSheetRequests(grid, [dup]).skipped).toEqual([{ change: dup, reason: 'already_exists' }]);
+    const plain = add('Alpha', 'Billing', 'Invoices');
+    const featured = add('Alpha', 'Billing', 'invoices', { feature: 'Cash' });
+    expect(buildSheetRequests(grid, [plain, featured]).applied).toEqual([plain]); // same in either order
+    expect(buildSheetRequests(grid, [featured, plain]).applied).toEqual([featured]);
+  });
+
   it('still finds a row whose title came from its Feature', () => {
     const dup = add('Alpha', 'Report', 'Export', { feature: 'Export' });
     expect(buildSheetRequests(fixture(), [dup]).skipped).toEqual([{ change: dup, reason: 'already_exists' }]);

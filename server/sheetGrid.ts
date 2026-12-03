@@ -48,14 +48,15 @@ export function rowSnapshot(row: SheetTaskRow): RowSnapshot {
 }
 
 /**
- * True when the rows hold a task with this project, module and title (trimmed, any case). When the task has a
- * Feature, the row's Feature must match too: the same title under another Feature is a different task.
+ * True when the rows hold a task with this project, module and title (trimmed, any case). When both have a
+ * Feature, it must match too: the same title under another Feature is a different task. A blank Feature on
+ * either side matches any Feature, so a row nobody filled in is never duplicated.
  */
 type TaskKey = { project: string; module: string; title: string; feature?: string };
 export function hasTask(rows: TaskKey[], task: TaskKey): boolean {
   const feature = (task.feature ?? '').trim();
   return rows.some((r) => sameText(r.project, task.project) && sameText(r.module, task.module) && sameText(r.title, task.title)
-    && (!feature || sameText(r.feature ?? '', feature)));
+    && (!feature || !(r.feature ?? '').trim() || sameText(r.feature ?? '', feature)));
 }
 
 const HEADERS: Record<ColumnKey, string> = {
