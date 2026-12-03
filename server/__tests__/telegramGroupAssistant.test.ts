@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -390,4 +390,35 @@ it('does not log a message that was still being handled when the group was remov
   await vi.advanceTimersByTimeAsync(3000);
   expect(sheetUpdates.record).not.toHaveBeenCalled();
   expect(deepseekBodies).toHaveLength(0);
+});
+
+describe('live sheet rows', () => {
+  const sheetUrl = 'https://docs.google.com/spreadsheets/d/sheetA/edit';
+  const sheetWorkspace = { ...workspace, [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'One', sourceSheetUrl: sheetUrl }, { id: 'p2', name: 'Two' }] };
+  const sheetRow = { row: 1, ref: 'R2', project: 'One', module: 'ModA', feature: 'FeatA', featureMerged: false, title: 'SheetRowTitle', owner: 'Ann', status: 'todo' as const, start: null, end: null, note: '' };
+  async function ask(readSheetRows: (url: string) => Promise<typeof sheetRow[]>) {
+    vi.useFakeTimers();
+    const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+    await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
+    const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+    const { sent, deepseekBodies } = fakeTelegram([[
+      { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานอยู่ไหน' } },
+    ]]);
+    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows });
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+    return deepseekBodies[0].messages[1].content as string;
+  }
+
+  it('answers from the sheet when readSheetRows is given', async () => {
+    const data = await ask(async () => [sheetRow]);
+    expect(data).toContain('SheetRowTitle');
+    expect(data).toContain('ModA');
+    expect(data).not.toContain('"linked"');
+  });
+
+  it('falls back to the database when the sheet read fails', async () => {
+    const data = await ask(async () => { throw new Error('google down'); });
+    expect(data).toContain('"linked"');
+  });
 });

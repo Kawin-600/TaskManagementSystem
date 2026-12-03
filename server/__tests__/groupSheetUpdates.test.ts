@@ -223,6 +223,22 @@ describe('confirm', () => {
     expect(await t.confirm('ยืนยัน')).toBe(TEXT_NOTHING_WAITING);
   });
 
+  it('reports each written spreadsheet so cached reads are dropped', async () => {
+    const onSheetWritten = vi.fn();
+    const t = await setup({ onSheetWritten });
+    await t.summarize();
+    await t.confirm('ยืนยัน');
+    expect(onSheetWritten.mock.calls.map(([id]) => id).sort()).toEqual(['sheet-a', 'sheet-b']);
+  });
+
+  it('reports nothing when a confirm writes nothing', async () => {
+    const onSheetWritten = vi.fn();
+    const t = await setup({ onSheetWritten });
+    await t.summarize();
+    await t.confirm('ยกเลิก');
+    expect(onSheetWritten).not.toHaveBeenCalled();
+  });
+
   it('confirm some applies only those numbers', async () => {
     const t = await setup();
     await t.summarize();

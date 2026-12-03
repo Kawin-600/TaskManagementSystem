@@ -307,6 +307,38 @@ describe('LINE group answers', () => {
     expect(joined).toContain('คุยกันเฉยๆ');
   });
 
+  describe('live sheet rows', () => {
+    const sheetUrl = 'https://docs.google.com/spreadsheets/d/sheetA/edit';
+    const sheetWorkspace = { ...workspace, taskflow_v2_projects: [{ id: 'p1', name: 'Alpha', sourceSheetUrl: sheetUrl }, { id: 'p2', name: 'Beta' }] };
+    const sheetRow = { row: 1, ref: 'R2', project: 'Alpha', module: 'ModA', feature: '', featureMerged: false, title: 'SheetRowTitle', owner: 'Ann', status: 'todo' as const, start: null, end: null, note: '' };
+    async function sheetSetup(ai: ReturnType<typeof aiFake>, readSheetRows: (url: string) => Promise<typeof sheetRow[]>) {
+      const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
+      const api = fakeApi();
+      const service = createLineGroupService({ api, storageDir, ai, lineLinks: async () => new Map(), loadWorkspace: async () => sheetWorkspace, readSheetRows });
+      await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
+      service.setProjects(G, ['p1']);
+      return service;
+    }
+
+    it('answers from the sheet when readSheetRows is given', async () => {
+      const ai = aiFake();
+      const read = vi.fn(async () => [sheetRow]);
+      const service = await sheetSetup(ai, read);
+      await service.handleEvent(text('บอท งานอยู่ module ไหน'));
+      expect(read).toHaveBeenCalledWith(sheetUrl);
+      expect(dataOf(ai)).toContain('SheetRowTitle');
+      expect(dataOf(ai)).toContain('ModA');
+      expect(dataOf(ai)).not.toContain('LinkedTaskTitle');
+    });
+
+    it('falls back to the database when the sheet read fails', async () => {
+      const ai = aiFake();
+      const service = await sheetSetup(ai, async () => { throw new Error('google down'); });
+      await service.handleEvent(text('บอท งานมีอะไร'));
+      expect(dataOf(ai)).toContain('LinkedTaskTitle');
+    });
+  });
+
   it('asker linked to TaskFlow', async () => {
     const ai = aiFake();
     const { service } = await answerSetup(ai, new Map([[U(1), 'u2']]));

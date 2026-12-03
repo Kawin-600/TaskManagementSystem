@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { createSheetRefresher, createWorkspaceQueue, respondWorkspace } from './workspaceQueue';
 import { GroupChatLog } from './groupChatLog';
 import { googleSheetsFromEnv } from './googleSheets';
+import { createSheetTaskReader } from './sheetTaskReader';
 import { createSheetUpdateService, createSummaryAi } from './groupSheetUpdates';
 import { createJsonWriter } from './jsonFileQueue';
 import { createDailySheetSync } from './dailySheetSync';
@@ -30,9 +31,13 @@ const dailySheetSync = createDailySheetSync({
   statePath: resolve('.taskflow-notifications/sheet-sync.json'), writeJson: createJsonWriter(resolve('.taskflow-notifications')),
 });
 setInterval(() => { void dailySheetSync.tick(); }, 60_000);
+const googleSheets = googleSheetsFromEnv(process.env.GOOGLE_SERVICE_ACCOUNT_JSON);
+// Group answers read the live sheet (cached 30 s); a confirmed bot write drops that sheet's cache.
+const sheetReader = googleSheets ? createSheetTaskReader({ sheets: googleSheets }) : null;
+const readSheetRows = sheetReader ? sheetReader.rows : undefined;
 const sheetUpdates = createSheetUpdateService({
-  sheets: googleSheetsFromEnv(process.env.GOOGLE_SERVICE_ACCOUNT_JSON), ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
-  loadWorkspace: () => store.load(), refresh: sheetRefresher, log: chatLog,
+  sheets: googleSheets, ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
+  loadWorkspace: () => store.load(), refresh: sheetRefresher, log: chatLog, onSheetWritten: sheetReader?.forget,
 });
 // Open pages poll this and reload only when the saved data changed (bot sheet writes, nightly sync, other users).
 app.get('/api/workspace-version', async (_req, res) => {
@@ -49,7 +54,7 @@ app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) =
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
-for (const plugin of [lineAssistant(process.env, { loadWorkspace: () => store.load(), sheetUpdates }), oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, { groupAssistant: true, loadWorkspace: () => store.load(), sheetUpdates })] as Plugin[]) {
+for (const plugin of [lineAssistant(process.env, { loadWorkspace: () => store.load(), sheetUpdates, readSheetRows }), oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, { groupAssistant: true, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows })] as Plugin[]) {
   const hook = plugin.configureServer;
   if (typeof hook === 'function') hook({ middlewares: app } as never);
 }

@@ -47,6 +47,8 @@ export type SheetUpdateDeps = {
   log: GroupChatLog; now?: () => number;
   /** Waits before the TaskFlow refresh so the sheet export shows the write; injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
+  /** Called after a confirmed write lands in a spreadsheet, so cached reads of it can be dropped. */
+  onSheetWritten?: (spreadsheetId: string) => void;
 };
 export interface SheetUpdateService {
   record(key: string, entry: { speaker: string; text: string; bot?: true }): Promise<void>;
@@ -245,6 +247,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
           let missing: SheetAdd[] = [];
           if (built.requests.length) {
             await sheets.batchUpdate(spreadsheetId, built.requests);
+            deps.onSheetWritten?.(spreadsheetId);
             // Check each new task landed under its project and module; nothing is undone when one did not.
             const adds = built.applied.filter((change): change is SheetAdd => change.kind === 'add');
             if (adds.length) {

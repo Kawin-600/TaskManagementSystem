@@ -11,6 +11,7 @@ import { createLineApi } from './lineApi';
 import type { SheetUpdateService } from './groupSheetUpdates';
 import { createLineGroupService } from './lineGroups';
 import { isLocalRequest } from './localRequest';
+import type { SheetTaskRow } from './sheetGrid';
 
 /** LINE user id → TaskFlow user id from the saved `*.line.json` files; a LINE id linked to more than one TaskFlow user is left out. */
 export async function readLineLinks(storageDir: string): Promise<Map<string, string>> {
@@ -37,7 +38,7 @@ export async function readLineLinks(storageDir: string): Promise<Map<string, str
 
 export function lineAssistant(
   env: Record<string, string | undefined>,
-  options: { loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService } = {},
+  options: { loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {},
 ): Plugin {
   const storageDir = options.storageDir ?? resolve('.taskflow-notifications');
   /** DeepSeek caller for group answers; the 1:1 path below keeps its own shorter call. */
@@ -55,7 +56,7 @@ export function lineAssistant(
   const groups = createLineGroupService({
     api: env.LINE_CHANNEL_ACCESS_TOKEN ? createLineApi(env.LINE_CHANNEL_ACCESS_TOKEN) : null,
     storageDir, loadWorkspace: options.loadWorkspace, ai: groupAi, lineLinks: () => readLineLinks(storageDir),
-    sheetUpdates: options.sheetUpdates,
+    sheetUpdates: options.sheetUpdates, readSheetRows: options.readSheetRows,
   });
 
   async function workspaceContext(lineId: string): Promise<string | null> {

@@ -16,8 +16,10 @@ import { createJsonWriter } from './jsonFileQueue';
 import type { SheetUpdateService } from './groupSheetUpdates';
 import { isLocalRequest } from './localRequest';
 import { personLabel } from './groupChat';
+import { loadSheetRows } from './sheetTaskReader';
+import type { SheetTaskRow } from './sheetGrid';
 
-export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService } = {}): Plugin {
+export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
   const storage = options.storageDir ?? resolve('.taskflow-notifications');
@@ -278,7 +280,8 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         try {
           const snapshot = await options.loadWorkspace();
           taskflowNames = await linkedTaskflowNames(snapshot);
-          if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, await linkedUser(String(sender)));
+          const sheetRows = options.readSheetRows && projectIds.length ? await loadSheetRows(snapshot, projectIds, options.readSheetRows).catch(() => undefined) : undefined;
+          if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, await linkedUser(String(sender)), new Date(), sheetRows);
         } catch { taskContext = null; }
       }
       const known = groupMembers.list(chatId);

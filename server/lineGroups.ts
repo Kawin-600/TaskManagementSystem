@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
+import { loadSheetRows } from './sheetTaskReader';
+import type { SheetTaskRow } from './sheetGrid';
 import { GroupChatHistory, userTurn, buildGroupMessages, buildGroupTaskContext, groupDataMessage, groupSystemPrompt, stripSpeakerPrefix, type ChatMessage } from './groupChat';
 import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 import { LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRoster, lineRosterForPrompt, lineSpeakerLabel, lineTrigger, markdownToLinePlain, splitLineText } from './lineGroupChat';
@@ -18,6 +20,8 @@ export type LineGroupDeps = {
   ai?: (messages: ChatMessage[]) => Promise<string>;
   /** LINE user id → TaskFlow user id. */
   lineLinks: () => Promise<Map<string, string>>;
+  /** Live task rows of a linked Google Sheet for answers; absent or failing: database tasks are used. */
+  readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]>;
   /** Chat-to-Google-Sheet updates (`/summary`, "สรุป" requests, confirm words). Absent: the feature is off. */
   sheetUpdates?: SheetUpdateService;
   now?: () => number;
@@ -278,7 +282,8 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
       let taskContext: string | null = null;
       if (snapshot) {
         const projectIds = groups.get(groupId)?.projectIds ?? [];
-        try { if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, taskflowId); } catch { taskContext = null; }
+        const sheetRows = deps.readSheetRows && projectIds.length ? await loadSheetRows(snapshot, projectIds, deps.readSheetRows).catch(() => undefined) : undefined;
+        try { if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, taskflowId, new Date(), sheetRows); } catch { taskContext = null; }
       }
       const known = members.list(groupId);
       const data = groupDataMessage({
