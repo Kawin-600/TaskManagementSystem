@@ -40,7 +40,9 @@ a short description of the target (project / module: title when known) and the e
 - update with no real change: names the fields that already hold the value, e.g. `สถานะเป็น "completed" อยู่แล้ว`
 - add already in the sheet: `มีงานนี้ในชีตแล้ว`
 - update/delete whose ref is not a row of the project: `ไม่พบแถว R5 ในโปรเจค ลอยกระทง`
-- project not among the group's sheets: `ไม่พบโปรเจค "X" ในชีตของกลุ่มนี้`
+- project not among the group's sheets: `ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้`, described as `โปรเจคที่ไม่ได้ผูกกับกลุ่มนี้`
+  without echoing the name, title or ref the model wrote, so another group's project names never leak into a reply
+  (an existing test guards this)
 
 Items that are dropped for having no title (an add with an empty title) or an unknown kind stay silent: they carry no
 request a person made.
