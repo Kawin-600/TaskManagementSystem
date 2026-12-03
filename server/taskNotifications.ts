@@ -315,7 +315,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   /** Loads and caches the bot's username and first name; returns the username ('' when unavailable). */
   async function botIdentity() {
     if (!botUsername) {
-      const bot = await api('getMe');
+      // getMe only reads, so it is safe to retry: a slow connection must not drop the group message waiting on it.
+      let bot: any;
+      for (let attempt = 1; ; attempt += 1) {
+        try { bot = await api('getMe'); break; } catch (error) { if (attempt >= 3) throw error; }
+      }
       botUsername = typeof bot.username === 'string' ? bot.username : '';
       botFirstName = typeof bot.first_name === 'string' ? bot.first_name : '';
     }

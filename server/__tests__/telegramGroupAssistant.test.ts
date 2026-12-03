@@ -489,3 +489,27 @@ describe('chats answer independently', () => {
     expect(sent.map((m) => m.text)).toEqual(['ตอบ 1', 'ตอบ 2']);
   });
 });
+
+it('retries getMe so a slow connection does not drop a group message', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+  const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+  const batches = [[{ update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท สวัสดี' } }]];
+  const sent: any[] = [];
+  let getMeCalls = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body ?? '{}'));
+    const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
+    if (url.includes('deepseek')) return { ok: true, json: async () => ({ choices: [{ message: { content: 'สวัสดีครับ' } }] }) };
+    const method = url.split('/').pop()!;
+    if (method === 'getMe') { getMeCalls += 1; if (getMeCalls < 3) throw new TypeError('fetch failed'); return ok({ username: 'taskbot', first_name: 'TaskBot' }); }
+    if (method === 'getUpdates') return ok(batches.shift() ?? []);
+    if (method === 'sendMessage') { sent.push(body); return ok({}); }
+    return ok({});
+  }));
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: String(group.id) }, { groupAssistant: true, storageDir });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+  expect(sent[0].text).toContain('สวัสดีครับ');
+  expect(getMeCalls).toBe(3);
+});

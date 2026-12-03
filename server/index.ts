@@ -1,4 +1,6 @@
-﻿import express from 'express';
+﻿import { preferIpv4 } from './network';
+preferIpv4(); // before the server opens any connection
+import express from 'express';
 import { MongoClient } from 'mongodb';
 import { resolve } from 'node:path';
 import { createSheetRefresher, createWorkspaceQueue, respondWorkspace } from './workspaceQueue';
