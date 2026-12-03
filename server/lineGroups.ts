@@ -5,6 +5,8 @@ import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import { loadSheetRows } from './sheetTaskReader';
+import { groupToolTasks, taskTools } from './groupTools';
+import type { ToolDef } from './aiToolLoop';
 import type { SheetTaskRow } from './sheetGrid';
 import { GroupChatHistory, userTurn, buildGroupMessages, buildGroupTaskContext, groupDataMessage, groupSystemPrompt, stripSpeakerPrefix, type ChatMessage } from './groupChat';
 import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
@@ -17,7 +19,8 @@ export type LineGroupDeps = {
   api: LineApi | null;
   storageDir: string;
   loadWorkspace?: () => Promise<Record<string, unknown>>;
-  ai?: (messages: ChatMessage[]) => Promise<string>;
+  /** `tools`: read-only tools the AI may call before it answers. */
+  ai?: (messages: ChatMessage[], tools?: ToolDef[]) => Promise<string>;
   /** LINE user id → TaskFlow user id. */
   lineLinks: () => Promise<Map<string, string>>;
   /** Live task rows of a linked Google Sheet for answers; absent or failing: database tasks are used. */
@@ -280,17 +283,19 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     try {
       if (!deps.ai || !api) throw new Error('Missing AI configuration');
       let taskContext: string | null = null;
+      let tools: ToolDef[] = [];
       if (snapshot) {
         const projectIds = groups.get(groupId)?.projectIds ?? [];
         const sheetRows = deps.readSheetRows && projectIds.length ? await loadSheetRows(snapshot, projectIds, deps.readSheetRows).catch(() => undefined) : undefined;
         try { if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, taskflowId, new Date(), sheetRows); } catch { taskContext = null; }
+        if (taskContext) tools = taskTools(groupToolTasks(snapshot, projectIds, sheetRows));
       }
       const known = members.list(groupId);
       const data = groupDataMessage({
         members: lineRosterForPrompt(known, names), membersKnown: known.length, memberCount: memberCounts.get(groupId), taskContext,
       });
       const system = groupSystemPrompt(groups.get(groupId)?.name ?? '', { hasRoster: true, hasTasks: Boolean(taskContext), platform: 'line' });
-      const answerText = stripSpeakerPrefix(await deps.ai(buildGroupMessages(system, history.get(groupId), data)));
+      const answerText = stripSpeakerPrefix(await deps.ai(buildGroupMessages(system, history.get(groupId), data), tools));
       if (!answerText) throw new Error('Empty AI response');
       if (!groups.has(groupId)) return; // The bot left the group while the answer was written.
       if ((groupEpochs.get(groupId) ?? 0) !== epoch) {

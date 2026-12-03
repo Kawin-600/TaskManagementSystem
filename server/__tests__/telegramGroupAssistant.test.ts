@@ -417,6 +417,20 @@ describe('live sheet rows', () => {
     expect(data).not.toContain('"linked"');
   });
 
+  it('offers the AI read-only task tools', async () => {
+    vi.useFakeTimers();
+    const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+    await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
+    const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
+    const { sent, deepseekBodies } = fakeTelegram([[
+      { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท หางาน' } },
+    ]]);
+    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows: async () => [sheetRow] });
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
+    expect(deepseekBodies[0].tools.map((t: any) => t.function.name)).toEqual(['search_tasks', 'get_task']);
+  });
+
   it('falls back to the database when the sheet read fails', async () => {
     const data = await ask(async () => { throw new Error('google down'); });
     expect(data).toContain('"linked"');

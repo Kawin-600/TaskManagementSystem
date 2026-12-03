@@ -331,6 +331,16 @@ describe('LINE group answers', () => {
       expect(dataOf(ai)).not.toContain('LinkedTaskTitle');
     });
 
+    it('gives the AI read-only task tools over the linked projects', async () => {
+      const ai = aiFake();
+      const service = await sheetSetup(ai, async () => [sheetRow]);
+      await service.handleEvent(text('บอท หางาน'));
+      const tools = (ai.mock.calls[0] as unknown[])[1] as { name: string; run(a: object): any }[];
+      expect(tools.map((t) => t.name)).toEqual(['search_tasks', 'get_task']);
+      expect(tools[1].run({ project: 'Alpha', ref: 'R2' })).toMatchObject({ title: 'SheetRowTitle' });
+      expect(dataOf(ai)).toContain('"ref":"R2"');
+    });
+
     it('falls back to the database when the sheet read fails', async () => {
       const ai = aiFake();
       const service = await sheetSetup(ai, async () => { throw new Error('google down'); });

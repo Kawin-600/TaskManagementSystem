@@ -117,7 +117,7 @@ export function nameCall(text: string, names: string[]) {
 }
 
 type NamedRecord = { id?: unknown; name?: unknown; excelAlias?: unknown; sourceSheetUrl?: unknown };
-type TaskRecord = { title?: unknown; projectId?: unknown; module?: unknown; feature?: unknown; assigneeId?: unknown; collaboratorIds?: unknown; sheetOwner?: unknown; status?: unknown; priority?: unknown; dueDate?: unknown; startDate?: unknown };
+type TaskRecord = { title?: unknown; ref?: unknown; projectId?: unknown; module?: unknown; feature?: unknown; assigneeId?: unknown; collaboratorIds?: unknown; sheetOwner?: unknown; status?: unknown; priority?: unknown; dueDate?: unknown; startDate?: unknown };
 
 /** Counts every task (not only the shown ones) per name in the sheet's Owner cell, so the model never has to count. */
 function ownerCounts(tasks: TaskRecord[]) {
@@ -158,7 +158,7 @@ export function buildGroupTaskContext(
   const tasks: TaskRecord[] = [
     ...list<TaskRecord>(STORAGE_KEYS.tasks).filter((task) => typeof task.projectId === 'string' && projectName.has(task.projectId) && !live(task.projectId)),
     ...projects.flatMap((project) => (live(project.id as string) ?? []).map((row): TaskRecord => ({
-      title: row.title, projectId: project.id, module: row.module, feature: row.feature, sheetOwner: row.owner,
+      title: row.title, ref: row.ref, projectId: project.id, module: row.module, feature: row.feature, sheetOwner: row.owner,
       status: row.status, startDate: row.start ?? undefined, dueDate: row.end ?? undefined,
     }))),
   ];
@@ -174,7 +174,7 @@ export function buildGroupTaskContext(
     ...(perOwner ? { tasksPerSheetOwner: perOwner } : {}),
     shownTasks: shown.length,
     tasks: shown.map((task) => ({
-      title: task.title, project: projectName.get(task.projectId as string),
+      title: task.title, ...(typeof task.ref === 'string' ? { ref: task.ref } : {}), project: projectName.get(task.projectId as string),
       ...(typeof task.module === 'string' && task.module.trim() ? { module: task.module } : {}),
       ...(typeof task.feature === 'string' && task.feature.trim() ? { feature: task.feature } : {}),
       // A sheet task's TaskFlow assignee is often just the supervisor standing in for someone without an account, so the Owner text replaces it.

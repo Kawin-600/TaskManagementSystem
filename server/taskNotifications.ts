@@ -17,6 +17,8 @@ import type { SheetUpdateService } from './groupSheetUpdates';
 import { isLocalRequest } from './localRequest';
 import { personLabel } from './groupChat';
 import { loadSheetRows } from './sheetTaskReader';
+import { groupToolTasks, taskTools } from './groupTools';
+import { deepSeekComplete, runToolLoop, type ToolDef } from './aiToolLoop';
 import type { SheetTaskRow } from './sheetGrid';
 
 export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {}): Plugin {
@@ -273,6 +275,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');
       await refreshGroupAdmins(chatId);
       let taskContext: string | null = null;
+      let tools: ToolDef[] = [];
       let taskflowNames = new Map<number, string>();
       const epoch = groupEpochs.get(chatId) ?? 0;
       const projectIds = groups.get(chatId)?.projectIds ?? [];
@@ -282,6 +285,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
           taskflowNames = await linkedTaskflowNames(snapshot);
           const sheetRows = options.readSheetRows && projectIds.length ? await loadSheetRows(snapshot, projectIds, options.readSheetRows).catch(() => undefined) : undefined;
           if (projectIds.length) taskContext = buildGroupTaskContext(snapshot, projectIds, await linkedUser(String(sender)), new Date(), sheetRows);
+          if (taskContext) tools = taskTools(groupToolTasks(snapshot, projectIds, sheetRows));
         } catch { taskContext = null; }
       }
       const known = groupMembers.list(chatId);
@@ -289,15 +293,11 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         members: rosterForPrompt(known, taskflowNames), membersKnown: known.length, memberCount: memberCounts.get(chatId), taskContext,
       });
       const system = groupSystemPrompt(message.chat.title ?? '', { hasRoster: true, hasTasks: Boolean(taskContext) });
-      const response = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.DEEPSEEK_API_KEY}` },
-        body: JSON.stringify({ model: 'deepseek-flash', messages: buildGroupMessages(system, groupHistory.get(chatId), data),
-          thinking: { type: 'disabled' }, max_tokens: 2500, temperature: 0.7 }), signal: AbortSignal.timeout(45000),
+      const raw = await runToolLoop({
+        complete: deepSeekComplete(env.DEEPSEEK_API_KEY, { temperature: 0.7, max_tokens: 2500 }),
+        messages: buildGroupMessages(system, groupHistory.get(chatId), data), tools,
       });
-      if (!response.ok) throw new Error('AI request failed');
-      const result = await response.json();
-      const raw = result.choices?.[0]?.message?.content;
-      const answer = typeof raw === 'string' ? stripSpeakerPrefix(raw) : '';
+      const answer = stripSpeakerPrefix(raw);
       if (!answer) throw new Error('Empty AI response');
       if ((groupEpochs.get(chatId) ?? 0) !== epoch) {
         // The group's project links changed while this answer was written; it may quote a project that is no longer linked.

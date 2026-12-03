@@ -220,7 +220,7 @@ describe('buildGroupTaskContext with sheet rows', () => {
     const ctx = JSON.parse(buildGroupTaskContext(snapshot, ['p1', 'p2'], null, new Date(), new Map([['p1', [sheetRow('รื้อถอน', '')]]]))!);
     expect(JSON.stringify(ctx)).not.toContain('stale db task');
     expect(ctx.tasks).toContainEqual({
-      title: 'รื้อถอน', project: 'Sheet', module: 'ModA', feature: 'FeatA', sheetOwner: '(ไม่ระบุในชีต)', status: 'completed', startDate: '2026-11-25', dueDate: '2026-11-26',
+      title: 'รื้อถอน', ref: 'R2', project: 'Sheet', module: 'ModA', feature: 'FeatA', sheetOwner: '(ไม่ระบุในชีต)', status: 'completed', startDate: '2026-11-25', dueDate: '2026-11-26',
     });
     expect(ctx.totalTasks).toBe(2);
   });
