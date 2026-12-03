@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -94,15 +95,38 @@ interface WorkspaceContextValue {
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
+/** How often an open page asks whether the saved data changed (bot sheet writes, nightly sync, other users). */
+const VERSION_POLL_MS = 15000;
+
+/** The saved data's version; undefined when the server has no such endpoint (polling then stops). */
+async function fetchServerVersion(): Promise<string | null | undefined> {
+  const response = await fetch('/api/workspace-version', { cache: 'no-store' });
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error('version request failed');
+  const body = (await response.json()) as { version?: unknown };
+  if (body.version === null || typeof body.version === 'string') return body.version;
+  return undefined;
+}
+
+/** A dialog is open or a field has focus: reloading now could wipe what the user is typing. */
+function userIsBusy(): boolean {
+  if (document.querySelector('[role="dialog"]')) return true;
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+}
+
 function formatRepoError(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
 export function WorkspaceProvider({
   repository = defaultRepository,
+  fetchVersion = fetchServerVersion,
   children,
 }: {
   repository?: WorkspaceRepository;
+  /** Reads the saved data's version; injectable for tests. */
+  fetchVersion?: () => Promise<string | null | undefined>;
   children: ReactNode;
 }) {
   const { currentUser, refreshSession } = useAuth();
@@ -152,7 +176,14 @@ export function WorkspaceProvider({
     }
   }, [showToast, users]);
 
+  // The version of the data on screen. Read before each load, so a save in between causes one more reload, never a missed one.
+  const shownVersion = useRef<string | null | undefined>(undefined);
+  const readVersion = useCallback(async () => {
+    try { return await fetchVersion(); } catch { return shownVersion.current; }
+  }, [fetchVersion]);
+
   const reload = useCallback(async () => {
+    shownVersion.current = await readVersion();
     const snap = await repository.loadAll();
     setUsers(snap.users);
     setProjects(snap.projects);
@@ -162,8 +193,11 @@ export function WorkspaceProvider({
 
   useEffect(() => {
     let active = true;
-    repository
-      .loadAll()
+    readVersion()
+      .then((version) => {
+        shownVersion.current = version;
+        return repository.loadAll();
+      })
       .then((snap) => {
         if (!active) return;
         setUsers(snap.users);
@@ -182,6 +216,45 @@ export function WorkspaceProvider({
       active = false;
     };
   }, [repository, showToast]);
+
+  // Follow changes saved elsewhere: check the version every 15 s while visible, and when the page is looked at again.
+  useEffect(() => {
+    if (isLoading) return;
+    let active = true;
+    let stopped = shownVersion.current === undefined;
+    let pending = false;
+    let checking = false;
+    async function check() {
+      if (!active || stopped || checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      try {
+        let version: string | null | undefined;
+        try { version = await fetchVersion(); } catch { return; }
+        if (!active) return;
+        if (version === undefined) { stopped = true; return; }
+        if (version !== shownVersion.current) pending = true;
+        if (!pending || userIsBusy()) return;
+        pending = false;
+        await reload();
+      } catch {
+        // A failed reload is retried on the next check.
+        pending = true;
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = window.setInterval(() => void check(), VERSION_POLL_MS);
+    const onVisible = () => { if (document.visibilityState !== 'hidden') void check(); };
+    const onFocus = () => void check();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isLoading, fetchVersion, reload]);
 
   const visibleProjects = useMemo(
     () => (currentUser ? getVisibleProjects(currentUser, projects) : []),
