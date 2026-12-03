@@ -437,6 +437,15 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     const code = (error as { cause?: { code?: unknown } }).cause?.code;
     return `${error.name}${typeof code === 'string' ? ` ${code}` : ''}`;
   }
+  /** Tail of the answer chain per chat, so one chat's messages stay in order while chats are answered in parallel (as LINE does). */
+  const chatChains = new Map<string, Promise<void>>();
+  function enqueueAnswer(message: any) {
+    const key = message?.chat?.id === undefined ? '' : String(message.chat.id);
+    const run = (chatChains.get(key) ?? Promise.resolve()).then(() => answerMessage(message))
+      .catch((error) => console.error('Telegram answer failed', error));
+    chatChains.set(key, run);
+    void run.then(() => { if (chatChains.get(key) === run) chatChains.delete(key); });
+  }
   async function receiveUpdates() {
     if (polling) return polling;
     polling = (async () => {
@@ -462,7 +471,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
           await refreshGroupAdmins(chatId, true);
           await api('sendMessage', { chat_id: message.chat.id, text: 'เชื่อมต่อกลุ่มแล้ว แท็กชื่อบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อและ chat id ของสมาชิก' }).catch(() => {});
         }
-        if (options.groupAssistant && !groupMatch) await answerMessage(message);
+        if (options.groupAssistant && !groupMatch) enqueueAnswer(message);
         const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
         const request = match && pending.get(match[1]);
         if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||

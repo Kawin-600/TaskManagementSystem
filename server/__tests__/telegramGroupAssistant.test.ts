@@ -436,3 +436,56 @@ describe('live sheet rows', () => {
     expect(data).toContain('"linked"');
   });
 });
+
+describe('chats answer independently', () => {
+  /** DeepSeek fake: a request whose last user turn contains `hangOn` never resolves; others answer after `delayMs(text)`. */
+  function fakeWithDelays(batches: unknown[][], delayMs: (text: string) => number | null) {
+    const sent: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body ?? '{}'));
+      const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
+      if (url.includes('deepseek')) {
+        const last = String(body.messages.at(-1).content);
+        const wait = delayMs(last);
+        if (wait === null) return new Promise(() => {});
+        await new Promise((r) => setTimeout(r, wait));
+        return { ok: true, json: async () => ({ choices: [{ message: { content: `ตอบ ${last.includes('ข้อแรก') ? '1' : last.includes('ข้อสอง') ? '2' : 'B'}` } }] }) };
+      }
+      const method = url.split('/').pop()!;
+      if (method === 'getUpdates') return ok(batches.shift() ?? []);
+      if (method === 'getMe') return ok({ username: 'taskbot', first_name: 'TaskBot' });
+      if (method === 'sendMessage') { sent.push(body); return ok({}); }
+      return ok({});
+    }));
+    return sent;
+  }
+  const groupA = { id: -100111, type: 'supergroup', title: 'A' };
+  const groupB = { id: -100222, type: 'supergroup', title: 'B' };
+  const env = { TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: `${groupA.id},${groupB.id}` };
+
+  it('group B gets its answer while group A is still waiting', async () => {
+    vi.useFakeTimers();
+    const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+    const sent = fakeWithDelays([[
+      { update_id: 1, message: { message_id: 1, chat: groupA, from: { id: 11, first_name: 'Alice' }, text: 'บอท คำถามช้า' } },
+      { update_id: 2, message: { message_id: 2, chat: groupB, from: { id: 22, first_name: 'Bob' }, text: 'บอท คำถามเร็ว' } },
+    ]], (text) => (text.includes('คำถามช้า') ? null : 0));
+    taskNotifications(env, { groupAssistant: true, storageDir });
+    await vi.advanceTimersByTimeAsync(3000);
+    await vi.waitFor(() => expect(sent.map((m) => m.chat_id)).toContain(groupB.id), { timeout: 2000, interval: 10 });
+    expect(sent.map((m) => m.chat_id)).not.toContain(groupA.id);
+  });
+
+  it('keeps the order of answers within one group', async () => {
+    vi.useFakeTimers();
+    const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+    const sent = fakeWithDelays([[
+      { update_id: 1, message: { message_id: 1, chat: groupA, from: { id: 11, first_name: 'Alice' }, text: 'บอท ข้อแรก' } },
+      { update_id: 2, message: { message_id: 2, chat: groupA, from: { id: 11, first_name: 'Alice' }, text: 'บอท ข้อสอง' } },
+    ]], (text) => (text.includes('ข้อแรก') ? 1000 : 0));
+    taskNotifications(env, { groupAssistant: true, storageDir });
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
+    expect(sent.map((m) => m.text)).toEqual(['ตอบ 1', 'ตอบ 2']);
+  });
+});
