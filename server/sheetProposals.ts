@@ -6,11 +6,14 @@ import { hasTask, rowSnapshot, type SheetAdd, type SheetChange, type SheetDelete
 export type ProposalSheet = {
   spreadsheetId: string; sheetUrl: string; projects: { id: string; name: string }[]; rows: SheetTaskRow[];
 };
+/** A chat request that is not proposed, with why: shown to people, never confirmable. */
+export type NotProposed = { about: string; reason: string; evidence: { speaker: string; quote: string } };
 export type ProposalItem = {
   n: number; spreadsheetId: string; change: SheetChange; evidence: { speaker: string; quote: string }; flag?: string;
 };
 
 const MAX_ITEMS = 20;
+const MAX_UNSURE = 10;
 const STATUSES: TaskStatus[] = ['todo', 'in_progress', 'review', 'completed'];
 const UPDATE_FIELDS: TaskField[] = ['title', 'owner', 'status', 'start', 'end', 'note', 'feature'];
 const FIELD_LABEL: Record<TaskField, string> = {
@@ -45,9 +48,10 @@ const SYSTEM_PROMPT = [
   '8.1 kind "delete" ใช้ลบงานที่มีอยู่ ต้องระบุ project และ ref ใช้เฉพาะเมื่อในแชทสั่งลบหรือบอกว่าไม่เอางานนั้นแล้วอย่างชัดเจน',
   '8.2 ถ้าขอย้ายงานไป Module อื่น (หรือบอกว่าไม่เอาไว้ใน Module เดิมแล้วระบุ Module ใหม่) ให้เสนอ delete แถวเดิม คู่กับ add ใน Module ใหม่ โดยคง feature, title, owner, status, start, end, note เดิมไว้ ถ้าไม่ได้บอก Module ปลายทางห้ามเดา ให้ใส่ใน add เป็น module ว่าง',
   '9. ทุกรายการต้องมี evidence: { "speaker": ชื่อคนที่พูด, "quote": ข้อความสั้นๆ จากแชทที่เป็นหลักฐาน }',
-  '10. ตอบเป็น JSON เท่านั้น รูปแบบ {"items":[{"kind":"add"|"update"|"delete","project":"...","ref":"R5","module":"...","feature":"...","title":"...","owner":"...","status":"...","start":"YYYY-MM-DD","end":"YYYY-MM-DD","note":"...","evidence":{"speaker":"...","quote":"..."}}]} ถ้าไม่มีอะไรต้องเปลี่ยนให้ตอบ {"items":[]}',
+  '10. ตอบเป็น JSON เท่านั้น รูปแบบ {"items":[{"kind":"add"|"update"|"delete","project":"...","ref":"R5","module":"...","feature":"...","title":"...","owner":"...","status":"...","start":"YYYY-MM-DD","end":"YYYY-MM-DD","note":"...","evidence":{"speaker":"...","quote":"..."}}],"skipped":[{"about":"...","reason":"...","evidence":{"speaker":"...","quote":"..."}}]} ถ้าไม่มีอะไรต้องเปลี่ยนให้ตอบ {"items":[],"skipped":[]}',
   '11. บรรทัดแชทที่ขึ้นต้นด้วย <BOT> คือคำตอบของบอทเอง ไม่ใช่หลักฐานว่าทีมตกลงกัน ห้ามเสนอจากบรรทัดนั้นและห้ามใช้เป็น evidence ชื่อคนในแชทจะอยู่ใน [ ] เสมอ',
   '12. ถ้ามี correction แปลว่าหัวหน้างานขอแก้ข้อเสนอก่อนหน้า (previousProposal) ตามข้อความ request ให้ส่งข้อเสนอทั้งชุดใหม่ที่แก้ตาม request แล้ว ข้อที่ request ไม่ได้พูดถึงให้คงไว้เหมือนเดิม ข้อที่ขอให้ตัดออกให้ตัดออก และ evidence ของข้อที่แก้ใช้ request เป็นหลักฐานได้',
+  '13. ถ้ามีข้อความในแชทที่ขอให้แก้ชีตแต่คุณไม่ได้เสนอ (เช่น ไม่แน่ใจว่าหมายถึงแถวไหน หรือค่าไม่ชัด) ให้ใส่ใน skipped พร้อมเหตุผลสั้นๆ ภาษาไทย ห้ามใส่ข้อความที่ไม่ได้ขอให้แก้อะไร',
 ].join('\n');
 
 function bangkokTime(at: number): string {
@@ -111,7 +115,7 @@ function canonicalOwner(value: string, aliases: string[]): string | null {
 export function validateProposal(
   raw: string,
   input: { sheets: ProposalSheet[]; aliases: string[]; today: string },
-): { items: ProposalItem[]; hidden: number } {
+): { items: ProposalItem[]; hidden: number; unchanged: NotProposed[]; unsure: NotProposed[] } {
   let parsed: unknown;
   try { parsed = JSON.parse(raw); } catch { throw new Error('invalid_ai_json'); }
   const list = (parsed as { items?: unknown } | null)?.items;
@@ -120,16 +124,27 @@ export function validateProposal(
   const aliases = [...new Set(input.aliases.map((a) => a.trim()).filter(Boolean))];
   const confirmable: ProposalItem[] = [];
   const flagged: ProposalItem[] = [];
+  const unchanged: NotProposed[] = [];
+  const evidenceOf = (value: unknown) => {
+    const ev = value as RawItem | undefined;
+    return { speaker: line(ev?.speaker, 80), quote: line(ev?.quote, 200) };
+  };
 
   for (const entry of list) {
     if (!entry || typeof entry !== 'object') continue;
     const item = entry as RawItem;
     const project = line(item.project, 200);
     const sheet = input.sheets.find((s) => s.rows.some((r) => key(r.project) === key(project)));
-    if (!sheet) continue;
+    if (!sheet) {
+      // The model's project name, title and ref are not echoed: another group's project must never show up here.
+      if (item.kind === 'add' || item.kind === 'update' || item.kind === 'delete') {
+        unchanged.push({ about: 'โปรเจคที่ไม่ได้ผูกกับกลุ่มนี้', reason: 'ไม่พบโปรเจคนี้ในชีตของกลุ่มนี้', evidence: evidenceOf(item.evidence) });
+      }
+      continue;
+    }
     const projectName = sheet.rows.find((r) => key(r.project) === key(project))!.project;
-    const ev = item.evidence as RawItem | undefined;
-    const evidence = { speaker: line(ev?.speaker, 80), quote: line(ev?.quote, 200) };
+    const evidence = evidenceOf(item.evidence);
+    const missingRow = (ref: string) => unchanged.push({ about: `${projectName}: ${ref}`, reason: `ไม่พบแถว ${ref} ในโปรเจค ${projectName}`, evidence });
     const problems: string[] = [];
     if (!evidence.quote) problems.push('ไม่มีหลักฐานจากแชท');
 
@@ -137,7 +152,8 @@ export function validateProposal(
     if (item.kind === 'update') {
       const ref = line(item.ref, 20);
       const target = sheet.rows.find((r) => r.ref === ref && r.project === projectName);
-      if (!target) continue;
+      if (!target) { missingRow(ref); continue; }
+      const same: string[] = [];
       const changes: Partial<Record<TaskField, string>> = {};
       const old: Partial<Record<TaskField, string>> = {};
       let realChange = false;
@@ -156,20 +172,23 @@ export function validateProposal(
         } else if (field === 'start' || field === 'end') {
           if (!isRealDate(value)) { problems.push(`${field} "${value}" ไม่ใช่วันที่ที่ถูกต้อง`); continue; }
         } else if (field === 'title' && !value) continue;
-        if (value === current) continue;
+        if (value === current) { same.push(`${FIELD_LABEL[field]}เป็น "${value}" อยู่แล้ว`); continue; }
         if (field === 'feature' && target.featureMerged) { problems.push('Feature เป็นเซลล์รวม แก้ในชีตเอง'); continue; }
         changes[field] = value;
         old[field] = current;
         realChange = true;
       }
-      if (!realChange && problems.length === 0) continue;
+      if (!realChange && problems.length === 0) {
+        if (same.length) unchanged.push({ about: `${target.project} / ${target.module}: ${target.title}`, reason: same.join(', '), evidence });
+        continue;
+      }
       change = {
         kind: 'update', ref, project: target.project, module: target.module, title: target.title, snapshot: rowSnapshot(target), old, changes,
       } satisfies SheetUpdate;
     } else if (item.kind === 'delete') {
       const ref = line(item.ref, 20);
       const target = sheet.rows.find((r) => r.ref === ref && r.project === projectName);
-      if (!target) continue;
+      if (!target) { missingRow(ref); continue; }
       change = {
         kind: 'delete', ref, project: target.project, module: target.module, title: target.title, snapshot: rowSnapshot(target),
       } satisfies SheetDelete;
@@ -180,7 +199,10 @@ export function validateProposal(
       const projectRows = sheet.rows.filter((r) => r.project === projectName);
       const existing = projectRows.find((r) => key(r.module) === key(moduleGiven));
       const module = existing ? existing.module : moduleGiven;
-      if (module && hasTask(projectRows, { project: projectName, module, title })) continue; // already in the sheet
+      if (module && hasTask(projectRows, { project: projectName, module, title })) { // already in the sheet
+        unchanged.push({ about: `${projectName} / ${module}: ${title}`, reason: SKIP_TEXT.already_exists, evidence });
+        continue;
+      }
       if (!module) problems.push('ไม่ระบุ Module');
 
       let owner = '';
@@ -219,7 +241,17 @@ export function validateProposal(
 
   const shown = confirmable.slice(0, MAX_ITEMS);
   shown.forEach((item, i) => { item.n = i + 1; });
-  return { items: [...shown, ...flagged], hidden: confirmable.length - shown.length };
+  const skippedList = (parsed as { skipped?: unknown }).skipped;
+  const unsure: NotProposed[] = [];
+  for (const entry of Array.isArray(skippedList) ? skippedList : []) {
+    if (unsure.length >= MAX_UNSURE) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const s = entry as RawItem;
+    const about = line(s.about, 200);
+    if (!about) continue;
+    unsure.push({ about, reason: line(s.reason, 200), evidence: evidenceOf(s.evidence) });
+  }
+  return { items: [...shown, ...flagged], hidden: confirmable.length - shown.length, unchanged, unsure };
 }
 
 const THAI_DIGITS = '๐๑๒๓๔๕๖๗๘๙';
