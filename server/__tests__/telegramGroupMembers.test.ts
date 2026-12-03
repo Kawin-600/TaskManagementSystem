@@ -202,3 +202,45 @@ describe('member status corrections', () => {
     expect(memberStatus('restricted')).toBe('member');
   });
 });
+
+describe('buildGroupTaskContext with sheet rows', () => {
+  const sheetRow = (title: string, owner: string, module = 'ModA', feature = 'FeatA') => ({
+    row: 1, ref: 'R2', project: 'Sheet', module, feature, featureMerged: false, title, owner, status: 'completed' as const, start: '2026-11-25', end: '2026-11-26', note: '',
+  });
+  const snapshot = {
+    [STORAGE_KEYS.users]: [{ id: 'u1', name: 'A' }],
+    [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'Sheet', sourceSheetUrl: 'https://docs.google.com/spreadsheets/d/x/edit' }, { id: 'p2', name: 'Manual' }],
+    [STORAGE_KEYS.tasks]: [
+      { id: 'a', title: 'stale db task', projectId: 'p1', assigneeId: 'u1', status: 'todo' },
+      { id: 'b', title: 'manual task', projectId: 'p2', assigneeId: 'u1', status: 'todo', module: 'MM', feature: 'FF' },
+    ],
+  };
+
+  it('uses sheet rows for a project in sheetRows and keeps database tasks for others', () => {
+    const ctx = JSON.parse(buildGroupTaskContext(snapshot, ['p1', 'p2'], null, new Date(), new Map([['p1', [sheetRow('รื้อถอน', '')]]]))!);
+    expect(JSON.stringify(ctx)).not.toContain('stale db task');
+    expect(ctx.tasks).toContainEqual({
+      title: 'รื้อถอน', project: 'Sheet', module: 'ModA', feature: 'FeatA', sheetOwner: '(ไม่ระบุในชีต)', status: 'completed', startDate: '2026-11-25', dueDate: '2026-11-26',
+    });
+    expect(ctx.totalTasks).toBe(2);
+  });
+
+  it('adds module and feature to database tasks', () => {
+    const ctx = JSON.parse(buildGroupTaskContext(snapshot, ['p2'])!);
+    expect(ctx.tasks[0]).toMatchObject({ title: 'manual task', module: 'MM', feature: 'FF' });
+  });
+
+  it('leaves out an empty feature', () => {
+    const ctx = JSON.parse(buildGroupTaskContext(snapshot, ['p1'], null, new Date(), new Map([['p1', [sheetRow('t', 'Ann', 'ModA', '')]]]))!);
+    expect(ctx.tasks[0]).not.toHaveProperty('feature');
+  });
+
+  it('counts owners over sheet rows', () => {
+    const ctx = JSON.parse(buildGroupTaskContext(snapshot, ['p1'], null, new Date(), new Map([['p1', [sheetRow('t1', 'กวีน'), sheetRow('t2', 'กวีน, นิค')]]]))!);
+    expect(ctx.tasksPerSheetOwner).toEqual({ 'กวีน': 2, 'นิค': 1 });
+  });
+
+  it('tells the model what module and feature mean', () => {
+    expect(groupSystemPrompt('g', { hasTasks: true })).toContain('แต่ละงานมี module และ feature บอกว่าอยู่ส่วนไหนของโครงการ ใช้ตอบคำถามว่างานอยู่ตรงไหน (ห้ามพูดชื่อฟิลด์ ให้เรียกว่า Module และ Feature)');
+  });
+});
