@@ -728,3 +728,23 @@ describe('createSummaryAi', () => {
     await expect(createSummaryAi('k')!([])).rejects.toThrow();
   });
 });
+
+describe('createSummaryAi', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('asks for the JSON answer when the tool rounds end', async () => {
+    const bodies: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      bodies.push(body);
+      const message = body.tools
+        ? { role: 'assistant', content: '', tool_calls: [{ id: 'c', type: 'function', function: { name: 't', arguments: '{}' } }] }
+        : { role: 'assistant', content: '{"items":[],"skipped":[]}' };
+      return new Response(JSON.stringify({ choices: [{ message }] }));
+    }));
+    const ai = createSummaryAi('k')!;
+    const tool = { name: 't', description: 't', parameters: { type: 'object' }, run: () => 'r' };
+    expect(await ai([{ role: 'user', content: 'q' }], [tool])).toBe('{"items":[],"skipped":[]}');
+    expect(bodies.at(-1).messages.at(-1).content).toContain('ตอบเป็น JSON ตามรูปแบบในกฎข้อ 10');
+    expect(bodies.at(-1).response_format).toEqual({ type: 'json_object' });
+  });
+});

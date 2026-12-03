@@ -64,13 +64,17 @@ describe('check_proposal', () => {
   const sheet = { spreadsheetId: 's', sheetUrl: 'u', projects: [{ id: 'p1', name: 'Sheet' }], rows: [row('R57', 'งาน A')] };
   const check = proposalCheckTool({ sheets: [sheet], aliases: ['กวีน'], today: '2026-12-03' });
   const evidence = { speaker: 'Ann', quote: 'x' };
-  it('reports a missing row and a value already set as not proposed, and counts accepted items', () => {
+  it('gives one result per item: ok, already_set (kept) or fix with the reason', () => {
     const result = check.run({ items: [
       { kind: 'update', project: 'Sheet', ref: 'R57', status: 'in_progress', evidence },
       { kind: 'update', project: 'Sheet', ref: 'R99', status: 'completed', evidence },
       { kind: 'update', project: 'Sheet', ref: 'R57', status: 'completed', evidence },
+      { kind: 'update', project: 'Sheet', ref: 'R57', owner: 'ใครไม่รู้', evidence },
+      'junk',
     ] }) as any;
-    expect(result.accepted).toHaveLength(1);
-    expect(result.notProposed.map((n: any) => n.reason).join(' | ')).toMatch(/อยู่แล้ว.*ไม่พบแถว R99|ไม่พบแถว R99.*อยู่แล้ว/);
+    expect(result.results.map((r: any) => [r.index, r.status])).toEqual([[0, 'already_set'], [1, 'fix'], [2, 'ok'], [3, 'fix'], [4, 'fix']]);
+    expect(result.results[1].reason).toContain('ไม่พบแถว R99');
+    expect(result.results[3].reason).toBeTruthy();
+    expect(result.results[2]).toMatchObject({ about: expect.stringContaining('งาน A') });
   });
 });

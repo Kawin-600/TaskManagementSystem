@@ -8,9 +8,13 @@ export type Complete = (messages: LoopMessage[], tools: ToolDef[] | undefined, t
 
 export const MAX_ROUNDS = 20;
 export const DEADLINE_MS = 45_000;
-/** A tool round starts only with at least this much time left; otherwise the loop asks for the answer. */
+/** Kept back for the final answer call, so a slow round cannot leave it without time. */
+const FINAL_RESERVE_MS = 8_000;
+/** A tool round starts only with at least this much time left on top of the reserve. */
 const MIN_ROUND_MS = 10_000;
 const MAX_RESULT = 8000;
+/** Tool result characters per run; past it no more tools run and the loop asks for the answer. */
+const MAX_TOTAL_RESULTS = 40_000;
 export const FINAL_NOTE = 'ข้อมูลเท่าที่มีพอแล้ว ตอบเลย ห้ามเรียก tool';
 
 async function runTool(tools: ToolDef[], call: ToolCall): Promise<string> {
@@ -29,28 +33,40 @@ async function runTool(tools: ToolDef[], call: ToolCall): Promise<string> {
 }
 
 /**
- * Calls the AI, runs any tools it asks for and calls again, until it answers. At most `maxRounds` calls with tools and
- * `deadlineMs` in total (each call gets only the time left); past either, one last call without tools asks for the answer.
+ * Calls the AI, runs any tools it asks for and calls again, until it answers. Limits: `maxRounds` calls with tools,
+ * `deadlineMs` in total (8 s of it kept for the answer), and 40 000 characters of tool results. Past any limit, or when a
+ * later round fails, one last call without tools asks for the answer from what was gathered. A failing first call throws.
  */
 export async function runToolLoop(opts: {
   complete: Complete; messages: LoopMessage[]; tools: ToolDef[];
-  maxRounds?: number; deadlineMs?: number; now?: () => number;
+  maxRounds?: number; deadlineMs?: number; now?: () => number; finalNote?: string;
 }): Promise<string> {
   const now = opts.now ?? Date.now;
   const maxRounds = opts.maxRounds ?? MAX_ROUNDS;
   const end = now() + (opts.deadlineMs ?? DEADLINE_MS);
   const messages = [...opts.messages];
-  if (!opts.tools.length) return (await opts.complete(messages, undefined, Math.max(end - now(), 1000))).content ?? '';
-  for (let round = 0; round < maxRounds; round += 1) {
+  const timeLeft = () => Math.max(end - now(), 1000);
+  if (!opts.tools.length) return (await opts.complete(messages, undefined, timeLeft())).content ?? '';
+  let used = 0;
+  for (let round = 0; round < maxRounds && used <= MAX_TOTAL_RESULTS; round += 1) {
     const left = end - now();
-    if (left < MIN_ROUND_MS) break;
-    const reply = await opts.complete(messages, opts.tools, left);
+    if (left < MIN_ROUND_MS + FINAL_RESERVE_MS) break;
+    let reply: LoopMessage;
+    try { reply = await opts.complete(messages, opts.tools, left - FINAL_RESERVE_MS); } catch (error) {
+      if (round === 0) throw error;
+      break; // answer from what the earlier rounds gathered
+    }
     if (!reply.tool_calls?.length) return reply.content ?? '';
-    messages.push({ role: 'assistant', content: reply.content ?? '', tool_calls: reply.tool_calls });
-    for (const call of reply.tool_calls) messages.push({ role: 'tool', tool_call_id: call.id, content: await runTool(opts.tools, call) });
+    const calls = reply.tool_calls.map((call, i) => ({ ...call, id: call.id || `call_${round}_${i}` }));
+    messages.push({ role: 'assistant', content: reply.content ?? '', tool_calls: calls });
+    for (const call of calls) {
+      const content = used > MAX_TOTAL_RESULTS ? JSON.stringify({ error: 'tool budget used up; answer now' }) : await runTool(opts.tools, call);
+      used += content.length;
+      messages.push({ role: 'tool', tool_call_id: call.id, content });
+    }
   }
-  messages.push({ role: 'user', content: FINAL_NOTE });
-  return (await opts.complete(messages, undefined, Math.max(end - now(), 1000))).content ?? '';
+  messages.push({ role: 'user', content: opts.finalNote ?? FINAL_NOTE });
+  return (await opts.complete(messages, undefined, timeLeft())).content ?? '';
 }
 
 export function deepSeekComplete(apiKey: string, extra: { temperature: number; max_tokens: number; json?: boolean }): Complete {

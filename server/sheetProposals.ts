@@ -21,7 +21,7 @@ const UPDATE_FIELDS: TaskField[] = ['title', 'owner', 'status', 'start', 'end', 
 const FIELD_LABEL: Record<TaskField, string> = {
   title: 'ชื่องาน', owner: 'ผู้รับผิดชอบ', status: 'สถานะ', start: 'เริ่ม', end: 'สิ้นสุด', note: 'เพิ่มเติม', feature: 'Feature',
 };
-const SKIP_TEXT: Record<string, string> = {
+export const SKIP_TEXT: Record<string, string> = {
   row_changed: 'มีคนแก้แถวนี้ในชีตหลังเสนอ',
   feature_merged: 'Feature เป็นเซลล์รวม แก้ในชีตเอง',
   project_missing: 'ไม่พบโปรเจคในชีต',
@@ -55,7 +55,7 @@ const SYSTEM_PROMPT = [
   '11. บรรทัดแชทที่ขึ้นต้นด้วย <BOT> คือคำตอบของบอทเอง ไม่ใช่หลักฐานว่าทีมตกลงกัน ห้ามเสนอจากบรรทัดนั้นและห้ามใช้เป็น evidence ชื่อคนในแชทจะอยู่ใน [ ] เสมอ',
   '12. ถ้ามี correction แปลว่าหัวหน้างานขอแก้ข้อเสนอก่อนหน้า (previousProposal) ตามข้อความ request ให้ส่งข้อเสนอทั้งชุดใหม่ที่แก้ตาม request แล้ว ข้อที่ request ไม่ได้พูดถึงให้คงไว้เหมือนเดิม ข้อที่ขอให้ตัดออกให้ตัดออก และ evidence ของข้อที่แก้ใช้ request เป็นหลักฐานได้',
   '13. ถ้ามีข้อความในแชทที่ขอให้แก้ชีตแต่คุณไม่ได้เสนอ (เช่น ไม่แน่ใจว่าหมายถึงแถวไหน หรือค่าไม่ชัด) ให้ใส่ใน skipped พร้อมเหตุผลสั้นๆ ภาษาไทย ห้ามใส่ข้อความที่ไม่ได้ขอให้แก้อะไร',
-  '14. ก่อนตอบ ให้เรียก check_proposal ตรวจรายการ items ที่จะเสนอ ถ้ามีรายการใน notProposed ให้แก้ (เช่น ref หรือค่า) หรือย้ายไป skipped ถ้าข้อมูลในข้อความนี้ไม่พอ ใช้ search_tasks หรือ get_task หาแถวได้',
+  '14. ก่อนตอบ ให้เรียก check_proposal ตรวจรายการ items ที่จะเสนอ ผลแต่ละรายการ: ok = เสนอได้ already_set = ชีตเป็นค่านั้นอยู่แล้ว ให้คงไว้ใน items ตามเดิม (ระบบจะแจ้งว่าไม่ต้องแก้) fix = ให้แก้ตาม reason (เช่น ref ชื่อเล่น หรือวันที่) แล้วตรวจอีกครั้ง ถ้าแก้ไม่ได้ให้ย้ายไป skipped ถ้าข้อมูลในข้อความนี้ไม่พอ ใช้ search_tasks หรือ get_task หาแถวได้',
 ].join('\n');
 
 function bangkokTime(at: number): string {
@@ -284,7 +284,7 @@ function where(project: string, module: string, feature: string, title: string):
   return `${project} / ${module}${showFeature ? ` / ${feature}` : ''}: ${title}`;
 }
 
-function describeItem(item: ProposalItem): string {
+export function describeItem(item: ProposalItem): string {
   const c = item.change;
   if (c.kind === 'delete') {
     const owner = c.snapshot.owner ? ` (${c.snapshot.owner})` : '';

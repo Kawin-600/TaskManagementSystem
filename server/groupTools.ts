@@ -1,7 +1,7 @@
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import type { ToolDef } from './aiToolLoop';
 import type { SheetTaskRow } from './sheetGrid';
-import { validateProposal } from './sheetProposals';
+import { describeItem, SKIP_TEXT, validateProposal } from './sheetProposals';
 
 /** One task as the group AI's tools show it. `ref` is the sheet row (e.g. R57) for sheet tasks. */
 export type ToolTask = {
@@ -82,17 +82,31 @@ export function taskTools(tasks: ToolTask[]): ToolDef[] {
   ];
 }
 
-/** check_proposal: runs the real validator on draft items so the AI can fix them before answering. Reads only. */
+const ALREADY = [SKIP_TEXT.already_exists, 'อยู่แล้ว'];
+
+/**
+ * check_proposal: runs the real validator on each draft item and says, per input index, `ok`, `already_set` (the sheet
+ * already has it: keep the item, the reply shows it under ไม่ต้องแก้) or `fix` with the reason. Reads only.
+ */
 export function proposalCheckTool(input: Parameters<typeof validateProposal>[1]): ToolDef {
   return {
     name: 'check_proposal',
-    description: 'ตรวจรายการที่จะเสนอ (รูปแบบเดียวกับ items ในคำตอบ JSON) ก่อนตอบ คืน accepted คือรายการที่ผ่าน และ notProposed คือรายการที่ไม่ผ่านพร้อมเหตุผล',
+    description: 'ตรวจรายการที่จะเสนอ (รูปแบบเดียวกับ items ในคำตอบ JSON) ก่อนตอบ คืนผลทีละรายการตามลำดับ (index): ok = เสนอได้, already_set = ชีตเป็นค่านั้นอยู่แล้ว ให้คงไว้, fix = ต้องแก้ตาม reason',
     parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object' } } }, required: ['items'] },
     run(args) {
-      const result = validateProposal(JSON.stringify({ items: Array.isArray(args.items) ? args.items : [], skipped: [] }), input);
+      const items = Array.isArray(args.items) ? args.items : [];
       return {
-        accepted: result.items.map((item) => ({ n: item.n, kind: item.change.kind, ...(item.flag ? { flag: item.flag } : {}) })),
-        notProposed: result.unchanged.map(({ about, reason }) => ({ about, reason })),
+        results: items.map((item, index) => {
+          let result: ReturnType<typeof validateProposal>;
+          try { result = validateProposal(JSON.stringify({ items: [item], skipped: [] }), input); } catch { return { index, status: 'fix', reason: 'รูปแบบรายการไม่ถูกต้อง' }; }
+          const [proposed] = result.items;
+          if (proposed) return proposed.flag
+            ? { index, status: 'fix', about: describeItem(proposed), reason: proposed.flag }
+            : { index, status: 'ok', about: describeItem(proposed) };
+          const [skip] = result.unchanged;
+          if (skip) return { index, status: ALREADY.some((t) => skip.reason.includes(t)) ? 'already_set' : 'fix', about: skip.about, reason: skip.reason };
+          return { index, status: 'fix', reason: 'รูปแบบรายการไม่ถูกต้อง' };
+        }),
       };
     },
   };

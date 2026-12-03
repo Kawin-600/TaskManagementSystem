@@ -48,13 +48,50 @@ describe('runToolLoop', () => {
     expect(last.at(-1)).toMatchObject({ role: 'user', content: 'ข้อมูลเท่าที่มีพอแล้ว ตอบเลย ห้ามเรียก tool' });
   });
 
-  it('stops on the 45 s deadline and gives each call only the time left', async () => {
+  it('keeps 8 s for the final answer even when every call uses all its time', async () => {
     let t = 0;
-    const complete = vi.fn(async (_m: LoopMessage[], tools: ToolDef[] | undefined, _ms: number) => { t += 20_000; return tools ? callTool('echo', '{}') : say('late'); });
+    const complete = vi.fn(async (_m: LoopMessage[], tools: ToolDef[] | undefined, ms: number) => { t += ms; return tools ? callTool('echo', '{}') : say('late'); });
     expect(await runToolLoop({ complete, messages: start, tools: [echo], now: () => t })).toBe('late');
-    // rounds at t=0 and t=20 s; at 40 s only 5 s are left, so the final call gets 5 s
-    expect(complete.mock.calls.map((c) => c[2])).toEqual([45_000, 25_000, 5_000]);
+    // the round may use 45 - 8 = 37 s; the final call gets the 8 s that are left, and the total stays at 45 s
+    expect(complete.mock.calls.map((c) => c[2])).toEqual([37_000, 8_000]);
+    expect(t).toBe(45_000);
+  });
+
+  it('answers from what it has when a later round fails', async () => {
+    const complete = vi.fn()
+      .mockResolvedValueOnce(callTool('echo', '{"v":1}'))
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(say('from round 1'));
+    expect(await runToolLoop({ complete, messages: start, tools: [echo] })).toBe('from round 1');
     expect(complete.mock.calls[2][1]).toBeUndefined();
+  });
+
+  it('still fails when the first call fails', async () => {
+    const complete = vi.fn().mockRejectedValue(new Error('down'));
+    await expect(runToolLoop({ complete, messages: start, tools: [echo] })).rejects.toThrow('down');
+  });
+
+  it('stops calling tools once 40 000 characters of results are used', async () => {
+    const big: ToolDef = { ...echo, name: 'big', run: () => 'x'.repeat(7000) };
+    const complete = vi.fn(async (_m: LoopMessage[], tools: ToolDef[] | undefined) => (tools ? callTool('big', '{}') : say('enough')));
+    expect(await runToolLoop({ complete, messages: start, tools: [big] })).toBe('enough');
+    expect(complete).toHaveBeenCalledTimes(7); // 6 rounds × 7000 = 42 000 > 40 000, then the final call
+  });
+
+  it('gives a tool call without an id one, so the next request stays valid', async () => {
+    const complete = vi.fn()
+      .mockResolvedValueOnce({ role: 'assistant', content: '', tool_calls: [{ type: 'function', function: { name: 'echo', arguments: '{}' } }] })
+      .mockResolvedValueOnce(say('ok'));
+    await runToolLoop({ complete, messages: start, tools: [echo] });
+    const sent = complete.mock.calls[1][0] as LoopMessage[];
+    expect(sent.at(-2)!.tool_calls![0].id).toBeTruthy();
+    expect(sent.at(-1)!.tool_call_id).toBe(sent.at(-2)!.tool_calls![0].id);
+  });
+
+  it('uses the final note the caller gives', async () => {
+    const complete = vi.fn(async (_m: LoopMessage[], tools: ToolDef[] | undefined) => (tools ? callTool('echo', '{}') : say('x')));
+    await runToolLoop({ complete, messages: start, tools: [echo], maxRounds: 1, finalNote: 'ตอบเป็น JSON' });
+    expect((complete.mock.calls[1][0] as LoopMessage[]).at(-1)!.content).toBe('ตอบเป็น JSON');
   });
 
   it('cuts tool results to 8000 characters', async () => {
