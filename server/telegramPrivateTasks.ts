@@ -14,7 +14,8 @@ const cancel = { text: '✗ ปิด', callback_data: 'tf:cancel' };
 function deadline(date: string, today: string) {
   const days = (Date.parse(date) - Date.parse(today)) / 86400000;
   if (!Number.isFinite(days)) return 'ยังไม่มีกำหนดส่ง';
-  const remaining = days < 0 ? `เกินกำหนด ${-days} วัน` : days === 0 ? 'ส่งวันนี้' : `เหลือ ${days} วัน`;
+  const remainingDays = new Intl.NumberFormat('en-US').format(Math.abs(days));
+  const remaining = days < 0 ? `เกินกำหนด ${remainingDays} วัน` : days === 0 ? 'ส่งวันนี้' : `เหลือ ${remainingDays} วัน`;
   return `${remaining} (${date})`;
 }
 type Button = { text: string; callback_data: string };
@@ -87,11 +88,11 @@ export function telegramTaskDetail(task: Task, heading: string, projectName: str
   ];
   for (const [label, value] of fields) {
     entities.push({ type: 'bold', offset: text.length, length: label.length });
-    text += label + ': ' + value + '\n';
+    text += label + ' ‣ ' + value + '\n';
   }
   text += '\n';
   entities.push({ type: 'bold', offset: text.length, length: 'รายละเอียด'.length });
-  text += 'รายละเอียด\n\n' + (task.description || 'ยังไม่มีรายละเอียด');
+  text += 'รายละเอียด\n' + (task.description || 'ยังไม่มีรายละเอียด');
   if (text.length > 4000) text = text.slice(0, 3980) + '… (ดูต่อใน TaskFlow)';
   const url = 'http://127.0.0.1:3000/tasks/' + encodeURIComponent(task.id);
   const label = 'เปิดงานนี้ใน TaskFlow';

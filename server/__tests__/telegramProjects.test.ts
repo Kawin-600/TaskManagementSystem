@@ -30,8 +30,8 @@ it('browses visible projects, normalized modules and their tasks, rechecking acc
   expect(tasks.text).not.toContain('Other');
   const detail = tasks.reply_markup.inline_keyboard[0][0].callback_data;
   expect(open(detail).text).toBe([
-    'งานในโมดูล Web (1/1)', '', 'Design', '', 'โครงการ: Alpha', 'โมดูล: Web', 'ผู้รับผิดชอบ: Ann', 'สถานะ: รอเริ่ม',
-    'ความสำคัญ: ไม่ระบุความสำคัญ', 'วันเริ่ม: ไม่ระบุ', 'กำหนดส่ง: ยังไม่มีกำหนดส่ง',
+    'งานในโมดูล Web (1/1)', '', 'Design', '', 'โครงการ ‣ Alpha', 'โมดูล ‣ Web', 'ผู้รับผิดชอบ ‣ Ann', 'สถานะ ‣ รอเริ่ม',
+    'ความสำคัญ ‣ ไม่ระบุความสำคัญ', 'วันเริ่ม ‣ ไม่ระบุ', 'กำหนดส่ง ‣ ยังไม่มีกำหนดส่ง',
     '', 'รายละเอียด', '', 'ยังไม่มีรายละเอียด', '', 'เปิดงานนี้ใน TaskFlow',
   ].join('\n'));
   const view = open(detail);
