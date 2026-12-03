@@ -21,6 +21,12 @@ export class MongoWorkspaceStore {
     }
   }
 
+  /** The id of the saved generation; it changes on every save. null before the first save. */
+  async version(): Promise<string | null> {
+    const current = await this.db.collection('workspace_meta').findOne({ _id: 'current' } as never);
+    return typeof current?.generation === 'string' ? current.generation : null;
+  }
+
   async load(): Promise<WorkspaceValues> {
     const current = await this.db.collection('workspace_meta').findOne({ _id: 'current' } as never);
     if (!current) {

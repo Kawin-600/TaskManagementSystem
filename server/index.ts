@@ -34,6 +34,11 @@ const sheetUpdates = createSheetUpdateService({
   sheets: googleSheetsFromEnv(process.env.GOOGLE_SERVICE_ACCOUNT_JSON), ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
   loadWorkspace: () => store.load(), refresh: sheetRefresher, log: chatLog,
 });
+// Open pages poll this and reload only when the saved data changed (bot sheet writes, nightly sync, other users).
+app.get('/api/workspace-version', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try { res.json({ version: await store.version() }); } catch { res.status(500).json({ error: 'version_unavailable' }); }
+});
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
