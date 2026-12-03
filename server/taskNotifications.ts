@@ -14,6 +14,8 @@ import {
 import { isValidProjectId, parseGroupFile, serializeGroupFile, type GroupConfig } from './telegramGroupStore';
 import { createJsonWriter } from './jsonFileQueue';
 import { isLocalRequest } from './localRequest';
+import { projectAction, projectView } from './telegramProjects';
+import { privateTaskView } from './telegramPrivateTasks';
 
 export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
@@ -24,6 +26,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   const linePending = new Map<string, { path: string; nonce: string; expires: number }>();
   let offset = 0;
   let polling: Promise<void> | undefined;
+  let processing = Promise.resolve();
   const envGroupIds = new Set((env.TELEGRAM_AI_GROUP_IDS ?? '').split(',').map((id) => id.trim()).filter((id) => /^-\d+$/.test(id)));
   /** Connected groups: name and linked TaskFlow project ids. Env groups are always present. */
   const groups = new Map<string, GroupConfig>([...envGroupIds].map((id) => [id, { name: '', projectIds: [] }]));
@@ -361,58 +364,122 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       signal: AbortSignal.timeout(8000),
     });
     const data = await response.json();
-    if (!response.ok || !data.ok) throw new Error('Telegram API failed');
+    if (!response.ok || !data.ok) throw new Error(`Telegram ${method} failed (HTTP ${response.status}, API ${Number(data.error_code) || 0})`);
     return data.result;
   }
   async function receiveUpdates() {
     if (polling) return polling;
     polling = (async () => {
-      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'chat_member'] });
-      await loadGroups();
-      await loadMembers();
+      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'chat_member', 'callback_query'] });
+      // Acknowledge taps before slower AI replies or storage operations, even across polling batches.
       for (const update of updates) {
+        const callback = update.callback_query;
+        if (callback?.id && callback.message?.chat?.type === 'private' && callback.from?.id === callback.message.chat.id) {
+          void api('answerCallbackQuery', { callback_query_id: callback.id }).catch(error =>
+            console.error('Telegram callback acknowledgement failed:', error instanceof Error ? error.message : 'unknown'));
+        }
         offset = Math.max(offset, update.update_id + 1);
-        const message = update.message;
-        if (options.groupAssistant && Number.isSafeInteger(message?.migrate_to_chat_id) && message.migrate_to_chat_id < 0) {
-          await migrateGroup(String(message.chat?.id), String(message.migrate_to_chat_id));
-          continue;
-        }
-        if (options.groupAssistant) trackMembers(update);
-        const groupMatch = typeof message?.text === 'string' && /^\/connectgroup(?:@\w+)?\s+([A-Za-z0-9_-]+)$/.exec(message.text.trim());
-        const expires = groupMatch && groupPending.get(groupMatch[1]);
-        if (groupMatch && expires && expires > Date.now() && ['group', 'supergroup'].includes(message.chat?.type) && Number.isSafeInteger(message.chat.id) && message.chat.id < 0) {
-          groupPending.delete(groupMatch[1]);
-          const chatId = String(message.chat.id);
-          groups.set(chatId, { name: typeof message.chat.title === 'string' ? message.chat.title.slice(0, 150) : '', projectIds: groups.get(chatId)?.projectIds ?? [] });
-          await saveGroups();
-          trackMembers(update);
-          await refreshGroupAdmins(chatId, true);
-          await api('sendMessage', { chat_id: message.chat.id, text: 'เชื่อมต่อกลุ่มแล้ว แท็กชื่อบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อและ chat id ของสมาชิก' }).catch(() => {});
-        }
-        if (options.groupAssistant && !groupMatch) await answerMessage(message);
-        const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
-        const request = match && pending.get(match[1]);
-        if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||
-            !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0) continue;
-        await mkdir(storage, { recursive: true, mode: 0o700 });
-        const temporary = resolve(storage, `${randomUUID()}.tmp`);
-        try {
-          await writeFile(temporary, JSON.stringify({ chatId: String(message.chat.id) }), { mode: 0o600, flag: 'wx' });
-          await rename(temporary, request.path);
-        } finally { await rm(temporary, { force: true }); }
-        pending.delete(match[1]);
       }
-      for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
-      await saveMembers().catch(() => console.error('Saving Telegram group members failed'));
-      if (groupsDirty) {
-        groupsDirty = false;
-        await saveGroups().catch(() => { groupsDirty = true; console.error('Saving Telegram groups failed'); });
+      if (updates.length || groupsDirty) {
+        processing = processing.then(() => processUpdates(updates)).catch(error =>
+          console.error('Telegram batch processing failed:', error instanceof Error ? error.name : 'unknown'));
       }
     })().finally(() => { polling = undefined; });
     return polling;
   }
+  async function processUpdates(updates: any[]) {
+    await loadGroups();
+    await loadMembers();
+    for (const update of updates) {
+      const message = update.message;
+      const callback = update.callback_query;
+      const command = typeof message?.text === 'string' && /^\/(mytasks?|project|help|start)(?:@\w+)?$/i.exec(message.text.trim());
+      const privateMessage = callback ? callback.message : message;
+      const sender = callback ? callback.from?.id : message?.from?.id;
+      if ((command || callback) && privateMessage?.chat?.type === 'private'
+          && Number.isSafeInteger(sender) && sender > 0 && sender === privateMessage.chat.id) {
+        if (callback) {
+          if (typeof callback.data !== 'string' || (!projectAction.test(callback.data) && !/^tf:(?:cancel|p:\d{1,10}|d:[\w-]{43})$/.test(callback.data))) continue;
+        }
+        const target = callback ? { chat_id: sender, message_id: privateMessage.message_id } : { chat_id: sender };
+        try {
+          if (callback?.data === 'tf:cancel') {
+            try {
+              await api('deleteMessage', target);
+            } catch {
+              await api('editMessageText', { ...target, text: 'ปิดรายการงานแล้ว', reply_markup: { inline_keyboard: [] } });
+            }
+            const original = privateMessage.reply_to_message;
+            if (original?.chat?.id === sender && original.from?.id === sender &&
+                Number.isSafeInteger(original.message_id) && typeof original.text === 'string' &&
+                /^\/(?:mytasks?|project)(?:@\w+)?$/i.test(original.text.trim())) {
+              await api('deleteMessage', { chat_id: sender, message_id: original.message_id })
+                .catch(() => console.error('Telegram could not delete the original task command'));
+            }
+            continue;
+          }
+          let view;
+          if (command && /^(help|start)$/i.test(command[1])) {
+            view = { text: 'พิมพ์ /project เพื่อเลือกโปรเจกต์และโมดูล\nพิมพ์ /mytask เพื่อดูงานด่วนและกำหนดส่ง กดหมายเลขเพื่อดูรายละเอียด หรือกดปุ่ม “ปิด” เพื่อปิดรายการ\nเชื่อมบัญชีได้ในหน้าตั้งค่า Telegram ของ TaskFlow' };
+          } else {
+            const userId = await linkedUser(String(sender));
+            const isProject = command && command[1].toLowerCase() === 'project' || callback?.data.startsWith('pr:');
+            const renderView = isProject ? projectView : privateTaskView;
+            view = userId && options.loadWorkspace ? renderView(await options.loadWorkspace(), userId, callback?.data ?? (isProject ? 'pr:p:0' : 'tf:p:0'))
+              : { text: userId ? 'ขณะนี้โหลดข้อมูลงานไม่ได้' : 'กรุณาเชื่อมบัญชี Telegram ในหน้าตั้งค่า TaskFlow แล้วพิมพ์ /mytasks', reply_markup: { inline_keyboard: [] } };
+          }
+          const reply = command && /^(mytasks?|project)$/i.test(command[1])
+            ? { reply_parameters: { message_id: message.message_id, allow_sending_without_reply: true } } : {};
+          await api(callback ? 'editMessageText' : 'sendMessage', { ...target, ...view, ...reply });
+        } catch {
+          await api('sendMessage', { chat_id: sender, text: 'โหลดรายการงานไม่ได้ กรุณาลอง /mytasks อีกครั้ง' }).catch(() => {});
+        }
+        continue;
+      }
+      if (options.groupAssistant && Number.isSafeInteger(message?.migrate_to_chat_id) && message.migrate_to_chat_id < 0) {
+        await migrateGroup(String(message.chat?.id), String(message.migrate_to_chat_id));
+        continue;
+      }
+      if (options.groupAssistant) trackMembers(update);
+      const groupMatch = typeof message?.text === 'string' && /^\/connectgroup(?:@\w+)?\s+([A-Za-z0-9_-]+)$/.exec(message.text.trim());
+      const expires = groupMatch && groupPending.get(groupMatch[1]);
+      if (groupMatch && expires && expires > Date.now() && ['group', 'supergroup'].includes(message.chat?.type) && Number.isSafeInteger(message.chat.id) && message.chat.id < 0) {
+        groupPending.delete(groupMatch[1]);
+        const chatId = String(message.chat.id);
+        groups.set(chatId, { name: typeof message.chat.title === 'string' ? message.chat.title.slice(0, 150) : '', projectIds: groups.get(chatId)?.projectIds ?? [] });
+        await saveGroups();
+        trackMembers(update);
+        await refreshGroupAdmins(chatId, true);
+        await api('sendMessage', { chat_id: message.chat.id, text: 'เชื่อมต่อกลุ่มแล้ว แท็กชื่อบอทหรือพิมพ์ "บอท" นำหน้าข้อความเพื่อถาม AI ได้เลย พิมพ์ /members เพื่อดูรายชื่อและ chat id ของสมาชิก' }).catch(() => {});
+      }
+      if (options.groupAssistant && !groupMatch) await answerMessage(message);
+      const match = typeof message?.text === 'string' && /^\/start(?:@\w+)? ([A-Za-z0-9_-]+)$/.exec(message.text);
+      const request = match && pending.get(match[1]);
+      if (!request || request.expires < Date.now() || message.chat?.type !== 'private' ||
+          !Number.isSafeInteger(message.chat.id) || message.chat.id <= 0) continue;
+      await mkdir(storage, { recursive: true, mode: 0o700 });
+      const temporary = resolve(storage, `${randomUUID()}.tmp`);
+      try {
+        await writeFile(temporary, JSON.stringify({ chatId: String(message.chat.id) }), { mode: 0o600, flag: 'wx' });
+        await rename(temporary, request.path);
+      } finally { await rm(temporary, { force: true }); }
+      pending.delete(match[1]);
+    }
+    for (const [key, request] of pending) if (request.expires < Date.now()) pending.delete(key);
+    await saveMembers().catch(() => console.error('Saving Telegram group members failed'));
+    if (groupsDirty) {
+      groupsDirty = false;
+      await saveGroups().catch(() => { groupsDirty = true; console.error('Saving Telegram groups failed'); });
+    }
+  }
   if (options.groupAssistant && TELEGRAM_BOT_TOKEN) {
-    const timer = setInterval(() => { void receiveUpdates().catch(() => console.error('Telegram polling failed')); }, 3000);
+    void api('setMyCommands', { scope: { type: 'all_private_chats' }, commands: [
+      { command: 'project', description: 'เลือกโปรเจกต์ โมดูล และงาน' },
+      { command: 'mytask', description: 'ดูงานของฉันและรายละเอียด' },
+      { command: 'help', description: 'วิธีใช้คำสั่งงานส่วนตัว' },
+    ] }).catch(() => console.error('Registering Telegram private commands failed'));
+    const timer = setInterval(() => { void receiveUpdates().catch(error =>
+      console.error('Telegram polling failed:', error instanceof Error ? error.message : 'unknown')); }, 1000);
     timer.unref();
   }
   async function readAccount(path: string): Promise<TelegramAccount | null> {
@@ -640,6 +707,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         if (payload?.action === 'status') {
           if (TELEGRAM_BOT_TOKEN && pending.size) {
             await receiveUpdates();
+            await processing;
             account = await readAccount(accountPath);
           }
           return reply(200, { configured: Boolean(account), botConfigured: Boolean(TELEGRAM_BOT_TOKEN), pending: [...pending.values()].some((item) => item.path === accountPath && item.expires > Date.now()) });

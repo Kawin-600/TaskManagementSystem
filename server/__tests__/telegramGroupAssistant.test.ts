@@ -234,3 +234,67 @@ it('keeps handling updates when saving a migrated group fails', async () => {
   await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(sent).toHaveLength(1); }, { timeout: 8000, interval: 10 });
   expect(sent[0].reply_parameters.message_id).toBe(3);
 });
+
+it('lists only personal tasks without AI and checks participation again on detail taps', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-private-'));
+  const chat = { id: 11, type: 'private' };
+  const message = { chat, from: { id: 11 }, message_id: 1, text: '/mytask' };
+  const batches: unknown[][] = [[{ update_id: 1, message }]];
+  const { sent, deepseekBodies } = fakeTelegram(batches);
+  const snapshot = structuredClone(workspace);
+  snapshot[STORAGE_KEYS.tasks].push({ ...snapshot[STORAGE_KEYS.tasks][1], id: 't0', title: 'first' });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_IDS: '{"u1":"11"}' }, {
+    groupAssistant: true, storageDir, loadWorkspace: async () => snapshot,
+  });
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  const rows = sent[0].reply_markup.inline_keyboard;
+  expect(rows).toHaveLength(2);
+  expect(sent[0].text).toContain('first');
+  expect(rows[0].map((button: { text: string }) => button.text)).toEqual(['1', '2']);
+  expect(sent[0].reply_parameters.message_id).toBe(message.message_id);
+  const reply = { chat, message_id: 10, reply_to_message: message };
+  const tap = { id: 'tap', from: message.from, message: reply, data: rows[0][1].callback_data };
+  const edits = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/editMessageText'))
+    .map(([, init]) => JSON.parse(String(init?.body)).text);
+  batches.push([{ update_id: 2, callback_query: tap }]);
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(edits()[0]).toContain('secret'));
+  snapshot[STORAGE_KEYS.tasks][1].assigneeId = 'u2';
+  batches.push([{ update_id: 3, callback_query: tap }]);
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(edits()[1]).toContain('ไม่พบงานนี้'));
+  batches.push([{ update_id: 4, callback_query: { ...tap, data: rows[1][0].callback_data } }]);
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls
+    .filter(([url]) => String(url).endsWith('/deleteMessage'))
+    .map(([, init]) => JSON.parse(String(init?.body)).message_id)).toEqual([reply.message_id, message.message_id]));
+  expect(deepseekBodies).toHaveLength(0);
+});
+
+it('acknowledges a private tap on the next poll while a previous task lookup is pending', async () => {
+  vi.useFakeTimers();
+  const storageDir = await mkdtemp(join(tmpdir(), 'tg-private-'));
+  const chat = { id: 11, type: 'private' };
+  const message = { chat, from: { id: 11 }, message_id: 1, text: '/mytask' };
+  const batches: unknown[][] = [[{ update_id: 1, message }]];
+  const { sent } = fakeTelegram(batches);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const loadWorkspace = vi.fn(async () => { await pending; return workspace; });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_CHAT_IDS: '{"u1":"11"}' }, {
+    groupAssistant: true, storageDir, loadWorkspace,
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(loadWorkspace).toHaveBeenCalled());
+    batches.push([{ update_id: 2, callback_query: { id: 'tap', from: message.from, message, data: 'tf:p:0' } }]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/answerCallbackQuery'))).toBe(true);
+    expect(sent).toHaveLength(0);
+  } finally {
+    release();
+  }
+  await vi.waitFor(() => expect(loadWorkspace).toHaveBeenCalledTimes(2));
+});
