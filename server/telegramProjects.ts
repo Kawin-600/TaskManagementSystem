@@ -1,3 +1,4 @@
+import { telegramTaskDetail } from './telegramPrivateTasks';
 import { createHash } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import { getVisibleProjects, getVisibleTasks } from '../src/domain/rbac';
@@ -6,9 +7,10 @@ import type { Project, Task, User } from '../src/types/models';
 const key = (value: string) => createHash('sha256').update(value).digest('base64url').slice(0, 16);
 const status = { todo: 'รอเริ่ม', in_progress: 'กำลังทำ', review: 'รอตรวจ', completed: 'เสร็จแล้ว' };
 const pageSize = 5;
+const priorityRank = { urgent: 0, high: 1, medium: 2, low: 3 };
 type Button = { text: string; callback_data: string };
 const button = (text: string, callback_data: string): Button => ({ text, callback_data });
-const cancel = button('ปิด', 'tf:cancel');
+const cancel = button('✗ ปิด', 'tf:cancel');
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 160);
 const compare = (a: string, b: string) => a.localeCompare(b, 'th');
 
@@ -35,14 +37,19 @@ export function projectView(snapshot: Record<string, unknown>, userId: string, a
   const users = snapshot[STORAGE_KEYS.users] as User[];
   const user = users.find(u => u.id === userId);
   if (!user) throw new Error('Account unavailable');
-  const projects = getVisibleProjects(user, snapshot[STORAGE_KEYS.projects] as Project[]).sort((a, b) => compare(a.name, b.name));
-  const tasks = getVisibleTasks(user, projects, snapshot[STORAGE_KEYS.tasks] as Task[]);
+  const allTasks = snapshot[STORAGE_KEYS.tasks] as Task[];
+  const projectsWithTasks = new Set(allTasks.map(task => task.projectId));
+  const projectsWithOpenTasks = new Set(allTasks.filter(task => task.status !== 'completed').map(task => task.projectId));
+  const projects = getVisibleProjects(user, snapshot[STORAGE_KEYS.projects] as Project[])
+    .filter(project => !project.completedSince && (!projectsWithTasks.has(project.id) || projectsWithOpenTasks.has(project.id)))
+    .sort((a, b) => compare(a.name, b.name));
+  const tasks = getVisibleTasks(user, projects, allTasks);
   const [, level, id, moduleId, page] = action.split(':');
   const list = 'pr:p:';
-  const home = button('↩ กลับไปเลือกโปรเจกต์', list + '0');
+  const home = button('← กลับไปเลือกโปรเจกต์', list + '0');
   const missing = { text: 'ไม่พบรายการนี้ในบัญชีของคุณแล้ว', reply_markup: { inline_keyboard: [[home], [cancel]] } };
   if (level === 'p') {
-    return menu(projects.length ? 'เลือกโปรเจกต์' : 'ยังไม่มีโปรเจกต์ที่คุณเข้าถึงได้', projects.map(p => ({
+    return menu(projects.length ? 'เลือกโปรเจกต์' : 'ไม่มีโปรเจกต์ที่ยังไม่เสร็จในรายการของคุณ', projects.map(p => ({
       label: clean(p.name), action: 'pr:m:' + key(p.id) + ':0',
     })), list, Number(id));
   }
@@ -74,16 +81,18 @@ export function projectView(snapshot: Record<string, unknown>, userId: string, a
   const hash = selectedTask ? key((selectedTask.module?.trim() || '').toLocaleLowerCase()) : moduleId;
   const group = modules.get(hash);
   if (!group) return missing;
-  group.tasks.sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed') || (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || compare(a.title, b.title));
+  group.tasks.sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed')
+    || (priorityRank[a.priority] ?? 2) - (priorityRank[b.priority] ?? 2)
+    || (a.dueDate || '9999').localeCompare(b.dueDate || '9999') || compare(a.title, b.title));
   const prefix = taskPrefix + hash + ':';
   const heading = projectName + ' › ' + clean(group.name);
   if (selectedTask) {
-    const owner = users.find(u => u.id === selectedTask.assigneeId)?.name ?? 'ยังไม่ระบุ';
-    const text = [heading, clean(selectedTask.title), status[selectedTask.status] + ' · ผู้รับผิดชอบ ' + clean(owner), 'กำหนดส่ง ' + (selectedTask.dueDate || 'ยังไม่ระบุ'), selectedTask.description || 'ยังไม่มีรายละเอียด'].join('\n\n');
-    return { text: text.length > 4000 ? text.slice(0, 3999) + '…' : text, reply_markup: { inline_keyboard: [[button('↩ กลับไปงานในโมดูล', prefix + Math.floor(group.tasks.indexOf(selectedTask) / pageSize))], [cancel]] } };
+    const index = group.tasks.indexOf(selectedTask);
+    const text = telegramTaskDetail(selectedTask, `งานในโมดูล ${clean(group.name)} · ${index + 1}/${group.tasks.length}`, project.name, users, today);
+    return { text, reply_markup: { inline_keyboard: [[button('← กลับไปงานในโมดูล', prefix + Math.floor(index / pageSize))], [cancel]] } };
   }
   return menu(heading, group.tasks.map(t => ({
     label: `${clean(t.title)}\n   ${status[t.status]} · ${t.dueDate ? 'กำหนดส่ง ' + t.dueDate : 'ไม่มีกำหนดส่ง'}`,
     action: 'pr:d:' + key(t.id),
-  })), prefix, Number(page), button('↩ กลับไปเลือกโมดูล', modPrefix + Math.floor(groups.findIndex(([k]) => k === hash) / pageSize)));
+  })), prefix, Number(page), button('← กลับไปเลือกโมดูล', modPrefix + Math.floor(groups.findIndex(([k]) => k === hash) / pageSize)));
 }

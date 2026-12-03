@@ -48,19 +48,24 @@ export function privateTaskView(snapshot: Record<string, unknown>, userId: strin
   }
   const index = own.findIndex(item => taskKey(item.id) === action.slice(5));
   const task = own[index];
-  rows.push([{ text: 'กลับไปรายการ', callback_data: 'tf:p:' + Math.floor(Math.max(0, index) / pageSize) }], [cancel]);
+  rows.push([{ text: '← กลับไปรายการ', callback_data: 'tf:p:' + Math.floor(Math.max(0, index) / pageSize) }], [cancel]);
   if (!task) return { text: 'ไม่พบงานนี้ในรายการงานของคุณแล้ว', reply_markup: { inline_keyboard: rows } };
+  const text = telegramTaskDetail(task, `งานของฉัน · ${index + 1}/${own.length}`, projects.find(p => p.id === task.projectId)?.name, users, today);
+  return { text, reply_markup: { inline_keyboard: rows } };
+}
+
+export function telegramTaskDetail(task: Task, heading: string, projectName: string | undefined, users: User[], today: string) {
   let text = [
-    `งานของฉัน · ${index + 1}/${own.length}`,
+    heading,
     task.title.slice(0, 250),
-    'โครงการ · ' + (projects.find((p) => p.id === task.projectId)?.name ?? 'ไม่ระบุ').slice(0, 160),
+    'โครงการ · ' + (projectName ?? 'ไม่ระบุ').slice(0, 160),
     'ผู้รับผิดชอบ · ' + (users.find((u) => u.id === task.assigneeId)?.name ?? 'ยังไม่ระบุ').slice(0, 160),
     'สถานะ · ' + statusLabels[task.status],
-    'ความสำคัญ · ' + telegramPriorityLabels[task.priority],
+    'ความสำคัญ · ' + (telegramPriorityLabels[task.priority] ?? 'ไม่ระบุความสำคัญ'),
     'วันเริ่ม · ' + (task.startDate || 'ไม่ระบุ'),
     'กำหนดส่ง · ' + deadline(task.dueDate, today),
     '', 'รายละเอียด', task.description || 'ยังไม่มีรายละเอียด',
   ].join('\n');
   if (text.length > 4000) text = text.slice(0, 3980) + '… (ดูต่อใน TaskFlow)';
-  return { text, reply_markup: { inline_keyboard: rows } };
+  return text;
 }
