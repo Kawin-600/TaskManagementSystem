@@ -15,7 +15,7 @@ import { applySheetRequests } from './helpers/applySheetRequests';
 import type { ChatMessage } from '../groupChat';
 import { aiConfigFromEnv } from '../aiClient';
 
-const deepseek = (key: string) => aiConfigFromEnv({ DEEPSEEK_API_KEY: key });
+const deepseek = (key: string) => aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: key });
 import {
   createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
   TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,

@@ -51,8 +51,8 @@ it('answers a private chat through the configured provider', async () => {
   expect(sent[0]).toMatchObject({ chat_id: 555, text: 'คำตอบส่วนตัว' });
 });
 
-it('still answers through DeepSeek with only DEEPSEEK_API_KEY', async () => {
-  const { aiCalls } = await askPrivately({ DEEPSEEK_API_KEY: 'd' });
+it('answers through DeepSeek like any other provider', async () => {
+  const { aiCalls } = await askPrivately({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' });
   expect(aiCalls[0].url).toBe('https://api.deepseek.com/chat/completions');
   expect(aiCalls[0].body).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' }, max_tokens: 1000 });
 });

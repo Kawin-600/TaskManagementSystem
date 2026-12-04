@@ -10,7 +10,7 @@ import { lineAssistant } from '../lineAssistant';
 const G = `C${'a'.repeat(32)}`;
 const U1 = `U${'1'.repeat(32)}`;
 const U2 = `U${'2'.repeat(32)}`;
-const env = { LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', DEEPSEEK_API_KEY: 'key' };
+const env = { LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', AI_PROVIDER: 'deepseek', AI_API_KEY: 'key' };
 const workspace = {
   taskflow_v2_users: [{ id: 'admin', name: 'Admin', role: 'admin' }],
   taskflow_v2_projects: [],

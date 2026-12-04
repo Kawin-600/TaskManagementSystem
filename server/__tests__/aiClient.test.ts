@@ -12,8 +12,15 @@ describe('aiConfigFromEnv', () => {
     expect(aiConfigFromEnv({ AI_PROVIDER: 'anthropic', AI_API_KEY: 'k' })!.baseUrl).toBe('https://api.anthropic.com/v1');
     expect(aiConfigFromEnv({ AI_PROVIDER: ' DeepSeek ', AI_API_KEY: 'k' })).toMatchObject({ provider: 'deepseek', model: 'deepseek-flash' });
   });
-  it('keeps an existing DEEPSEEK_API_KEY setup working', () => {
-    expect(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'dk' })).toMatchObject({
+  it('does not read DEEPSEEK_API_KEY any more, and says what to set instead', () => {
+    const warn = vi.fn();
+    expect(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'dk' }, warn)).toBeNull();
+    expect(warn.mock.calls.join(' ')).toContain('AI_PROVIDER=deepseek');
+    expect(warn.mock.calls.join(' ')).not.toContain('dk');
+    expect(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: 'dk' }, vi.fn())).toBeNull();
+  });
+  it('sets DeepSeek up like any other provider', () => {
+    expect(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'dk' })).toMatchObject({
       provider: 'deepseek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash', apiKey: 'dk', extraBody: { thinking: { type: 'disabled' } },
     });
   });
@@ -28,9 +35,6 @@ describe('aiConfigFromEnv', () => {
     expect(warn).toHaveBeenCalledTimes(3);
     expect(warn.mock.calls.join(' ')).not.toContain('k1');
     expect(aiConfigFromEnv({})).toBeNull();
-  });
-  it('uses DEEPSEEK_API_KEY when AI_PROVIDER=deepseek and AI_API_KEY is empty (I3)', () => {
-    expect(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: '', DEEPSEEK_API_KEY: 'dk' })).toMatchObject({ provider: 'deepseek', apiKey: 'dk' });
   });
   it('does not guess the provider for an AI_API_KEY, so a key is never sent to the wrong company (I4)', () => {
     const warn = vi.fn();
@@ -61,7 +65,7 @@ describe('chatComplete', () => {
 
   it('sends DeepSeek its thinking field and other providers nothing extra', async () => {
     const calls = stub([]);
-    await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'dk' })!, { temperature: 0.2, max_tokens: 10 })([{ role: 'user', content: 'q' }], undefined, 1000);
+    await chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'dk' })!, { temperature: 0.2, max_tokens: 10 })([{ role: 'user', content: 'q' }], undefined, 1000);
     await chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'openai', AI_API_KEY: 'ok' })!, { temperature: 0.2, max_tokens: 10, json: true })([{ role: 'user', content: 'q' }], [echo], 1000);
     expect(calls[0].url).toBe('https://api.deepseek.com/chat/completions');
     expect(calls[0].body).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' }, temperature: 0.2, max_tokens: 10 });
@@ -110,7 +114,7 @@ describe('chatComplete', () => {
 
   it('flattens earlier tool calls into plain text when no tools are sent (I2)', async () => {
     const calls = stub([]);
-    await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })([
+    await chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })([
       { role: 'system', content: 's' }, { role: 'user', content: 'q' },
       { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'search_tasks', arguments: '{"query":"x"}' } }] },
       { role: 'tool', tool_call_id: 'c1', content: '{"total":0}' },
@@ -126,7 +130,7 @@ describe('chatComplete', () => {
   it('keeps tool history as it is while tools are sent', async () => {
     const calls = stub([]);
     const history: LoopMessage[] = [{ role: 'user', content: 'q' }, { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'echo', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'c1', content: 'x' }];
-    await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })(history, [echo], 1000);
+    await chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })(history, [echo], 1000);
     expect(calls[0].body.messages).toEqual(history);
   });
 
@@ -139,14 +143,14 @@ describe('chatComplete', () => {
 
   it('removes Chinese characters and punctuation from answers', async () => {
     stub([{ status: 200, body: { choices: [{ message: { role: 'assistant', content: 'งานนี้已经เสร็จแล้ว，ครับ。 ส่ง：พรุ่งนี้' } }] } }]);
-    const reply = await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })([{ role: 'user', content: 'q' }], undefined, 1000);
+    const reply = await chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })([{ role: 'user', content: 'q' }], undefined, 1000);
     expect(reply.content).toBe('งานนี้เสร็จแล้ว, ครับ. ส่ง: พรุ่งนี้');
   });
 
   it('keeps tool calls untouched and leaves answers without Chinese as they are', async () => {
     const call = { id: 'c1', type: 'function' as const, function: { name: 'search_tasks', arguments: '{"query":"ทดสอบ"}' } };
     stub([{ status: 200, body: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [call] } }] } }, { status: 200, body: { choices: [{ message: { role: 'assistant', content: 'ปกติ  มี 2 ช่องว่าง\nบรรทัดใหม่' } }] } }]);
-    const complete = chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 });
+    const complete = chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 });
     expect((await complete([{ role: 'user', content: 'q' }], [echo], 1000)).tool_calls).toEqual([call]);
     expect((await complete([{ role: 'user', content: 'q' }], undefined, 1000)).content).toBe('ปกติ  มี 2 ช่องว่าง\nบรรทัดใหม่');
   });
@@ -154,19 +158,19 @@ describe('chatComplete', () => {
   it('tells the AI not to write Chinese in the system message', async () => {
     const calls = stub([]);
     const messages = [{ role: 'system', content: 'กฎ' }, { role: 'user', content: 'q' }];
-    await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })(messages, undefined, 1000);
+    await chatComplete(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })(messages, undefined, 1000);
     expect(calls[0].body.messages[0].content).toMatch(/^กฎ\n.*ห้ามใช้อักษรจีน/s);
     expect(messages[0].content).toBe('กฎ');
   });
 
   it('askAi sends no temperature unless asked, as the old 1:1 calls did (M1)', async () => {
     const calls = stub([]);
-    await askAi(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, [{ role: 'user', content: 'q' }], { max_tokens: 5, timeoutMs: 1000 });
+    await askAi(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, [{ role: 'user', content: 'q' }], { max_tokens: 5, timeoutMs: 1000 });
     expect(calls[0].body).not.toHaveProperty('temperature');
   });
 
   it('askAi returns the trimmed text', async () => {
     stub([{ status: 200, body: { choices: [{ message: { role: 'assistant', content: '  hi  ' } }] } }]);
-    expect(await askAi(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, [{ role: 'user', content: 'q' }], { max_tokens: 5, timeoutMs: 1000 })).toBe('hi');
+    expect(await askAi(aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' })!, [{ role: 'user', content: 'q' }], { max_tokens: 5, timeoutMs: 1000 })).toBe('hi');
   });
 });

@@ -62,7 +62,7 @@ it('remembers group conversation, tells speakers apart and replies with Telegram
     if (url.endsWith('/sendMessage')) { sent.push(body); return ok({}); }
     return ok({});
   }));
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
@@ -107,7 +107,7 @@ it('answers a name call with tasks of linked projects only', async () => {
   const { sent, deepseekBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานค้างมีอะไร' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
@@ -127,7 +127,7 @@ it('ignores name words mid-sentence', async () => {
   const { sent, deepseekBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'ขอบคุณบอท' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir });
   await vi.advanceTimersByTimeAsync(6000);
   expect(deepseekBodies).toHaveLength(0);
   expect(sent).toHaveLength(0);
@@ -141,7 +141,7 @@ it('moves a migrated group with its project links', async () => {
     { update_id: 1, message: { message_id: 1, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'Alice' }, migrate_to_chat_id: -1007 } },
     { update_id: 2, message: { message_id: 2, chat: { id: -1007, type: 'supergroup', title: 'G' }, from: { id: 11, first_name: 'Alice' }, text: 'บอท มีงานอะไร' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
@@ -165,7 +165,7 @@ it('maps group members to their linked TaskFlow users and keeps that data out of
     { update_id: 3, message: { message_id: 3, chat: group, from: { id: 8122652295, first_name: 'Robin', last_name: 'Bird' }, text: 'บอท งานของ Pertuch มีอะไร' } },
     { update_id: 4, message: { message_id: 4, chat: group, from: { id: 8122652295, first_name: 'Robin', last_name: 'Bird' }, text: '/members' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
 
@@ -222,7 +222,7 @@ it('keeps handling updates when saving a migrated group fails', async () => {
   await writeFile(groupFile, JSON.stringify({ '-1': { name: 'G', projectIds: ['p1'] } }));
   const batches: unknown[][] = [[{ update_id: 1, message: { message_id: 1, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'A' }, text: 'hi' } }]];
   const { sent } = fakeTelegram(batches);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(batches).toHaveLength(0); }, { timeout: 4000, interval: 10 });
   await vi.advanceTimersByTimeAsync(3000);
   // Make every later write of the group file fail.
@@ -252,7 +252,7 @@ async function sheetGroup(texts: { id?: number; text: string; from?: number }[],
     update_id: index + 1, message: { message_id: item.id ?? index + 1, chat: group, from: { id: item.from ?? 11, first_name: 'Alice' }, text: item.text },
   }))]);
   const sheetUpdates = fakeSheetUpdates(overrides);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
   await vi.advanceTimersByTimeAsync(3000);
   return { ...telegram, sheetUpdates, storageDir };
 }
@@ -334,7 +334,7 @@ it('without sheetUpdates /summary is ignored as before', async () => {
   const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
   const batches = [[{ update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'A' }, text: '/summary' } }]];
   const { sent } = fakeTelegram(batches);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   expect(batches).toHaveLength(0);
   expect(sent).toHaveLength(0);
@@ -350,7 +350,7 @@ it('migration forgets the old key, even when forget fails', async () => {
     { update_id: 2, message: { message_id: 2, chat: { id: -1007, type: 'supergroup', title: 'G' }, from: { id: 11, first_name: 'Alice' }, text: 'บอท มีงานอะไร' } },
   ]]);
   const sheetUpdates = fakeSheetUpdates({ forget: vi.fn(async () => { throw new Error('disk'); }) });
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sheetUpdates.forget).toHaveBeenCalledWith('telegram:-1');
@@ -369,7 +369,7 @@ it('does not log a message that was still being handled when the group was remov
     { update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานมีอะไรบ้าง' } },
   ]]);
   const sheetUpdates = fakeSheetUpdates({ confirm: vi.fn(async () => { await gate; return null; }) });
-  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
   let handler: any;
   (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
   await vi.advanceTimersByTimeAsync(3000);
@@ -404,7 +404,7 @@ describe('live sheet rows', () => {
     const { sent, deepseekBodies } = fakeTelegram([[
       { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานอยู่ไหน' } },
     ]]);
-    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows });
+    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows });
     await vi.advanceTimersByTimeAsync(3000);
     await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
     return deepseekBodies[0].messages[1].content as string;
@@ -425,7 +425,7 @@ describe('live sheet rows', () => {
     const { sent, deepseekBodies } = fakeTelegram([[
       { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท หางาน' } },
     ]]);
-    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows: async () => [sheetRow] });
+    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows: async () => [sheetRow] });
     await vi.advanceTimersByTimeAsync(3000);
     await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
     expect(deepseekBodies[0].tools.map((t: any) => t.function.name)).toEqual(['search_tasks', 'get_task']);
@@ -461,7 +461,7 @@ describe('chats answer independently', () => {
   }
   const groupA = { id: -100111, type: 'supergroup', title: 'A' };
   const groupB = { id: -100222, type: 'supergroup', title: 'B' };
-  const env = { TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: `${groupA.id},${groupB.id}` };
+  const env = { TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: `${groupA.id},${groupB.id}` };
 
   it('group B gets its answer while group A is still waiting', async () => {
     vi.useFakeTimers();
@@ -507,7 +507,7 @@ it('retries getMe so a slow connection does not drop a group message', async () 
     if (method === 'sendMessage') { sent.push(body); return ok({}); }
     return ok({});
   }));
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: String(group.id) }, { groupAssistant: true, storageDir });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: String(group.id) }, { groupAssistant: true, storageDir });
   await vi.advanceTimersByTimeAsync(10_000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sent[0].text).toContain('สวัสดีครับ');

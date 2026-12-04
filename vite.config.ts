@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     oneDriveImport(),
-    aiAssistant(aiConfigFromEnv(loadEnv(mode, process.cwd(), ['AI_', 'DEEPSEEK_']))),
+    aiAssistant(aiConfigFromEnv(loadEnv(mode, process.cwd(), 'AI_'))),
     taskNotifications(loadEnv(mode, process.cwd(), ['TELEGRAM_', 'LINE_'])),
   ],
   test: {

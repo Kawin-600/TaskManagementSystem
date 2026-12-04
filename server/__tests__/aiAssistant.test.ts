@@ -6,7 +6,7 @@ import { aiConfigFromEnv } from '../aiClient';
 
 function setup(key?: string, options: { dockerLocal?: boolean; address?: string; host?: string; site?: string } = {}) {
   let handler: any;
-  const plugin = aiAssistant(key ? aiConfigFromEnv({ DEEPSEEK_API_KEY: key }) : null, { dockerLocal: options.dockerLocal });
+  const plugin = aiAssistant(key ? aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: key }) : null, { dockerLocal: options.dockerLocal });
   const configure = plugin.configureServer as (server: unknown) => void;
   configure({ middlewares: { use: (value: unknown) => { handler = value; } } });
   return async (body: unknown) => {

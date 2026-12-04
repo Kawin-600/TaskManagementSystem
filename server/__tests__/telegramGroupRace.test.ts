@@ -39,7 +39,7 @@ it('drops an answer that was being written while the group project links changed
     if (method === 'sendMessage') { sent.push(body); return ok({}); }
     return ok({});
   }));
-  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', DEEPSEEK_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   let handler: any;
   (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
 

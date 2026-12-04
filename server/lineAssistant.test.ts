@@ -23,7 +23,7 @@ it('passes only tasks visible to the linked LINE user to the AI', async () => {
     return { ok: true };
   });
   vi.stubGlobal('fetch', fetchMock);
-  const plugin = lineAssistant({ LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', DEEPSEEK_API_KEY: 'key' }, {
+  const plugin = lineAssistant({ LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', AI_PROVIDER: 'deepseek', AI_API_KEY: 'key' }, {
     loadWorkspace: async () => ({
       [STORAGE_KEYS.users]: [{ id: 'u1', name: 'User', role: 'staff' }],
       [STORAGE_KEYS.projects]: [{ id: 'p1', name: 'Project', memberIds: ['u1'] }, { id: 'p2', name: 'Other', memberIds: [] }],

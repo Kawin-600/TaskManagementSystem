@@ -3,7 +3,6 @@
  * `Complete` or text from here. Providers are chosen in env:
  *   AI_PROVIDER = deepseek | openai | gemini | anthropic | openrouter | groq | ollama | custom
  *   AI_API_KEY, and optionally AI_MODEL and AI_BASE_URL to override the preset.
- * With none of those, DEEPSEEK_API_KEY alone keeps the old DeepSeek setup working (also when AI_PROVIDER=deepseek has no AI_API_KEY).
  * All presets speak the OpenAI chat-completions API (Claude through Anthropic's OpenAI-compatible endpoint).
  */
 import type { Complete, LoopMessage, ToolDef } from './aiToolLoop';
@@ -33,14 +32,13 @@ export const PROVIDERS: Record<string, Preset> = {
 /** The AI settings from env, or null (with a warning when something was set but is unusable). Never logs the key. */
 export function aiConfigFromEnv(env: Record<string, string | undefined>, warn: (message: string) => void = console.warn): AiConfig | null {
   const value = (name: string) => (env[name] ?? '').trim();
-  let provider = value('AI_PROVIDER').toLowerCase();
-  let apiKey = value('AI_API_KEY');
-  if (!provider && apiKey) { warn('AI_API_KEY is set but AI_PROVIDER is empty; set AI_PROVIDER so the key goes to the right company. AI is off.'); return null; }
+  const provider = value('AI_PROVIDER').toLowerCase();
+  const apiKey = value('AI_API_KEY');
   if (!provider) {
-    if (!value('DEEPSEEK_API_KEY')) return null;
-    provider = 'deepseek';
+    if (apiKey) warn('AI_API_KEY is set but AI_PROVIDER is empty; set AI_PROVIDER so the key goes to the right company. AI is off.');
+    else if (value('DEEPSEEK_API_KEY')) warn('DEEPSEEK_API_KEY is no longer read: set AI_PROVIDER=deepseek and AI_API_KEY=<the same key>. AI is off.');
+    return null;
   }
-  if (provider === 'deepseek' && !apiKey) apiKey = value('DEEPSEEK_API_KEY');
   const preset = Object.hasOwn(PROVIDERS, provider) ? PROVIDERS[provider] : undefined;
   if (!preset) { warn(`AI_PROVIDER "${provider}" is not one of ${Object.keys(PROVIDERS).join(', ')}; AI is off.`); return null; }
   if (!apiKey && !preset.keyless) { warn(`AI_PROVIDER is ${provider} but AI_API_KEY is empty; AI is off.`); return null; }
