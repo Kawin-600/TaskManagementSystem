@@ -58,6 +58,30 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>, warn: (
 /** Text shown to people, e.g. "OpenAI · gpt-4.1-mini". */
 export const aiLabel = (config: AiConfig) => `${config.label} · ${config.model}`;
 
+/** Added to the system message: some models (DeepSeek) slip Chinese words into Thai answers. */
+const LANGUAGE_NOTE = 'ตอบเป็นภาษาไทย (หรือภาษาอังกฤษถ้าผู้ใช้ถามเป็นภาษาอังกฤษ) ห้ามใช้อักษรจีน';
+const HAN = /[㐀-䶿一-鿿豈-﫿]/g;
+const CJK_PUNCTUATION: Record<string, string> = { '，': ', ', '、': ', ', '。': '. ', '：': ': ', '；': '; ', '！': '! ', '？': '? ', '（': ' (', '）': ') ', '「': '"', '」': '"', '“': '"', '”': '"' };
+
+/** Removes Chinese characters and swaps Chinese punctuation for ordinary punctuation; other text is left as it is. */
+export function stripChinese(text: string): string {
+  if (!/[　-〿㐀-䶿一-鿿豈-﫿！-？]/.test(text)) return text;
+  return text
+    .replace(HAN, '')
+    .replace(/[，、。：；！？（）「」“”]/g, (c) => CJK_PUNCTUATION[c])
+    .replace(/[ \t]+([,.:;!?)])/g, '$1')
+    .replace(/([,.:;!?]) {2,}/g, '$1 ')
+    .replace(/[ \t]+$/gm, '');
+}
+
+/** The messages with the language note added to the first system message (the caller's array is not changed). */
+function withLanguageNote(messages: LoopMessage[]): LoopMessage[] {
+  const i = messages.findIndex((m) => m.role === 'system');
+  if (i < 0) return messages;
+  return messages.map((m, j) => (j === i ? { ...m, content: `${m.content ?? ''}
+${LANGUAGE_NOTE}` } : m));
+}
+
 /**
  * Earlier tool calls and results as plain text, for a request that sends no tools: some providers reject tool messages
  * without tool definitions. Consecutive user turns are merged so roles still alternate.
@@ -89,7 +113,7 @@ export function chatComplete(config: AiConfig, extra: { temperature?: number; ma
     headers: { 'Content-Type': 'application/json', ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
     body: JSON.stringify({
       model: config.model,
-      messages: tools?.length ? messages : flattenToolHistory(messages),
+      messages: withLanguageNote(tools?.length ? messages : flattenToolHistory(messages)),
       ...(extra.temperature !== undefined && !config.noTemperature ? { temperature: extra.temperature } : {}),
       max_tokens: extra.max_tokens, ...config.extraBody,
       ...(json ? { response_format: { type: 'json_object' } } : {}),
@@ -121,7 +145,7 @@ export function chatComplete(config: AiConfig, extra: { temperature?: number; ma
     }
     const message = ((await response.json()) as { choices?: { message?: LoopMessage }[] }).choices?.[0]?.message;
     if (!message) throw new Error('Empty AI response');
-    return message;
+    return typeof message.content === 'string' ? { ...message, content: stripChinese(message.content) } : message;
   };
 }
 

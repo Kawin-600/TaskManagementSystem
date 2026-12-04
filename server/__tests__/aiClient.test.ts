@@ -137,6 +137,28 @@ describe('chatComplete', () => {
     await expect(run).rejects.not.toThrow(/secret-123/);
   });
 
+  it('removes Chinese characters and punctuation from answers', async () => {
+    stub([{ status: 200, body: { choices: [{ message: { role: 'assistant', content: 'งานนี้已经เสร็จแล้ว，ครับ。 ส่ง：พรุ่งนี้' } }] } }]);
+    const reply = await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })([{ role: 'user', content: 'q' }], undefined, 1000);
+    expect(reply.content).toBe('งานนี้เสร็จแล้ว, ครับ. ส่ง: พรุ่งนี้');
+  });
+
+  it('keeps tool calls untouched and leaves answers without Chinese as they are', async () => {
+    const call = { id: 'c1', type: 'function' as const, function: { name: 'search_tasks', arguments: '{"query":"ทดสอบ"}' } };
+    stub([{ status: 200, body: { choices: [{ message: { role: 'assistant', content: null, tool_calls: [call] } }] } }, { status: 200, body: { choices: [{ message: { role: 'assistant', content: 'ปกติ  มี 2 ช่องว่าง\nบรรทัดใหม่' } }] } }]);
+    const complete = chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 });
+    expect((await complete([{ role: 'user', content: 'q' }], [echo], 1000)).tool_calls).toEqual([call]);
+    expect((await complete([{ role: 'user', content: 'q' }], undefined, 1000)).content).toBe('ปกติ  มี 2 ช่องว่าง\nบรรทัดใหม่');
+  });
+
+  it('tells the AI not to write Chinese in the system message', async () => {
+    const calls = stub([]);
+    const messages = [{ role: 'system', content: 'กฎ' }, { role: 'user', content: 'q' }];
+    await chatComplete(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, { temperature: 0, max_tokens: 5 })(messages, undefined, 1000);
+    expect(calls[0].body.messages[0].content).toMatch(/^กฎ\n.*ห้ามใช้อักษรจีน/s);
+    expect(messages[0].content).toBe('กฎ');
+  });
+
   it('askAi sends no temperature unless asked, as the old 1:1 calls did (M1)', async () => {
     const calls = stub([]);
     await askAi(aiConfigFromEnv({ DEEPSEEK_API_KEY: 'd' })!, [{ role: 'user', content: 'q' }], { max_tokens: 5, timeoutMs: 1000 });

@@ -718,7 +718,7 @@ describe('createSummaryAi', () => {
     expect(target).toBe('https://api.deepseek.com/chat/completions');
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer k-123');
     expect(JSON.parse(String(init.body))).toMatchObject({
-      model: 'deepseek-flash', messages, response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 4000,
+      model: 'deepseek-flash', messages: [{ role: 'system', content: expect.stringMatching(/^json please\n.*ห้ามใช้อักษรจีน/s) }], response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 4000,
     });
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
