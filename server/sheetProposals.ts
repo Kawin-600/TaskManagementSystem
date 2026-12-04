@@ -121,7 +121,13 @@ export function validateProposal(
   input: { sheets: ProposalSheet[]; aliases: string[]; today: string },
 ): { items: ProposalItem[]; hidden: number; unchanged: NotProposed[]; unsure: NotProposed[] } {
   let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { throw new Error('invalid_ai_json'); }
+  try { parsed = JSON.parse(raw); } catch {
+    // Providers without JSON mode often wrap the object in a ```json fence or prose: take the outermost {…}.
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    try { parsed = start >= 0 && end > start ? JSON.parse(raw.slice(start, end + 1)) : null; } catch { parsed = null; }
+    if (!parsed) throw new Error('invalid_ai_json');
+  }
   const list = (parsed as { items?: unknown } | null)?.items;
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(list)) throw new Error('invalid_ai_json');
 

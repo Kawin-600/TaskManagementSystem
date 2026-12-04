@@ -118,7 +118,7 @@ function TelegramSettings({ userId }: { userId: string }) {
   }
   return <div className="surface relative space-y-4 overflow-hidden p-5 transition hover:shadow-card-hover"><h2 className="section-title border-l-4 border-sky-500 pl-3">Telegram</h2>
     <p className="text-sm leading-relaxed text-slate-600">{configured === undefined ? 'กำลังตรวจสอบ…' : configured ? 'เชื่อมต่อ Telegram แล้ว' : 'ยังไม่ได้เชื่อมต่อ Telegram'}</p>
-    {configured && <p className="text-sm leading-relaxed text-slate-600">พิมพ์ถาม AI ในแชตส่วนตัวกับบอทได้ โดยต้องตั้งค่า DeepSeek API Key บนเซิร์ฟเวอร์</p>}
+    {configured && <p className="text-sm leading-relaxed text-slate-600">พิมพ์ถาม AI ในแชตส่วนตัวกับบอทได้ โดยต้องตั้งค่า AI บนเซิร์ฟเวอร์</p>}
     {!botConfigured && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ผู้ดูแลต้องตั้งค่า TELEGRAM_BOT_TOKEN บนเซิร์ฟเวอร์ก่อน</p>}
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="btn-primary">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ Telegram'}</button>

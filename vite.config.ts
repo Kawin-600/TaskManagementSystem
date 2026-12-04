@@ -1,7 +1,8 @@
 /// <reference types="vitest" />
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
-import { deepseekAssistant } from './server/deepseekAssistant';
+import { aiAssistant } from './server/aiAssistant';
+import { aiConfigFromEnv } from './server/aiClient';
 import { taskNotifications } from './server/taskNotifications';
 import { oneDriveImport } from './server/oneDriveImport';
 
@@ -9,7 +10,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     oneDriveImport(),
-    deepseekAssistant(loadEnv(mode, process.cwd(), 'DEEPSEEK_').DEEPSEEK_API_KEY),
+    aiAssistant(aiConfigFromEnv(loadEnv(mode, process.cwd(), ['AI_', 'DEEPSEEK_']))),
     taskNotifications(loadEnv(mode, process.cwd(), ['TELEGRAM_', 'LINE_'])),
   ],
   test: {

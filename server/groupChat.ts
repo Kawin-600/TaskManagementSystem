@@ -47,7 +47,7 @@ export function userTurn(label: string, text: string) {
   return `[${label}]: ${text}`;
 }
 
-/** Converts stored history into DeepSeek chat messages. Consecutive user turns are merged so roles alternate. */
+/** Converts stored history into AI chat messages. Consecutive user turns are merged so roles alternate. */
 export function buildGroupMessages(system: string, history: GroupChatEntry[], data?: string): ChatMessage[] {
   const messages: ChatMessage[] = [{ role: 'system', content: system }];
   // Reference data (members, tasks) goes in a user-role message so text taken from Telegram names or

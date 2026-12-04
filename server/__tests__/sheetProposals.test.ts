@@ -299,3 +299,15 @@ describe('formatting', () => {
     expect(formatResult({ applied: [upd], skipped: [], refreshed: true })).not.toContain('ซิงก์');
   });
 });
+
+describe('validateProposal reads JSON from other providers', () => {
+  it('accepts JSON inside a code fence or with prose around it', () => {
+    const body = JSON.stringify({ items: [] });
+    expect(validateProposal('```json\n' + body + '\n```', ctx).items).toEqual([]);
+    expect(validateProposal('นี่คือผลลัพธ์:\n' + body + '\nจบ', ctx).items).toEqual([]);
+  });
+  it('still rejects text with no JSON object', () => {
+    expect(() => validateProposal('ไม่มีอะไรจะเสนอ', ctx)).toThrow('invalid_ai_json');
+    expect(() => validateProposal('{ not json }', ctx)).toThrow('invalid_ai_json');
+  });
+});

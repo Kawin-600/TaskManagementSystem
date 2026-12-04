@@ -40,3 +40,25 @@ it('passes only tasks visible to the linked LINE user to the AI', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(2);
   vi.unstubAllGlobals();
 });
+
+it('answers a 1:1 LINE chat through the configured provider', async () => {
+  const urls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes('/chat/completions')) {
+      urls.push(url);
+      expect(JSON.parse(String(init.body))).not.toHaveProperty('thinking');
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) };
+    }
+    return { ok: true };
+  }));
+  const plugin = lineAssistant({ LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', AI_PROVIDER: 'groq', AI_API_KEY: 'g' }, {
+    loadWorkspace: async () => ({ [STORAGE_KEYS.users]: [{ id: 'u1', name: 'User', role: 'staff' }], [STORAGE_KEYS.projects]: [], [STORAGE_KEYS.tasks]: [] }),
+  });
+  let handler: any;
+  (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
+  const body = JSON.stringify({ events: [{ type: 'message', message: { type: 'text', text: 'hi' }, source: { type: 'user', userId: `U${'a'.repeat(32)}` }, replyToken: 'reply' }] });
+  const req = Object.assign(Readable.from([Buffer.from(body)]), { url: '/api/line/webhook', method: 'POST', headers: { 'x-line-signature': createHmac('sha256', 'secret').update(body).digest('base64') } });
+  await handler(req, { writeHead: vi.fn(), end: vi.fn() }, vi.fn());
+  expect(urls).toEqual(['https://api.groq.com/openai/v1/chat/completions']);
+  vi.unstubAllGlobals();
+});

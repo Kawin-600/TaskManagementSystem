@@ -11,7 +11,7 @@ import { aiConfigFromEnv } from './aiClient';
 import { createSheetUpdateService, createSummaryAi } from './groupSheetUpdates';
 import { createJsonWriter } from './jsonFileQueue';
 import { createDailySheetSync } from './dailySheetSync';
-import { deepseekAssistant } from './deepseekAssistant';
+import { aiAssistant } from './aiAssistant';
 import { taskNotifications } from './taskNotifications';
 import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
 import type { Plugin } from 'vite';
@@ -57,7 +57,7 @@ app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) =
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
-for (const plugin of [lineAssistant(process.env, { loadWorkspace: () => store.load(), sheetUpdates, readSheetRows }), oneDriveImport(), deepseekAssistant(process.env.DEEPSEEK_API_KEY, { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, { groupAssistant: true, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows })] as Plugin[]) {
+for (const plugin of [lineAssistant(process.env, { loadWorkspace: () => store.load(), sheetUpdates, readSheetRows }), oneDriveImport(), aiAssistant(aiConfigFromEnv(process.env), { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, { groupAssistant: true, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows })] as Plugin[]) {
   const hook = plugin.configureServer;
   if (typeof hook === 'function') hook({ middlewares: app } as never);
 }

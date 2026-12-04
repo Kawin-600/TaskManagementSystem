@@ -40,7 +40,7 @@ export function AdminTelegramPage({ pollIntervalMs }: { pollIntervalMs?: number 
       <section className="surface space-y-3 p-5">
         <h2 className="text-lg font-semibold text-slate-900">กลุ่ม Telegram</h2>
         <p className="text-sm leading-relaxed text-slate-600">เชื่อมต่อแล้ว {status?.count ?? 0} กลุ่ม · เพิ่มบอทเข้ากลุ่มก่อน แล้วส่งคำสั่งด้านล่างในกลุ่ม ในกลุ่มให้แท็กบอท ตอบกลับข้อความของบอท หรือพิมพ์ "บอท" นำหน้าข้อความ และพิมพ์ /members เพื่อดูรายชื่อสมาชิก</p>
-        {status && (!status.botConfigured || !status.aiConfigured) && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ตั้งค่า {!status.botConfigured ? 'Telegram Bot Token' : ''}{!status.botConfigured && !status.aiConfigured ? ' และ ' : ''}{!status.aiConfigured ? 'DeepSeek API Key' : ''} ในเซิร์ฟเวอร์ก่อนใช้งาน</p>}
+        {status && (!status.botConfigured || !status.aiConfigured) && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ตั้งค่า {!status.botConfigured ? 'Telegram Bot Token' : ''}{!status.botConfigured && !status.aiConfigured ? ' และ ' : ''}{!status.aiConfigured ? 'AI (AI_PROVIDER และ AI_API_KEY)' : ''} ในเซิร์ฟเวอร์ก่อนใช้งาน</p>}
         <ConnectCommandPanel command={command} feedback={feedback} busy={busy} connectLabel="สร้างคำสั่งเชื่อมกลุ่ม" copiedText="คัดลอกแล้ว นำไปส่งในกลุ่ม Telegram" onConnect={() => void connect()} onFeedback={setFeedback} />
       </section>
       {status?.groups.map((group) => <BotGroupCard key={group.id} group={group} projects={status.projects} saving={savingGroups.has(group.id)} membersHint={membersHint}
