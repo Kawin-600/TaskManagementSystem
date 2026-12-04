@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import { SheetAccessError, spreadsheetIdFromUrl, type GoogleSheets } from './googleSheets';
 import type { ChatMessage } from './groupChat';
-import { deepSeekComplete, FINAL_NOTE, runToolLoop, type ToolDef } from './aiToolLoop';
+import { FINAL_NOTE, runToolLoop, type ToolDef } from './aiToolLoop';
+import { chatComplete, type AiConfig } from './aiClient';
 import { proposalCheckTool, sheetRowTask, taskTools } from './groupTools';
 import type { GroupChatLog } from './groupChatLog';
 import { buildSheetRequests, hasTask, parseTaskGrid, type SheetAdd, type SheetChange, type SheetTaskRow } from './sheetGrid';
@@ -380,10 +381,10 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
   };
 }
 
-/** DeepSeek JSON-mode call used for summaries; undefined without an API key. */
-export function createSummaryAi(apiKey: string | undefined): SheetUpdateDeps['ai'] {
-  if (!apiKey) return undefined;
-  const complete = deepSeekComplete(apiKey, { temperature: 0.2, max_tokens: 4000, json: true });
+/** JSON-mode AI call used for summaries, through the configured provider; undefined when AI is not configured. */
+export function createSummaryAi(config: AiConfig | null): SheetUpdateDeps['ai'] {
+  if (!config) return undefined;
+  const complete = chatComplete(config, { temperature: 0.2, max_tokens: 4000, json: true });
   return async (messages, tools) => {
     const content = await runToolLoop({ complete, messages, tools: tools ?? [], finalNote: `${FINAL_NOTE} ตอบเป็น JSON ตามรูปแบบในกฎข้อ 10` });
     if (!content.trim()) throw new Error('Empty AI response');

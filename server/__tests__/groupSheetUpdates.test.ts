@@ -13,6 +13,9 @@ import {
 import { STORAGE_KEYS } from '../../src/config/appConfig';
 import { applySheetRequests } from './helpers/applySheetRequests';
 import type { ChatMessage } from '../groupChat';
+import { aiConfigFromEnv } from '../aiClient';
+
+const deepseek = (key: string) => aiConfigFromEnv({ DEEPSEEK_API_KEY: key });
 import {
   createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
   TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,
@@ -702,14 +705,13 @@ describe('createSummaryAi', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it('is undefined without a key', () => {
-    expect(createSummaryAi(undefined)).toBeUndefined();
-    expect(createSummaryAi('')).toBeUndefined();
+    expect(createSummaryAi(null)).toBeUndefined();
   });
 
   it('calls DeepSeek in JSON mode and returns the content', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] })));
     vi.stubGlobal('fetch', fetchMock);
-    const ai = createSummaryAi('k-123')!;
+    const ai = createSummaryAi(deepseek('k-123'))!;
     const messages = [{ role: 'system' as const, content: 'json please' }];
     expect(await ai(messages)).toBe('{"items":[]}');
     const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -721,11 +723,20 @@ describe('createSummaryAi', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('calls the configured provider instead of DeepSeek', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] })));
+    vi.stubGlobal('fetch', fetchMock);
+    await createSummaryAi(aiConfigFromEnv({ AI_PROVIDER: 'openai', AI_API_KEY: 'o-1' }))!([{ role: 'user', content: 'q' }]);
+    const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(target).toBe('https://api.openai.com/v1/chat/completions');
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('thinking');
+  });
+
   it('throws on an error status or empty content', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 500 })));
-    await expect(createSummaryAi('k')!([])).rejects.toThrow();
+    await expect(createSummaryAi(deepseek('k'))!([])).rejects.toThrow();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [] }))));
-    await expect(createSummaryAi('k')!([])).rejects.toThrow();
+    await expect(createSummaryAi(deepseek('k'))!([])).rejects.toThrow();
   });
 });
 
@@ -741,7 +752,7 @@ describe('createSummaryAi', () => {
         : { role: 'assistant', content: '{"items":[],"skipped":[]}' };
       return new Response(JSON.stringify({ choices: [{ message }] }));
     }));
-    const ai = createSummaryAi('k')!;
+    const ai = createSummaryAi(deepseek('k'))!;
     const tool = { name: 't', description: 't', parameters: { type: 'object' }, run: () => 'r' };
     expect(await ai([{ role: 'user', content: 'q' }], [tool])).toBe('{"items":[],"skipped":[]}');
     expect(bodies.at(-1).messages.at(-1).content).toContain('ตอบเป็น JSON ตามรูปแบบในกฎข้อ 10');

@@ -12,7 +12,8 @@ import type { SheetUpdateService } from './groupSheetUpdates';
 import { createLineGroupService } from './lineGroups';
 import { isLocalRequest } from './localRequest';
 import type { SheetTaskRow } from './sheetGrid';
-import { deepSeekComplete, runToolLoop, type ToolDef } from './aiToolLoop';
+import { runToolLoop, type ToolDef } from './aiToolLoop';
+import { aiConfigFromEnv, askAi, chatComplete } from './aiClient';
 
 /** LINE user id → TaskFlow user id from the saved `*.line.json` files; a LINE id linked to more than one TaskFlow user is left out. */
 export async function readLineLinks(storageDir: string): Promise<Map<string, string>> {
@@ -42,8 +43,9 @@ export function lineAssistant(
   options: { loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {},
 ): Plugin {
   const storageDir = options.storageDir ?? resolve('.taskflow-notifications');
-  /** DeepSeek caller for group answers; the 1:1 path below keeps its own shorter call. */
-  const groupComplete = env.DEEPSEEK_API_KEY ? deepSeekComplete(env.DEEPSEEK_API_KEY, { temperature: 0.7, max_tokens: 2500 }) : null;
+  /** The configured AI provider (null: AI off). Group answers run the tool loop; the 1:1 path below asks once. */
+  const aiConfig = aiConfigFromEnv(env);
+  const groupComplete = aiConfig ? chatComplete(aiConfig, { temperature: 0.7, max_tokens: 2500 }) : null;
   const groupAi = groupComplete ? async (messages: ChatMessage[], tools?: ToolDef[]) => {
     const content = await runToolLoop({ complete: groupComplete, messages, tools: tools ?? [] });
     if (!content.trim()) throw new Error('Empty AI response');

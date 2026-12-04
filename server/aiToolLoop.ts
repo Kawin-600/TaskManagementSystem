@@ -1,4 +1,4 @@
-/** A capped tool-calling loop for DeepSeek's OpenAI-style chat API. Tools are read-only by convention of their callers. */
+/** The harness: a capped tool-calling loop over any `Complete` (see aiClient.ts for providers). Tools are read-only by convention of their callers. */
 
 export type ToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
 export type LoopMessage = { role: string; content: string | null; tool_calls?: ToolCall[]; tool_call_id?: string };
@@ -67,23 +67,4 @@ export async function runToolLoop(opts: {
   }
   messages.push({ role: 'user', content: opts.finalNote ?? FINAL_NOTE });
   return (await opts.complete(messages, undefined, timeLeft())).content ?? '';
-}
-
-export function deepSeekComplete(apiKey: string, extra: { temperature: number; max_tokens: number; json?: boolean }): Complete {
-  return async (messages, tools, timeoutMs) => {
-    const response = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: 'deepseek-flash', messages, thinking: { type: 'disabled' }, temperature: extra.temperature, max_tokens: extra.max_tokens,
-        ...(extra.json ? { response_format: { type: 'json_object' } } : {}),
-        ...(tools?.length ? { tools: tools.map(({ name, description, parameters }) => ({ type: 'function', function: { name, description, parameters } })) } : {}),
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!response.ok) throw new Error(`AI request failed: ${response.status}`);
-    const message = ((await response.json()) as { choices?: { message?: LoopMessage }[] }).choices?.[0]?.message;
-    if (!message) throw new Error('Empty AI response');
-    return message;
-  };
 }

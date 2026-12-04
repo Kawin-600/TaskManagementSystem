@@ -18,12 +18,15 @@ import { isLocalRequest } from './localRequest';
 import { personLabel } from './groupChat';
 import { loadSheetRows } from './sheetTaskReader';
 import { groupToolTasks, taskTools } from './groupTools';
-import { deepSeekComplete, runToolLoop, type ToolDef } from './aiToolLoop';
+import { runToolLoop, type ToolDef } from './aiToolLoop';
+import { aiConfigFromEnv, aiLabel, askAi, chatComplete } from './aiClient';
 import type { SheetTaskRow } from './sheetGrid';
 
 export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
+  /** The configured AI provider (null: AI off). */
+  const aiConfig = aiConfigFromEnv(env);
   const storage = options.storageDir ?? resolve('.taskflow-notifications');
   type TelegramAccount = { token: string; chatId: string };
   const pending = new Map<string, { path: string; expires: number }>();
@@ -272,7 +275,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     if (!groups.has(chatId)) return; // Removed while the confirm check ran.
     await recordUser(); // Only ordinary questions are chat; confirm and summary requests are left out of the log.
     try {
-      if (!env.DEEPSEEK_API_KEY) throw new Error('Missing AI configuration');
+      if (!aiConfig) throw new Error('Missing AI configuration');
       await refreshGroupAdmins(chatId);
       let taskContext: string | null = null;
       let tools: ToolDef[] = [];
@@ -294,7 +297,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       });
       const system = groupSystemPrompt(message.chat.title ?? '', { hasRoster: true, hasTasks: Boolean(taskContext) });
       const raw = await runToolLoop({
-        complete: deepSeekComplete(env.DEEPSEEK_API_KEY, { temperature: 0.7, max_tokens: 2500 }),
+        complete: chatComplete(aiConfig, { temperature: 0.7, max_tokens: 2500 }),
         messages: buildGroupMessages(system, groupHistory.get(chatId), data), tools,
       });
       const answer = stripSpeakerPrefix(raw);

@@ -7,6 +7,7 @@ import { createSheetRefresher, createWorkspaceQueue, respondWorkspace } from './
 import { GroupChatLog } from './groupChatLog';
 import { googleSheetsFromEnv } from './googleSheets';
 import { createSheetTaskReader } from './sheetTaskReader';
+import { aiConfigFromEnv } from './aiClient';
 import { createSheetUpdateService, createSummaryAi } from './groupSheetUpdates';
 import { createJsonWriter } from './jsonFileQueue';
 import { createDailySheetSync } from './dailySheetSync';
@@ -38,7 +39,7 @@ const googleSheets = googleSheetsFromEnv(process.env.GOOGLE_SERVICE_ACCOUNT_JSON
 const sheetReader = googleSheets ? createSheetTaskReader({ sheets: googleSheets }) : null;
 const readSheetRows = sheetReader ? sheetReader.rows : undefined;
 const sheetUpdates = createSheetUpdateService({
-  sheets: googleSheets, ai: createSummaryAi(process.env.DEEPSEEK_API_KEY),
+  sheets: googleSheets, ai: createSummaryAi(aiConfigFromEnv(process.env)),
   loadWorkspace: () => store.load(), refresh: sheetRefresher, log: chatLog, onSheetWritten: sheetReader?.forget,
 });
 // Open pages poll this and reload only when the saved data changed (bot sheet writes, nightly sync, other users).

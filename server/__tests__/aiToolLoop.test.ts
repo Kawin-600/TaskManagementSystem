@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deepSeekComplete, runToolLoop, type LoopMessage, type ToolDef } from '../aiToolLoop';
+import { describe, expect, it, vi } from 'vitest';
+import { runToolLoop, type LoopMessage, type ToolDef } from '../aiToolLoop';
 
 const say = (content: string): LoopMessage => ({ role: 'assistant', content });
 const callTool = (name: string, args: string, id = 'c1'): LoopMessage => ({
@@ -99,26 +99,5 @@ describe('runToolLoop', () => {
     const complete = vi.fn().mockResolvedValueOnce(callTool('big', '{}')).mockResolvedValueOnce(say('ok'));
     await runToolLoop({ complete, messages: start, tools: [big] });
     expect((complete.mock.calls[1][0] as LoopMessage[]).at(-1)!.content!.length).toBe(8000);
-  });
-});
-
-describe('deepSeekComplete', () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
-  it('sends tools only when given and returns the message', async () => {
-    const bodies: any[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
-      bodies.push(JSON.parse(String(init.body)));
-      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'x' } }] }));
-    }));
-    const complete = deepSeekComplete('k', { temperature: 0.2, max_tokens: 100, json: true });
-    expect(await complete([{ role: 'user', content: 'q' }], undefined, 1000)).toMatchObject({ content: 'x' });
-    await complete([{ role: 'user', content: 'q' }], [echo], 1000);
-    expect(bodies[0]).not.toHaveProperty('tools');
-    expect(bodies[0]).toMatchObject({ model: 'deepseek-flash', response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 100 });
-    expect(bodies[1].tools).toEqual([{ type: 'function', function: { name: 'echo', description: 'echo', parameters: { type: 'object' } } }]);
-  });
-  it('throws on an HTTP error', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })));
-    await expect(deepSeekComplete('k', { temperature: 0, max_tokens: 1 })([], undefined, 1000)).rejects.toThrow();
   });
 });
