@@ -58,8 +58,8 @@ async function setup(options: { aiAnswer?: string; envOverride?: Record<string, 
     const body = JSON.stringify({ object: 'page', entry: [{ id: '999', time: 1, messaging }] });
     return call('/api/facebook/webhook', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-hub-signature-256': sign(body, secret) } });
   };
-  const settings = (action: string, extra: { address?: string } = {}) => call('/api/facebook/settings', {
-    method: 'POST', body: JSON.stringify({ userId: 'u1', action }), address: extra.address,
+  const settings = (action: string, extra: { address?: string; userId?: string } = {}) => call('/api/facebook/settings', {
+    method: 'POST', body: JSON.stringify({ userId: extra.userId ?? 'u1', action }), address: extra.address,
     headers: { 'content-type': 'application/json', 'x-taskflow-workspace': workspace },
   });
   const text = (psid: string, value: string, extra: object = {}) => ({ sender: { id: psid }, recipient: { id: '999' }, timestamp: 1, message: { mid: `m-${value}`, text: value, ...extra } });
@@ -67,15 +67,16 @@ async function setup(options: { aiAnswer?: string; envOverride?: Record<string, 
 }
 
 /** Connects u1 through a settings link and the referral event; returns the code. */
-async function link(t: Awaited<ReturnType<typeof setup>>, psid = '555', via: 'referral' | 'postback' = 'referral') {
-  const { text } = await t.settings('connect');
+async function link(t: Awaited<ReturnType<typeof setup>>, psid = '555', via: 'referral' | 'postback' = 'referral', userId = 'u1') {
+  const before = t.sent.length;
+  const { text } = await t.settings('connect', { userId });
   const url = new URL(JSON.parse(text).url);
   const ref = url.searchParams.get('ref')!;
   const event = via === 'referral'
     ? { sender: { id: psid }, recipient: { id: '999' }, timestamp: 1, referral: { ref, source: 'SHORTLINK', type: 'OPEN_THREAD' } }
     : { sender: { id: psid }, recipient: { id: '999' }, timestamp: 1, postback: { title: 'Get Started', payload: 'GET_STARTED', referral: { ref, source: 'SHORTLINK', type: 'OPEN_THREAD' } } };
   expect((await t.webhook([event])).status).toBe(200);
-  await vi.waitFor(() => expect(t.sent.some((m) => m.recipient === psid && m.text.startsWith('เชื่อมบัญชี TaskFlow แล้ว'))).toBe(true));
+  await vi.waitFor(() => expect(t.sent.slice(before).some((m) => m.recipient === psid && m.text.startsWith('เชื่อมบัญชี TaskFlow แล้ว'))).toBe(true));
   return { url, ref };
 }
 
@@ -177,6 +178,26 @@ describe('facebookAssistant webhook', () => {
     expect(t.graph.every((g) => !g.url.includes('page-token-xyz'))).toBe(true);
     expect(t.graph.every((g) => (g.init.headers as Record<string, string>).Authorization === 'Bearer page-token-xyz')).toBe(true);
     expect(text).not.toContain('page-token-xyz');
+  });
+});
+
+describe('facebookAssistant review fixes', () => {
+  it('moves a Messenger account to the newest link instead of silently dropping it (review #3)', async () => {
+    const t = await setup();
+    await link(t, '555', 'referral', 'u1');
+    await link(t, '555', 'referral', 'u2');
+    expect(JSON.parse((await t.settings('status', { userId: 'u1' })).text).configured).toBe(false);
+    expect(JSON.parse((await t.settings('status', { userId: 'u2' })).text).configured).toBe(true);
+    const files = (await readdir(t.storageDir)).filter((f) => f.endsWith('.facebook.json'));
+    expect(files).toEqual([`${workspace}.${Buffer.from('u2').toString('hex')}.facebook.json`]);
+  });
+
+  it('signs every Graph call with appsecret_proof, so "Require App Secret" works (review #9)', async () => {
+    const t = await setup();
+    await link(t);
+    const proof = createHmac('sha256', 'app-secret').update('page-token-xyz').digest('hex');
+    expect(t.graph.length).toBeGreaterThan(2);
+    expect(t.graph.every((g) => new URL(g.url).searchParams.get('appsecret_proof') === proof)).toBe(true);
   });
 });
 

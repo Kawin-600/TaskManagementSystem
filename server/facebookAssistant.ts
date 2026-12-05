@@ -97,7 +97,9 @@ export function facebookAssistant(
   const pending = new Map<string, { path: string; expires: number }>();
   let pageName: string | null = null;
 
-  const graph = (path: string, body?: object) => fetch(`${GRAPH}${path}`, {
+  /** Graph needs appsecret_proof when the app has "Require App Secret" on; it is accepted when off too. */
+  const proof = token && secret ? createHmac('sha256', secret).update(token).digest('hex') : '';
+  const graph = (path: string, body?: object) => fetch(`${GRAPH}${path}${path.includes('?') ? '&' : '?'}appsecret_proof=${proof}`, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -123,6 +125,12 @@ export function facebookAssistant(
     if (!request || request.expires < Date.now()) { pending.delete(ref); return send(psid, TEXT.badCode); }
     pending.delete(ref);
     await mkdir(storageDir, { recursive: true, mode: 0o700 });
+    // One Messenger account belongs to one TaskFlow user: the newest link wins, so the old one cannot silently cancel it.
+    for (const file of await readdir(storageDir)) {
+      if (!LINK_FILE.test(file) || resolve(storageDir, file) === request.path) continue;
+      const saved = await readFile(resolve(storageDir, file), 'utf8').then((text) => JSON.parse(text), () => null);
+      if (saved?.psid === psid) await rm(resolve(storageDir, file), { force: true });
+    }
     const temporary = resolve(storageDir, `${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, JSON.stringify({ psid }), { mode: 0o600, flag: 'wx' });
