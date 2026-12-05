@@ -1,0 +1,49 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { FacebookSettings } from '../FacebookSettings';
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+function stubApi(status: { configured: boolean; botConfigured: boolean }) {
+  const calls: any[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    calls.push({ url, body, headers: init.headers });
+    if (body.action === 'connect') return new Response(JSON.stringify({ url: 'https://m.me/teampage?ref=abc' }));
+    if (body.action === 'clear') { status.configured = false; return new Response(JSON.stringify({ configured: false })); }
+    return new Response(JSON.stringify({ ...status, pending: false }));
+  }));
+  return calls;
+}
+
+describe('FacebookSettings', () => {
+  it('opens the m.me link for this user when connecting', async () => {
+    const calls = stubApi({ configured: false, botConfigured: true });
+    const tab = { location: { href: '' }, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    render(<FacebookSettings userId="u1" />);
+    expect(await screen.findByText('ยังไม่ได้เชื่อมต่อ Facebook Messenger')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'เชื่อมต่อ Facebook Messenger' }));
+    await waitFor(() => expect(tab.location.href).toBe('https://m.me/teampage?ref=abc'));
+    const connect = calls.find((c) => c.body.action === 'connect');
+    expect(connect.url).toBe('/api/facebook/settings');
+    expect(connect.body.userId).toBe('u1');
+    expect(connect.headers['X-TaskFlow-Workspace']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('shows a linked account and can disconnect it', async () => {
+    stubApi({ configured: true, botConfigured: true });
+    render(<FacebookSettings userId="u1" />);
+    expect(await screen.findByText('เชื่อมต่อ Facebook Messenger แล้ว')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'ยกเลิกการเชื่อมต่อ' }));
+    expect(await screen.findByText('ยังไม่ได้เชื่อมต่อ Facebook Messenger')).toBeInTheDocument();
+  });
+
+  it('tells the user the server is not set up and disables connecting', async () => {
+    stubApi({ configured: false, botConfigured: false });
+    render(<FacebookSettings userId="u1" />);
+    expect(await screen.findByText(/ผู้ดูแลต้องตั้งค่า Facebook/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'เชื่อมต่อ Facebook Messenger' })).toBeDisabled();
+  });
+});

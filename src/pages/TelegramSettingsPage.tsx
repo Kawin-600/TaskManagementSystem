@@ -11,6 +11,7 @@ import {
   telegramPriorities, telegramPriorityLabels, telegramTopics, type TelegramDigestKind,
 } from '../domain/telegramDigest';
 import { taskNotificationMessages } from '../domain/taskNotifications';
+import { FacebookSettings } from './FacebookSettings';
 
 function LineSettings({ userId }: { userId: string }) {
   const [configured, setConfigured] = useState(false);
@@ -259,6 +260,7 @@ export function TelegramSettingsPage() {
         <div className="grid items-start gap-4">
           <TelegramSettings key={currentUser.id} userId={currentUser.id} />
           <LineSettings key={`line-${currentUser.id}`} userId={currentUser.id} />
+          <FacebookSettings key={`facebook-${currentUser.id}`} userId={currentUser.id} />
           <div><TelegramConditionSettings key={`conditions-${currentUser.id}`} userId={currentUser.id} /></div>
         </div>
       </section>
