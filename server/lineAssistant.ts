@@ -2,11 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Connect, Plugin } from 'vite';
-import { STORAGE_KEYS } from '../src/config/appConfig';
-import { getVisibleProjects, getVisibleTasks } from '../src/domain/rbac';
-import type { Project, Task, User } from '../src/types/models';
 import type { ChatMessage } from './groupChat';
-import { personLabel } from './groupChat';
 import { createLineApi } from './lineApi';
 import type { SheetUpdateService } from './groupSheetUpdates';
 import { createLineGroupService } from './lineGroups';
@@ -14,6 +10,7 @@ import { isLocalRequest } from './localRequest';
 import type { SheetTaskRow } from './sheetGrid';
 import { runToolLoop, type ToolDef } from './aiToolLoop';
 import { aiConfigFromEnv, askAi, chatComplete } from './aiClient';
+import { personalTaskContext } from './personalContext';
 
 /** LINE user id → TaskFlow user id from the saved `*.line.json` files; a LINE id linked to more than one TaskFlow user is left out. */
 export async function readLineLinks(storageDir: string): Promise<Map<string, string>> {
@@ -61,17 +58,7 @@ export function lineAssistant(
     if (!/^U[0-9a-f]{32}$/.test(lineId) || !options.loadWorkspace) return null;
     const taskflowUserId = (await readLineLinks(storageDir)).get(lineId);
     if (!taskflowUserId) return null;
-    const snapshot = await options.loadWorkspace();
-    const users = snapshot[STORAGE_KEYS.users] as User[];
-    const projects = snapshot[STORAGE_KEYS.projects] as Project[];
-    const tasks = snapshot[STORAGE_KEYS.tasks] as Task[];
-    if (!Array.isArray(users) || !Array.isArray(projects) || !Array.isArray(tasks)) throw new Error('Workspace unavailable');
-    const user = users.find((item) => item.id === taskflowUserId);
-    if (!user) return null;
-    const visibleProjects = getVisibleProjects(user, projects);
-    const visibleTasks = getVisibleTasks(user, projects, tasks);
-    const selected = visibleTasks.slice().sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')).slice(0, 200);
-    return JSON.stringify({ today: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()), user: user.name, projects: visibleProjects.map((project) => project.name), totalVisibleTasks: visibleTasks.length, shownTasks: selected.length, tasks: selected.map((task) => ({ title: task.title, project: visibleProjects.find((project) => project.id === task.projectId)?.name, assignee: personLabel(users.find((item) => item.id === task.assigneeId)), ...(task.sheetOwner ? { sheetOwner: task.sheetOwner } : {}), assignedToUser: task.assigneeId === user.id || !!task.collaboratorIds?.includes(user.id), status: task.status, priority: task.priority, startDate: task.startDate, dueDate: task.dueDate })) });
+    return personalTaskContext(await options.loadWorkspace(), taskflowUserId);
   }
 
   /** The 1:1 assistant: answers a text message sent to the bot in a user chat. */
