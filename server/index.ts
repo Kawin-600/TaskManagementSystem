@@ -17,7 +17,8 @@ import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
 import type { Plugin } from 'vite';
 import { MongoWorkspaceStore } from './mongoWorkspaceStore';
 import { lineAssistant } from './lineAssistant';
-import { authRouter, createPendingStore, sanitizeUsers } from './authRoutes';
+import { authRouter, createPendingStore } from './authRoutes';
+import { runWorkspaceMethod } from './workspaceRpc';
 import { createMailer } from './mailer';
 import { createRegistration, type PendingRegistration } from './registration';
 import { createUserIdCounter } from './userIdCounter';
@@ -75,15 +76,7 @@ app.use(authRouter({
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
-  void respondWorkspace(runWorkspace(async (repository) => {
-    const operation = (repository as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
-    const result = await operation.apply(repository, req.body.args);
-    // Password material never leaves the server.
-    if (method === 'loadAll' && result && typeof result === 'object' && Array.isArray((result as { users?: User[] }).users)) {
-      return { ...result, users: sanitizeUsers((result as { users: User[] }).users) };
-    }
-    return result;
-  }), res);
+  void respondWorkspace(runWorkspaceMethod(runWorkspace, method, req.body.args), res);
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
