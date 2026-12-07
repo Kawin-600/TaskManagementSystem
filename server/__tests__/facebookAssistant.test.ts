@@ -271,6 +271,34 @@ describe('facebookAssistant verification log', () => {
   });
 });
 
+describe('facebookAssistant typed link code', () => {
+  it('links when the person types the short code from the settings page, in any case and with spaces', async () => {
+    const t = await setup();
+    const { code } = JSON.parse((await t.settings('connect')).text);
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    await t.webhook([t.text('777', ` ${code.slice(0, 3).toLowerCase()} ${code.slice(3)} `)]);
+    await vi.waitFor(() => expect(t.sent).toContainEqual({ recipient: '777', text: expect.stringContaining('เชื่อมบัญชี TaskFlow แล้ว') }));
+    expect(JSON.parse((await t.settings('status')).text)).toMatchObject({ configured: true, pending: false });
+    expect(t.aiBodies).toHaveLength(0);
+  });
+
+  it('uses a code once: the m.me ref of the same link no longer works after the typed code', async () => {
+    const t = await setup();
+    const { code, url } = JSON.parse((await t.settings('connect')).text);
+    await t.webhook([t.text('777', code)]);
+    await vi.waitFor(() => expect(t.sent.some((m) => m.recipient === '777')).toBe(true));
+    const ref = new URL(url).searchParams.get('ref');
+    await t.webhook([{ sender: { id: '888' }, recipient: { id: '999' }, timestamp: 1, referral: { ref, source: 'SHORTLINK', type: 'OPEN_THREAD' } }]);
+    await vi.waitFor(() => expect(t.sent).toContainEqual({ recipient: '888', text: expect.stringContaining('หมดอายุหรือใช้ไม่ได้') }));
+  });
+
+  it('treats a six-letter word that is not a pending code as a question, and tells unlinked people about the code', async () => {
+    const t = await setup();
+    await t.webhook([t.text('777', 'HELLO2')]);
+    await vi.waitFor(() => expect(t.sent).toContainEqual({ recipient: '777', text: expect.stringContaining('รหัสเชื่อมต่อ') }));
+  });
+});
+
 describe('facebookAssistant settings', () => {
   it('sends a test message to the linked Messenger account', async () => {
     const t = await setup();

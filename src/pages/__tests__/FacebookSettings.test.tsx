@@ -10,7 +10,7 @@ function stubApi(status: { configured: boolean; botConfigured: boolean; pending?
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     calls.push({ url, body, headers: init.headers });
-    if (body.action === 'connect') return connect ?? new Response(JSON.stringify({ url: 'https://m.me/teampage?ref=abc' }));
+    if (body.action === 'connect') return connect ?? new Response(JSON.stringify({ url: 'https://m.me/teampage?ref=abc', code: 'K7P2QX' }));
     if (body.action === 'test') return new Response(JSON.stringify({ result: test }));
     if (body.action === 'clear') { status.configured = false; return new Response(JSON.stringify({ configured: false })); }
     return new Response(JSON.stringify({ pending: false, ...status }));
@@ -43,6 +43,7 @@ describe('FacebookSettings', () => {
     expect(qr.closest('svg')).not.toBeNull();
     expect(open).not.toHaveBeenCalled();
     expect(screen.getByText(/สแกน QR Code ด้วยมือถือ/)).toBeInTheDocument();
+    expect(screen.getByText('K7P2QX')).toBeInTheDocument(); // the typed code, for when Messenger drops the link
     status.configured = true;
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('เชื่อมต่อ Facebook Messenger แล้ว'), { timeout: 5000 });
     expect(screen.queryByTitle('QR Code เชื่อมต่อ Facebook Messenger')).toBeNull();

@@ -20,6 +20,9 @@ import { personalTaskContext } from './personalContext';
 
 const GRAPH = 'https://graph.facebook.com/v27.0';
 const LINK_TTL_MS = 10 * 60 * 1000;
+/** Letters and digits that cannot be mistaken for each other (no 0/O, 1/I/L). */
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const TYPED_CODE = /^[A-Z0-9]{6}$/;
 const MAX_TEXT = 2000;
 const LINK_FILE = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[a-f0-9]+\.facebook\.json$/;
 const PSID = /^\d{1,32}$/;
@@ -28,7 +31,7 @@ const TEXT = {
   linked: 'เชื่อมบัญชี TaskFlow แล้ว พิมพ์ถามเรื่องงานของคุณได้เลย เช่น "งานฉันค้างอะไรบ้าง"',
   badCode: 'ลิงก์เชื่อมบัญชีหมดอายุหรือใช้ไม่ได้ กรุณากดเชื่อม Facebook ใหม่ในหน้าตั้งค่า TaskFlow',
   alreadyLinked: 'Messenger นี้เชื่อมบัญชี TaskFlow ไว้แล้ว พิมพ์ถามเรื่องงานได้เลย ถ้าต้องการเชื่อมบัญชีอื่น กดเชื่อม Facebook ใหม่ในหน้าตั้งค่า TaskFlow',
-  notLinked: 'กรุณาเชื่อมบัญชี Facebook ในหน้าตั้งค่า TaskFlow ก่อน แล้วถามเรื่องงานได้เลย',
+  notLinked: 'กรุณาเชื่อมบัญชี Facebook ในหน้าตั้งค่า TaskFlow ก่อน: กดสแกน QR Code หรือพิมพ์รหัสเชื่อมต่อ 6 ตัวจากหน้าตั้งค่าส่งมาในแชตนี้ แล้วถามเรื่องงานได้เลย',
   welcome: 'สวัสดีครับ พิมพ์ถามเรื่องงานใน TaskFlow ได้เลย',
   noAi: 'ยังไม่ได้ตั้งค่า AI บนเซิร์ฟเวอร์',
   failed: 'ขออภัย ขณะนี้ตอบคำถามไม่ได้ กรุณาลองใหม่อีกครั้ง',
@@ -133,7 +136,7 @@ export function facebookAssistant(
       // Messenger resends the ref when an old link is opened again: an already linked person should not read "expired".
       return send(psid, (await readFacebookLinks(storageDir)).has(psid) ? TEXT.alreadyLinked : TEXT.badCode);
     }
-    pending.delete(ref);
+    for (const [key, value] of pending) if (value === request) pending.delete(key); // the ref and the typed code of one link
     await mkdir(storageDir, { recursive: true, mode: 0o700 });
     // One Messenger account belongs to one TaskFlow user: the newest link wins, so the old one cannot silently cancel it.
     for (const file of await readdir(storageDir)) {
@@ -175,6 +178,9 @@ export function facebookAssistant(
     if (typeof ref === 'string') return linkAccount(psid, ref);
     if (event.postback) return send(psid, (await readFacebookLinks(storageDir)).has(psid) ? TEXT.welcome : TEXT.notLinked);
     const text = event.message?.text;
+    // A typed link code works where Messenger dropped the m.me ref (opened in a browser, an in-app scanner, ...).
+    const typed = typeof text === 'string' ? text.replace(/[\s-]/g, '').toUpperCase() : '';
+    if (TYPED_CODE.test(typed) && pending.has(typed)) return linkAccount(psid, typed);
     if (typeof text === 'string' && text.trim()) return answer(psid, text.trim().slice(0, 3000));
   }
 
@@ -266,8 +272,12 @@ export function facebookAssistant(
       }
       for (const [code, request] of pending) if (request.path === path) pending.delete(code);
       const code = randomBytes(24).toString('base64url');
-      pending.set(code, { path, expires: Date.now() + LINK_TTL_MS });
-      return reply(200, { url: `https://m.me/${pageName}?ref=${code}` });
+      let typed = '';
+      do typed = [...randomBytes(6)].map((byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join(''); while (pending.has(typed));
+      const request = { path, expires: Date.now() + LINK_TTL_MS };
+      pending.set(code, request);
+      pending.set(typed, request);
+      return reply(200, { url: `https://m.me/${pageName}?ref=${code}`, code: typed });
     }
     if (payload.action === 'test') {
       const saved = await readFile(path, 'utf8').then((text) => JSON.parse(text), () => null);
