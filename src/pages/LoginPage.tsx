@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Layers, Lock, Mail, AlertCircle } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -171,6 +171,13 @@ export function LoginPage() {
             {isSubmitting ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
           </button>
         </form>
+
+        <p className="mt-4 text-center text-xs text-slate-500">
+          ยังไม่มีบัญชี?{' '}
+          <Link to="/register" className="font-semibold text-indigo-600 hover:text-indigo-700">
+            สมัครสมาชิก
+          </Link>
+        </p>
 
         <DemoQuickLogin
           users={users}

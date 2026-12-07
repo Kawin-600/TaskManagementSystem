@@ -1,9 +1,17 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../config/appConfig';
 import { LocalStorageRepository } from '../workspaceRepository';
 import { LocalAuthService } from '../authService';
 
+function jsonResponse(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
 describe('LocalAuthService', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   let repo: LocalStorageRepository;
   let auth: LocalAuthService;
 
@@ -13,18 +21,44 @@ describe('LocalAuthService', () => {
     auth = new LocalAuthService(repo);
   });
 
-  it('logs in with case-insensitive email and password, persists session, and restores via getSession()', async () => {
-    const user = await auth.login('ADMIN@taskflow.local', '1234');
+  it('login posts to /api/auth/login and stores session', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { userId: 'u1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = await auth.login('  ADMIN@taskflow.local ', '1234');
     expect(user.id).toBe('u1');
-    expect(user.role).toBe('admin');
-
-    const restored = await auth.getSession();
-    expect(restored?.id).toBe('u1');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/auth/login');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({ email: 'admin@taskflow.local', password: '1234' });
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.session)!)).toEqual({ userId: 'u1' });
+    expect((await auth.getSession())?.id).toBe('u1');
   });
 
-  it('throws a Thai error message when credentials are invalid', async () => {
-    await expect(auth.login('admin@taskflow.local', 'wrong')).rejects.toThrow(/อีเมลหรือรหัสผ่านไม่ถูกต้อง/);
-    await expect(auth.login('missing@taskflow.local', '1234')).rejects.toThrow(/อีเมลหรือรหัสผ่านไม่ถูกต้อง/);
+  it('login surfaces server error message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(401, { error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' })));
+    await expect(auth.login('admin@taskflow.local', 'wrong')).rejects.toThrow('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    expect(localStorage.getItem(STORAGE_KEYS.session)).toBeNull();
+  });
+
+  it('requestRegistration posts and surfaces server error', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await auth.requestRegistration({ email: 'a@b.co', name: 'A', password: 'pw123456' });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/register/request');
+    fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: 'อีเมลนี้ถูกใช้แล้ว' }));
+    await expect(
+      auth.requestRegistration({ email: 'a@b.co', name: 'A', password: 'pw123456' }),
+    ).rejects.toThrow('อีเมลนี้ถูกใช้แล้ว');
+  });
+
+  it('verifyRegistration stores session', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { userId: 'u3' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = await auth.verifyRegistration('x@y.co', '123456');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/register/verify');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: 'x@y.co', otp: '123456' });
+    expect(user.id).toBe('u3');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.session)!)).toEqual({ userId: 'u3' });
   });
 
   it('supports demo quick-login and clears session on logout()', async () => {
