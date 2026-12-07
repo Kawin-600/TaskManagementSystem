@@ -1,5 +1,6 @@
 import express from 'express';
 import type { User } from '../src/types/models';
+import { RegistrationError, type createRegistration } from './registration';
 import { hashPassword, verifyPassword } from './passwords';
 
 export function sanitizeUsers(users: User[]): User[] {
@@ -7,6 +8,7 @@ export function sanitizeUsers(users: User[]): User[] {
 }
 
 export interface AuthDeps {
+  registration: ReturnType<typeof createRegistration>;
   findUserByEmail(email: string): Promise<User | null>;
   updateUserPassword(id: string, hash: string): Promise<void>;
 }
@@ -14,7 +16,9 @@ export interface AuthDeps {
 const GENERIC_ERROR = 'เกิดข้อผิดพลาดของระบบ กรุณาลองใหม่อีกครั้ง';
 const EMAIL_REQUIRED = 'กรุณากรอกอีเมลผู้ใช้งาน';
 const PASSWORD_REQUIRED = 'กรุณากรอกรหัสผ่าน';
-const BAD_LOGIN = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
+const EMAIL_NOT_FOUND = 'ไม่พบอีเมลนี้ในระบบ กรุณาตรวจสอบอีเมลอีกครั้ง';
+const WRONG_PASSWORD = 'รหัสผ่านไม่ถูกต้อง (รหัสผ่านไม่ตรงกับที่ลงทะเบียนไว้) กรุณาลองใหม่อีกครั้ง';
+const DUPLICATE_EMAIL = 'อีเมลนี้มีอยู่ในระบบแล้ว';
 
 export function authRouter(deps: AuthDeps): express.Router {
   const router = express.Router();
@@ -26,11 +30,23 @@ export function authRouter(deps: AuthDeps): express.Router {
         if (parseError) { res.status(400).json({ error: 'ข้อมูลไม่ถูกต้อง' }); return; }
         const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
         fn(body, res).catch((error: unknown) => {
+          if (error instanceof RegistrationError) { res.status(error.status).json({ error: error.message }); return; }
+          if (error instanceof Error && error.message === DUPLICATE_EMAIL) { res.status(409).json({ error: DUPLICATE_EMAIL }); return; }
           console.error('Auth request failed:', error);
           if (!res.headersSent) res.status(500).json({ error: GENERIC_ERROR });
         });
       });
     };
+
+  router.post('/api/auth/register', handle(async (b, res) => {
+    const user = await deps.registration.register({
+      email: String(b.email ?? ''),
+      name: String(b.name ?? ''),
+      password: String(b.password ?? ''),
+      inviteCode: b.inviteCode != null ? String(b.inviteCode) : undefined,
+    });
+    res.json({ userId: user.id });
+  }));
 
   router.post('/api/auth/login', handle(async (b, res) => {
     const email = String(b.email ?? '').trim().toLowerCase();
@@ -40,18 +56,18 @@ export function authRouter(deps: AuthDeps): express.Router {
     if (!trimmedPassword) { res.status(400).json({ error: PASSWORD_REQUIRED }); return; }
 
     const user = await deps.findUserByEmail(email);
-    if (!user) { res.status(401).json({ error: BAD_LOGIN }); return; }
+    if (!user) { res.status(401).json({ error: EMAIL_NOT_FOUND }); return; }
     if (user.passwordHash) {
       const ok =
         (await verifyPassword(rawPassword, user.passwordHash)) ||
         (trimmedPassword !== rawPassword && (await verifyPassword(trimmedPassword, user.passwordHash)));
-      if (!ok) { res.status(401).json({ error: BAD_LOGIN }); return; }
+      if (!ok) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
     } else {
       const storedPassword =
         user.password != null && String(user.password).trim() !== ''
           ? String(user.password).trim()
           : '1234';
-      if (trimmedPassword !== storedPassword) { res.status(401).json({ error: BAD_LOGIN }); return; }
+      if (trimmedPassword !== storedPassword) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
       await deps.updateUserPassword(user.id, await hashPassword(trimmedPassword));
     }
     res.json({ userId: user.id });
