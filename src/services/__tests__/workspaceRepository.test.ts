@@ -355,4 +355,20 @@ describe('LocalStorageRepository', () => {
     expect(afterDelete.tasks.some((task) => task.id === duplicate.id)).toBe(true);
     expect(afterDelete.milestones.some((milestone) => milestone.id === duplicate.milestoneId)).toBe(true);
   });
+
+  it('createUser keeps given id and passwordHash', async () => {
+    const repo = new LocalStorageRepository(() => '2026-11-20');
+    await repo.loadAll();
+    const user = await repo.createUser({
+      id: 'USR-0001',
+      name: 'Som',
+      email: 'Som@Example.com',
+      role: 'staff',
+      passwordHash: 'scrypt$aa$bb',
+    });
+    expect(user.id).toBe('USR-0001');
+    expect(user.passwordHash).toBe('scrypt$aa$bb');
+    expect(user.password).toBeUndefined();
+    expect(user.email).toBe('som@example.com');
+  });
 });

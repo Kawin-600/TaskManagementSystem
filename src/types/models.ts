@@ -8,6 +8,7 @@ export interface User {
   excelAlias?: string;
   email: string;
   password?: string;
+  passwordHash?: string;
   role: UserRole;
   avatar: string;
   color: string;
@@ -129,6 +130,8 @@ export interface ImportProjectsResult {
 }
 
 export interface CreateUserInput {
+  id?: string;
+  passwordHash?: string;
   name: string;
   email: string;
   role: UserRole;

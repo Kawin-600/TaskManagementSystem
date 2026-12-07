@@ -814,10 +814,12 @@ export class LocalStorageRepository implements WorkspaceRepository {
     const trimmedName = input.name.trim();
     const avatar = trimmedName.replace(/\s+/g, '').slice(0, 2) || 'ผช';
     const user: User = {
-      id: generateId('u'),
+      id: input.id ?? generateId('u'),
       name: trimmedName,
       email: normalizedEmail,
-      password: input.password?.trim() || '1234',
+      ...(input.passwordHash
+        ? { passwordHash: input.passwordHash }
+        : { password: input.password?.trim() || '1234' }),
       role: input.role,
       avatar,
       color: ROLE_COLORS[input.role],
