@@ -185,6 +185,8 @@ export function facebookAssistant(
     if (req.method === 'GET') {
       const ok = url.searchParams.get('hub.mode') === 'subscribe' && verifyToken !== ''
         && url.searchParams.get('hub.verify_token') === verifyToken;
+      if (ok) console.info('Facebook webhook verified by Meta');
+      else console.warn(verifyToken ? 'Facebook webhook verification refused: hub.verify_token does not match FACEBOOK_VERIFY_TOKEN' : 'Facebook webhook verification refused: FACEBOOK_VERIFY_TOKEN is not set');
       return ok ? end(200, url.searchParams.get('hub.challenge') ?? '') : end(403);
     }
     if (req.method !== 'POST') return end(405);

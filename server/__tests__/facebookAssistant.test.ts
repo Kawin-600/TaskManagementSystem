@@ -244,6 +244,19 @@ describe('facebookAssistant logging', () => {
   });
 });
 
+describe('facebookAssistant verification log', () => {
+  it('logs whether Meta verified the webhook, without the token', async () => {
+    const t = await setup();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await t.call('/api/facebook/webhook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=1');
+    await t.call('/api/facebook/webhook?hub.mode=subscribe&hub.verify_token=wrong-one&hub.challenge=1');
+    expect(info.mock.calls.join(' ')).toContain('Facebook webhook verified by Meta');
+    expect(warn.mock.calls.join(' ')).toContain('does not match FACEBOOK_VERIFY_TOKEN');
+    expect([...info.mock.calls, ...warn.mock.calls].join(' ')).not.toMatch(/verify-me|wrong-one/);
+  });
+});
+
 describe('facebookAssistant settings', () => {
   it('clears a link, after which messages get the link prompt again', async () => {
     const t = await setup();
