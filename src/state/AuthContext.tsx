@@ -7,6 +7,8 @@ interface AuthContextValue {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginAsDemoUser: (userId: string) => Promise<void>;
+  requestRegistration: (input: RegistrationInput) => Promise<void>;
+  verifyRegistration: (email: string, otp: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }

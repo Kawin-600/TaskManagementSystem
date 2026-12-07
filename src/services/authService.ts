@@ -39,6 +39,8 @@ async function postAuth(path: string, body: unknown): Promise<Response> {
 export interface AuthService {
   getSession(): Promise<User | null>;
   login(email: string, password: string): Promise<User>;
+  requestRegistration(input: RegistrationInput): Promise<void>;
+  verifyRegistration(email: string, otp: string): Promise<User>;
   loginAsDemoUser?(userId: string): Promise<User>;
   logout(): Promise<void>;
 }
