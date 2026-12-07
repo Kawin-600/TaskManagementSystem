@@ -25,6 +25,7 @@ import { createEmailService, emailConfigFromEnv } from './emailService';
 import { MongoInviteCodeStore } from './inviteCodeStore';
 import { createInviteCodeService } from './inviteCodeService';
 import { inviteRouter } from './inviteRoutes';
+import { STORAGE_KEYS } from '../src/config/appConfig';
 import type { User } from '../src/types/models';
 
 const app = express();
@@ -65,7 +66,8 @@ const inviteService = createInviteCodeService({ store: inviteStore, emailService
 const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
 
 const findUserByEmail = async (email: string): Promise<User | null> => {
-  const users = ((await store.load()).users ?? []) as User[];
+  const loaded = await store.load();
+  const users = (loaded[STORAGE_KEYS.users] ?? loaded.users ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
 app.use(inviteRouter({ inviteService }));
