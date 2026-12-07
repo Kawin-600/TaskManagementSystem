@@ -39,7 +39,12 @@ export function authRouter(deps: AuthDeps): express.Router {
     };
 
   router.post('/api/auth/register', handle(async (b, res) => {
-    const user = await deps.registration.register({ email: String(b.email ?? ''), name: String(b.name ?? ''), password: String(b.password ?? '') });
+    const user = await deps.registration.register({
+      email: String(b.email ?? ''),
+      name: String(b.name ?? ''),
+      password: String(b.password ?? ''),
+      inviteCode: b.inviteCode !== undefined ? String(b.inviteCode) : undefined,
+    });
     res.json({ userId: user.id });
   }));
 

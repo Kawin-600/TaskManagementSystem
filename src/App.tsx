@@ -23,6 +23,7 @@ import { TeamWorkloadPage } from './pages/TeamWorkloadPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminRbacPage } from './pages/AdminRbacPage';
 import { AdminTelegramPage } from './pages/AdminTelegramPage';
+import { AdminInvitesPage } from './pages/AdminInvitesPage';
 import { TelegramSettingsPage } from './pages/TelegramSettingsPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
@@ -210,6 +211,14 @@ export function AppRoutes({
             element={
               <AdminRoute>
                 <AdminTelegramPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/invites"
+            element={
+              <AdminRoute>
+                <AdminInvitesPage />
               </AdminRoute>
             }
           />

@@ -6,6 +6,7 @@ export interface RegistrationInput {
   email: string;
   name: string;
   password: string;
+  inviteCode?: string;
 }
 
 const GENERIC_ERROR = 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง';

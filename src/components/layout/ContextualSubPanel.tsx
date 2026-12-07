@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Plus, PanelLeftClose, FolderOpen, UserCog, Shield, Bot } from 'lucide-react';
+import { Plus, PanelLeftClose, FolderOpen, UserCog, Shield, Bot, KeyRound } from 'lucide-react';
 import { canAccessAdmin, canCreateProject } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
@@ -171,6 +171,20 @@ export function ContextualSubPanel({
               >
                 <Bot className="h-4 w-4 shrink-0" />
                 <span>บอทกลุ่ม (Telegram / LINE)</span>
+              </Link>
+            )}
+            {canAccessAdmin(currentUser) && (
+              <Link
+                to="/admin/invites"
+                onClick={onNavigate}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                  location.pathname === '/admin/invites'
+                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <KeyRound className="h-4 w-4 shrink-0" />
+                <span>ส่งรหัสเชิญทางอีเมล (Invite ID)</span>
               </Link>
             )}
           </div>

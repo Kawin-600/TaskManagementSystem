@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { Layers, Lock, Mail, User as UserIcon, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Layers, Lock, Mail, User as UserIcon, AlertCircle, Eye, EyeOff, KeyRound, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
+import { verifyInviteCode } from '../services/inviteService';
 
 const INPUT_CLASS =
   'w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100';
@@ -11,15 +12,47 @@ const ICON_CLASS = 'pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -trans
 export function RegisterPage() {
   const { currentUser, register } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => searchParams.get('email') ?? '');
+  const [inviteCode, setInviteCode] = useState(() => searchParams.get('code') ?? '');
+  const [inviteInfo, setInviteInfo] = useState<{ role: string; email: string } | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const code = inviteCode.trim();
+    if (!code) {
+      setInviteInfo(null);
+      setInviteError(null);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      verifyInviteCode(code)
+        .then((res) => {
+          if (!active) return;
+          setInviteInfo({ role: res.role, email: res.email });
+          setInviteError(null);
+          setEmail((prev) => (prev.trim() ? prev : res.email));
+        })
+        .catch((err) => {
+          if (!active) return;
+          setInviteInfo(null);
+          setInviteError(err instanceof Error ? err.message : 'รหัสเชิญไม่ถูกต้อง');
+        });
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [inviteCode]);
 
   if (currentUser) {
     return <Navigate to="/" replace />;
@@ -34,7 +67,12 @@ export function RegisterPage() {
     }
     setIsSubmitting(true);
     try {
-      await register({ email: email.trim(), name: name.trim(), password });
+      await register({
+        email: email.trim(),
+        name: name.trim(),
+        password,
+        inviteCode: inviteCode.trim() || undefined,
+      });
       navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'สมัครสมาชิกไม่สำเร็จ');
@@ -66,6 +104,29 @@ export function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label htmlFor="register-invite" className={LABEL_CLASS}>รหัสเชิญ (Invite ID — หากได้รับทางอีเมล)</label>
+            <div className="relative">
+              <KeyRound className={ICON_CLASS} />
+              <input
+                id="register-invite"
+                type="text"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                placeholder="ID-XXXX-XXXX"
+                className={`${INPUT_CLASS} font-mono uppercase`}
+              />
+            </div>
+            {inviteInfo && (
+              <p className="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-600">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>รหัสเชิญถูกต้อง (บทบาท: {inviteInfo.role})</span>
+              </p>
+            )}
+            {inviteError && (
+              <p className="mt-1 text-[11px] font-medium text-rose-600">{inviteError}</p>
+            )}
+          </div>
           <div>
             <label htmlFor="register-name" className={LABEL_CLASS}>ชื่อ</label>
             <div className="relative">

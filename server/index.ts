@@ -1,4 +1,4 @@
-﻿import { preferIpv4 } from './network';
+import { preferIpv4 } from './network';
 preferIpv4(); // before the server opens any connection
 import express from 'express';
 import { MongoClient } from 'mongodb';
@@ -21,6 +21,10 @@ import { authRouter } from './authRoutes';
 import { runWorkspaceMethod } from './workspaceRpc';
 import { createRegistration } from './registration';
 import { createUserIdCounter } from './userIdCounter';
+import { createEmailService, emailConfigFromEnv } from './emailService';
+import { MongoInviteCodeStore } from './inviteCodeStore';
+import { createInviteCodeService } from './inviteCodeService';
+import { inviteRouter } from './inviteRoutes';
 import type { User } from '../src/types/models';
 
 const app = express();
@@ -54,6 +58,12 @@ app.get('/api/workspace-version', async (_req, res) => {
 });
 // Email self-registration and server-side login. Users live in the workspace snapshot, so writes go through runWorkspace.
 const db = client.db(process.env.MONGODB_DB || 'taskflow');
+const inviteStore = new MongoInviteCodeStore(db);
+await inviteStore.initialize();
+const emailService = createEmailService(emailConfigFromEnv(process.env));
+const inviteService = createInviteCodeService({ store: inviteStore, emailService });
+app.use(inviteRouter(inviteService));
+
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const users = ((await store.load()).users ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
@@ -63,6 +73,8 @@ app.use(authRouter({
     findUserByEmail,
     insertUser: (input) => runWorkspace((repository) => repository.createUser(input)),
     nextUserId: createUserIdCounter(db),
+    inviteService,
+    requireInviteCode: process.env.REQUIRE_INVITE_CODE === 'true',
   }),
   findUserByEmail,
   updateUserPassword: (id, hash) => runWorkspace((repository) => repository.updateUserPasswordHash(id, hash)),
