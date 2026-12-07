@@ -14,7 +14,10 @@ export interface AuthDeps {
 }
 
 const GENERIC_ERROR = 'เกิดข้อผิดพลาดของระบบ กรุณาลองใหม่อีกครั้ง';
-const BAD_LOGIN = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
+const EMAIL_REQUIRED = 'กรุณากรอกอีเมลผู้ใช้งาน';
+const PASSWORD_REQUIRED = 'กรุณากรอกรหัสผ่าน';
+const EMAIL_NOT_FOUND = 'ไม่พบอีเมลนี้ในระบบ กรุณาตรวจสอบอีเมลอีกครั้ง';
+const WRONG_PASSWORD = 'รหัสผ่านไม่ถูกต้อง (รหัสผ่านไม่ตรงกับที่ลงทะเบียนไว้) กรุณาลองใหม่อีกครั้ง';
 const DUPLICATE_EMAIL = 'อีเมลนี้มีอยู่ในระบบแล้ว';
 
 export function authRouter(deps: AuthDeps): express.Router {
@@ -42,14 +45,25 @@ export function authRouter(deps: AuthDeps): express.Router {
 
   router.post('/api/auth/login', handle(async (b, res) => {
     const email = String(b.email ?? '').trim().toLowerCase();
-    const password = String(b.password ?? '');
-    const user = email ? await deps.findUserByEmail(email) : null;
-    if (!user) { res.status(401).json({ error: BAD_LOGIN }); return; }
+    const rawPassword = String(b.password ?? '');
+    const trimmedPassword = rawPassword.trim();
+    if (!email) { res.status(400).json({ error: EMAIL_REQUIRED }); return; }
+    if (!trimmedPassword) { res.status(400).json({ error: PASSWORD_REQUIRED }); return; }
+
+    const user = await deps.findUserByEmail(email);
+    if (!user) { res.status(401).json({ error: EMAIL_NOT_FOUND }); return; }
     if (user.passwordHash) {
-      if (!(await verifyPassword(password, user.passwordHash))) { res.status(401).json({ error: BAD_LOGIN }); return; }
+      const ok =
+        (await verifyPassword(rawPassword, user.passwordHash)) ||
+        (trimmedPassword !== rawPassword && (await verifyPassword(trimmedPassword, user.passwordHash)));
+      if (!ok) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
     } else {
-      if (password !== (user.password ?? '1234')) { res.status(401).json({ error: BAD_LOGIN }); return; }
-      await deps.updateUserPassword(user.id, await hashPassword(password));
+      const storedPassword =
+        user.password != null && String(user.password).trim() !== ''
+          ? String(user.password).trim()
+          : '1234';
+      if (trimmedPassword !== storedPassword) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
+      await deps.updateUserPassword(user.id, await hashPassword(trimmedPassword));
     }
     res.json({ userId: user.id });
   }));

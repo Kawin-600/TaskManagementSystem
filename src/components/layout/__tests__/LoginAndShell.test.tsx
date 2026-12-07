@@ -253,16 +253,17 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     const { unmount } = renderApp(['/login']);
 
     await user.type(await screen.findByLabelText(/อีเมล/i), 'kittipong@taskflow.local');
-    await user.type(screen.getByLabelText(/รหัสผ่าน/i), 'wrongpass');
+    await user.type(screen.getByLabelText(/^รหัสผ่าน/), 'wrongpass');
     await user.click(screen.getByRole('button', { name: /^เข้าสู่ระบบ$/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/อีเมลหรือรหัสผ่านไม่ถูกต้อง/);
 
-    const passInput = screen.getByLabelText(/รหัสผ่าน/i);
+    const passInput = screen.getByLabelText(/^รหัสผ่าน/);
     await user.clear(passInput);
     await user.type(passInput, '1234');
     await user.click(screen.getByRole('button', { name: /^เข้าสู่ระบบ$/ }));
     await waitFor(() => expect(screen.getByTestId('location-display')).toHaveTextContent('/'));
     unmount();
+    vi.unstubAllGlobals();
     vi.unstubAllGlobals();
 
     // Staff u3 is not a member of p2 -> direct /projects/p2 redirects to /projects

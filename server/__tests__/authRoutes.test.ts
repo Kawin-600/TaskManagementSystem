@@ -61,12 +61,14 @@ describe('auth routes', () => {
     expect(r.status).toBe(200);
     expect(updateUserPassword).toHaveBeenCalledWith('USR-1', expect.stringMatching(/^scrypt\$/));
   });
-  it('wrong password and unknown email are 401 with the Thai message', async () => {
+  it('wrong password and unknown email are 401 with specific Thai messages', async () => {
     const { post } = await setup({ users: [mk({ password: 'abc' })] });
     const r = await post('/api/auth/login', { email: 'a@x.com', password: 'zzz' });
     expect(r.status).toBe(401);
-    expect(await r.json()).toEqual({ error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' });
-    expect((await post('/api/auth/login', { email: 'q@x.com', password: 'abc' })).status).toBe(401);
+    expect(await r.json()).toEqual({ error: 'รหัสผ่านไม่ถูกต้อง (รหัสผ่านไม่ตรงกับที่ลงทะเบียนไว้) กรุณาลองใหม่อีกครั้ง' });
+    const missing = await post('/api/auth/login', { email: 'q@x.com', password: 'abc' });
+    expect(missing.status).toBe(401);
+    expect(await missing.json()).toEqual({ error: 'ไม่พบอีเมลนี้ในระบบ กรุณาตรวจสอบอีเมลอีกครั้ง' });
   });
 });
 
