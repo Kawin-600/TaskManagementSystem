@@ -37,3 +37,6 @@ Today only admins can create users (AdminUsersPage / CreateUserModal); IDs come 
 - `npm test`, then run app without SMTP: register, read OTP from server console, verify, see `USR-0001` in Admin Users page, log out/in.
 
 Steps: commit this design to `docs/superpowers/specs/2026-12-07-email-register-otp-design.md`, then superpowers:writing-plans → TDD implementation.
+
+## Update 2026-12-07
+OTP removed at the user's request: `POST /api/auth/register {email,name,password}` creates the `USR-xxxx` staff user immediately and logs in. Mailer, pending store and nodemailer removed; retrievable from git history (commits 5fd096e..a167334).

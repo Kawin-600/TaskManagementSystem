@@ -39,8 +39,7 @@ async function postAuth(path: string, body: unknown): Promise<Response> {
 export interface AuthService {
   getSession(): Promise<User | null>;
   login(email: string, password: string): Promise<User>;
-  requestRegistration(input: RegistrationInput): Promise<void>;
-  verifyRegistration(email: string, otp: string): Promise<User>;
+  register(input: RegistrationInput): Promise<User>;
   loginAsDemoUser?(userId: string): Promise<User>;
   logout(): Promise<void>;
 }
@@ -104,12 +103,8 @@ export class LocalAuthService implements AuthService {
     return this.startSession(res);
   }
 
-  async requestRegistration(input: RegistrationInput): Promise<void> {
-    await postAuth('/api/auth/register/request', input);
-  }
-
-  async verifyRegistration(email: string, otp: string): Promise<User> {
-    const res = await postAuth('/api/auth/register/verify', { email, otp });
+  async register(input: RegistrationInput): Promise<User> {
+    const res = await postAuth('/api/auth/register', { ...input, email: input.email.trim().toLowerCase() });
     return this.startSession(res);
   }
 

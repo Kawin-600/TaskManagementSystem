@@ -1,7 +1,6 @@
 import express from 'express';
-import type { Collection } from 'mongodb';
 import type { User } from '../src/types/models';
-import { RegistrationError, type PendingRegistration, type createRegistration } from './registration';
+import { RegistrationError, type createRegistration } from './registration';
 import { hashPassword, verifyPassword } from './passwords';
 
 export function sanitizeUsers(users: User[]): User[] {
@@ -36,13 +35,8 @@ export function authRouter(deps: AuthDeps): express.Router {
       });
     };
 
-  router.post('/api/auth/register/request', handle(async (b, res) => {
-    await deps.registration.request({ email: String(b.email ?? ''), name: String(b.name ?? ''), password: String(b.password ?? '') });
-    res.status(204).end();
-  }));
-
-  router.post('/api/auth/register/verify', handle(async (b, res) => {
-    const user = await deps.registration.verify({ email: String(b.email ?? ''), otp: String(b.otp ?? '') });
+  router.post('/api/auth/register', handle(async (b, res) => {
+    const user = await deps.registration.register({ email: String(b.email ?? ''), name: String(b.name ?? ''), password: String(b.password ?? '') });
     res.json({ userId: user.id });
   }));
 
@@ -61,21 +55,4 @@ export function authRouter(deps: AuthDeps): express.Router {
   }));
 
   return router;
-}
-
-/** Pending registrations in Mongo, keyed by email, expired by a TTL index on expiresAt. */
-export function createPendingStore(collection: Collection<PendingRegistration & { _id: string }>) {
-  return {
-    async init(): Promise<void> { await collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }); },
-    async get(email: string): Promise<PendingRegistration | null> {
-      const doc = await collection.findOne({ _id: email });
-      if (!doc) return null;
-      const { _id: _unused, ...rest } = doc;
-      return rest;
-    },
-    async put(p: PendingRegistration): Promise<void> {
-      await collection.replaceOne({ _id: p.email }, { ...p } as Omit<PendingRegistration & { _id: string }, '_id'>, { upsert: true });
-    },
-    async remove(email: string): Promise<void> { await collection.deleteOne({ _id: email }); },
-  };
 }

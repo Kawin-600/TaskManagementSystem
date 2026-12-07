@@ -7,8 +7,7 @@ interface AuthContextValue {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginAsDemoUser: (userId: string) => Promise<void>;
-  requestRegistration: (input: RegistrationInput) => Promise<void>;
-  verifyRegistration: (email: string, otp: string) => Promise<void>;
+  register: (input: RegistrationInput) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -64,14 +63,9 @@ export function AuthProvider({
     [authService],
   );
 
-  const requestRegistration = useCallback(
-    (input: RegistrationInput) => authService.requestRegistration(input),
-    [authService],
-  );
-
-  const verifyRegistration = useCallback(
-    async (email: string, otp: string) => {
-      const user = await authService.verifyRegistration(email, otp);
+  const register = useCallback(
+    async (input: RegistrationInput) => {
+      const user = await authService.register(input);
       setCurrentUser(user);
     },
     [authService],
@@ -89,8 +83,7 @@ export function AuthProvider({
         isLoading,
         login,
         loginAsDemoUser,
-        requestRegistration,
-        verifyRegistration,
+        register,
         logout,
         refreshSession,
       }}

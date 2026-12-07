@@ -17,10 +17,9 @@ import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
 import type { Plugin } from 'vite';
 import { MongoWorkspaceStore } from './mongoWorkspaceStore';
 import { lineAssistant } from './lineAssistant';
-import { authRouter, createPendingStore } from './authRoutes';
+import { authRouter } from './authRoutes';
 import { runWorkspaceMethod } from './workspaceRpc';
-import { createMailer } from './mailer';
-import { createRegistration, type PendingRegistration } from './registration';
+import { createRegistration } from './registration';
 import { createUserIdCounter } from './userIdCounter';
 import type { User } from '../src/types/models';
 
@@ -53,10 +52,8 @@ app.get('/api/workspace-version', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try { res.json({ version: await store.version() }); } catch { res.status(500).json({ error: 'version_unavailable' }); }
 });
-// Email-OTP registration and server-side login. Users live in the workspace snapshot, so writes go through runWorkspace.
+// Email self-registration and server-side login. Users live in the workspace snapshot, so writes go through runWorkspace.
 const db = client.db(process.env.MONGODB_DB || 'taskflow');
-const pendingStore = createPendingStore(db.collection<PendingRegistration & { _id: string }>('pending_registrations'));
-await pendingStore.init();
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const users = ((await store.load()).users ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
@@ -66,9 +63,6 @@ app.use(authRouter({
     findUserByEmail,
     insertUser: (input) => runWorkspace((repository) => repository.createUser(input)),
     nextUserId: createUserIdCounter(db),
-    pending: pendingStore,
-    sendOtp: createMailer(process.env).sendOtp,
-    now: () => new Date(),
   }),
   findUserByEmail,
   updateUserPassword: (id, hash) => runWorkspace((repository) => repository.updateUserPasswordHash(id, hash)),

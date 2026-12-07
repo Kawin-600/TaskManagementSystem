@@ -2,7 +2,6 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authRouter, sanitizeUsers } from '../authRoutes';
-import { createMailer } from '../mailer';
 import { RegistrationError } from '../registration';
 import { hashPassword } from '../passwords';
 import type { User } from '../../src/types/models';
@@ -14,7 +13,7 @@ afterEach(() => { server?.close(); server = undefined; });
 async function setup(over: { users?: User[]; registration?: object } = {}) {
   const users = over.users ?? [];
   const updateUserPassword = vi.fn(async () => {});
-  const registration = { request: vi.fn(async () => {}), verify: vi.fn(async () => mk({ id: 'USR-9', passwordHash: 'h' })), ...over.registration };
+  const registration = { register: vi.fn(async () => mk({ id: 'USR-9', passwordHash: 'h' })), ...over.registration };
   const app = express();
   app.use(authRouter({ registration: registration as never, findUserByEmail: async (e) => users.find((u) => u.email === e) ?? null, updateUserPassword }));
   server = app.listen(0);
@@ -24,33 +23,29 @@ async function setup(over: { users?: User[]; registration?: object } = {}) {
 }
 
 describe('auth routes', () => {
-  it('register request returns 204', async () => {
+  it('register returns only userId', async () => {
     const { post, registration } = await setup();
-    const r = await post('/api/auth/register/request', { email: 'a@x.com', name: 'A', password: 'password1' });
-    expect(r.status).toBe(204);
-    expect(registration.request).toHaveBeenCalledWith({ email: 'a@x.com', name: 'A', password: 'password1' });
-  });
-  it('verify returns only userId', async () => {
-    const { post } = await setup();
-    const r = await post('/api/auth/register/verify', { email: 'a@x.com', otp: '123456' });
+    const r = await post('/api/auth/register', { email: 'a@x.com', name: 'A', password: 'password1' });
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ userId: 'USR-9' });
+    expect(registration.register).toHaveBeenCalledWith({ email: 'a@x.com', name: 'A', password: 'password1' });
   });
   it('RegistrationError maps to its status and message', async () => {
-    const { post } = await setup({ registration: { request: async () => { throw new RegistrationError(429, 'กรุณารอสักครู่ก่อนขอรหัสใหม่'); } } });
-    const r = await post('/api/auth/register/request', {});
-    expect(r.status).toBe(429);
-    expect(await r.json()).toEqual({ error: 'กรุณารอสักครู่ก่อนขอรหัสใหม่' });
+    const { post } = await setup({ registration: { register: async () => { throw new RegistrationError(400, 'ข้อมูลไม่ถูกต้อง'); } } });
+    const r = await post('/api/auth/register', {});
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: 'ข้อมูลไม่ถูกต้อง' });
   });
   it('duplicate email from repository maps to 409; unknown errors are 500 and generic', async () => {
-    const dup = await setup({ registration: { verify: async () => { throw new Error('อีเมลนี้มีอยู่ในระบบแล้ว'); } } });
-    expect((await dup.post('/api/auth/register/verify', {})).status).toBe(409);
+    const dup = await setup({ registration: { register: async () => { throw new Error('อีเมลนี้มีอยู่ในระบบแล้ว'); } } });
+    expect((await dup.post('/api/auth/register', {})).status).toBe(409);
     server?.close();
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    const bad = await setup({ registration: { verify: async () => { throw new Error('mongo secret'); } } });
-    const r = await bad.post('/api/auth/register/verify', {});
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const bad = await setup({ registration: { register: async () => { throw new Error('mongo secret'); } } });
+    const r = await bad.post('/api/auth/register', {});
     expect(r.status).toBe(500);
     expect(JSON.stringify(await r.json())).not.toContain('mongo');
+    errSpy.mockRestore();
   });
   it('login with hash', async () => {
     const { post, updateUserPassword } = await setup({ users: [mk({ passwordHash: await hashPassword('secret-pass') })] });
@@ -81,14 +76,5 @@ describe('sanitizeUsers', () => {
     expect(u).not.toHaveProperty('password');
     expect(u).not.toHaveProperty('passwordHash');
     expect(u.email).toBe('a@x.com');
-  });
-});
-
-describe('mailer', () => {
-  it('without SMTP_HOST logs the OTP and resolves', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    await expect(createMailer({}).sendOtp('a@x.com', '123456')).resolves.toBeUndefined();
-    expect(log.mock.calls.flat().join(' ')).toContain('123456');
-    log.mockRestore();
   });
 });
