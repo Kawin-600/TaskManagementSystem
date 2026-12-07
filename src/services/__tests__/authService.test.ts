@@ -40,22 +40,6 @@ describe('LocalAuthService', () => {
     expect(localStorage.getItem(STORAGE_KEYS.session)).toBeNull();
   });
 
-  it('register posts lowercased email and stores session', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { userId: 'u3' }));
-    vi.stubGlobal('fetch', fetchMock);
-    const user = await auth.register({ email: ' X@Y.co ', name: 'A', password: 'pw123456' });
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/auth/register');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ email: 'x@y.co', name: 'A', password: 'pw123456' });
-    expect(user.id).toBe('u3');
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.session)!)).toEqual({ userId: 'u3' });
-  });
-
-  it('register surfaces server error and stores no session', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(409, { error: 'อีเมลนี้มีอยู่ในระบบแล้ว' })));
-    await expect(auth.register({ email: 'a@b.co', name: 'A', password: 'pw123456' })).rejects.toThrow('อีเมลนี้มีอยู่ในระบบแล้ว');
-    expect(localStorage.getItem(STORAGE_KEYS.session)).toBeNull();
-  });
-
   it('supports demo quick-login and clears session on logout()', async () => {
     const staff = await auth.loginAsDemoUser('u3');
     expect(staff.id).toBe('u3');

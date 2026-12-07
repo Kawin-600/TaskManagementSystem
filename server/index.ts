@@ -1,4 +1,4 @@
-﻿import { preferIpv4 } from './network';
+import { preferIpv4 } from './network';
 preferIpv4(); // before the server opens any connection
 import express from 'express';
 import { MongoClient } from 'mongodb';
@@ -19,8 +19,7 @@ import { MongoWorkspaceStore } from './mongoWorkspaceStore';
 import { lineAssistant } from './lineAssistant';
 import { authRouter } from './authRoutes';
 import { runWorkspaceMethod } from './workspaceRpc';
-import { createRegistration } from './registration';
-import { createUserIdCounter } from './userIdCounter';
+import { STORAGE_KEYS } from '../src/config/appConfig';
 import type { User } from '../src/types/models';
 
 const app = express();
@@ -52,18 +51,12 @@ app.get('/api/workspace-version', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try { res.json({ version: await store.version() }); } catch { res.status(500).json({ error: 'version_unavailable' }); }
 });
-// Email self-registration and server-side login. Users live in the workspace snapshot, so writes go through runWorkspace.
-const db = client.db(process.env.MONGODB_DB || 'taskflow');
+// Server-side login. Users live in the workspace snapshot, so password hash upgrades go through runWorkspace.
 const findUserByEmail = async (email: string): Promise<User | null> => {
-  const users = ((await store.load()).users ?? []) as User[];
-  return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
+  const users = ((await store.load())[STORAGE_KEYS.users] ?? []) as User[];
+  return users.find((u) => (u.email ?? '').trim().toLowerCase() === email.toLowerCase()) ?? null;
 };
 app.use(authRouter({
-  registration: createRegistration({
-    findUserByEmail,
-    insertUser: (input) => runWorkspace((repository) => repository.createUser(input)),
-    nextUserId: createUserIdCounter(db),
-  }),
   findUserByEmail,
   updateUserPassword: (id, hash) => runWorkspace((repository) => repository.updateUserPasswordHash(id, hash)),
 }));

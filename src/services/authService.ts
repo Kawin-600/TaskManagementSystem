@@ -2,12 +2,6 @@ import { ENABLE_DEMO_AUTH, STORAGE_KEYS } from '../config/appConfig';
 import type { User } from '../types/models';
 import { defaultRepository, type WorkspaceRepository } from './workspaceRepository';
 
-export interface RegistrationInput {
-  email: string;
-  name: string;
-  password: string;
-}
-
 const GENERIC_ERROR = 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง';
 
 async function postAuth(path: string, body: unknown): Promise<Response> {
@@ -39,7 +33,6 @@ async function postAuth(path: string, body: unknown): Promise<Response> {
 export interface AuthService {
   getSession(): Promise<User | null>;
   login(email: string, password: string): Promise<User>;
-  register(input: RegistrationInput): Promise<User>;
   loginAsDemoUser?(userId: string): Promise<User>;
   logout(): Promise<void>;
 }
@@ -100,11 +93,6 @@ export class LocalAuthService implements AuthService {
 
   async login(email: string, password: string): Promise<User> {
     const res = await postAuth('/api/auth/login', { email: email.trim().toLowerCase(), password });
-    return this.startSession(res);
-  }
-
-  async register(input: RegistrationInput): Promise<User> {
-    const res = await postAuth('/api/auth/register', { ...input, email: input.email.trim().toLowerCase() });
     return this.startSession(res);
   }
 

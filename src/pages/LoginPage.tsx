@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { Layers, Lock, Mail, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -46,6 +46,9 @@ export function LoginPage() {
       setIsSubmitting(false);
     }
   };
+
+  const emailHasError = Boolean(error && error.includes('อีเมล'));
+  const passwordHasError = Boolean(error && error.includes('รหัสผ่าน'));
 
   return (
     <div className="relative flex min-h-screen overflow-hidden">
@@ -136,9 +139,13 @@ export function LoginPage() {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); if (error) setError(null); }}
                 placeholder="name@taskflow.local"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-4 ${
+                  emailHasError
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100'
+                    : 'border-slate-200 focus:border-indigo-400 focus:ring-indigo-100'
+                }`}
               />
             </div>
           </div>
@@ -157,9 +164,13 @@ export function LoginPage() {
                 type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => { setPassword(e.target.value); if (error) setError(null); }}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-10 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-10 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-4 ${
+                  passwordHasError
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100'
+                    : 'border-slate-200 focus:border-indigo-400 focus:ring-indigo-100'
+                }`}
               />
               <button
                 type="button"
@@ -180,13 +191,6 @@ export function LoginPage() {
             {isSubmitting ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
           </button>
         </form>
-
-        <p className="mt-4 text-center text-xs text-slate-500">
-          ยังไม่มีบัญชี?{' '}
-          <Link to="/register" className="font-semibold text-indigo-600 hover:text-indigo-700">
-            สมัครสมาชิก
-          </Link>
-        </p>
 
         <DemoQuickLogin
           users={users}
