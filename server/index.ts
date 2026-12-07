@@ -56,25 +56,26 @@ app.get('/api/workspace-version', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try { res.json({ version: await store.version() }); } catch { res.status(500).json({ error: 'version_unavailable' }); }
 });
-// Email self-registration and server-side login. Users live in the workspace snapshot, so writes go through runWorkspace.
+// Email self-registration, invite ID generator, and server-side login.
 const db = client.db(process.env.MONGODB_DB || 'taskflow');
+const emailService = createEmailService(emailConfigFromEnv(process.env));
 const inviteStore = new MongoInviteCodeStore(db);
 await inviteStore.initialize();
-const emailService = createEmailService(emailConfigFromEnv(process.env));
 const inviteService = createInviteCodeService({ store: inviteStore, emailService });
-app.use(inviteRouter(inviteService));
+const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
 
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const users = ((await store.load()).users ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
+app.use(inviteRouter({ inviteService }));
 app.use(authRouter({
   registration: createRegistration({
     findUserByEmail,
     insertUser: (input) => runWorkspace((repository) => repository.createUser(input)),
     nextUserId: createUserIdCounter(db),
     inviteService,
-    requireInviteCode: process.env.REQUIRE_INVITE_CODE === 'true',
+    requireInviteCode,
   }),
   findUserByEmail,
   updateUserPassword: (id, hash) => runWorkspace((repository) => repository.updateUserPasswordHash(id, hash)),
@@ -101,6 +102,3 @@ if (process.env.NODE_ENV === 'production' || process.argv.includes('--production
 const port = Number(process.env.PORT || 3000);
 app.listen(port, '0.0.0.0', () => console.log(`TaskFlow listening on port ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { void client.close().then(() => process.exit(0)); });
-
-
-

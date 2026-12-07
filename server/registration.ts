@@ -42,12 +42,7 @@ export function createRegistration(deps: RegistrationDeps) {
     },
   };
 
-  async function doRegister(input: {
-    email: string;
-    name: string;
-    password: string;
-    inviteCode?: string;
-  }): Promise<User> {
+  async function doRegister(input: { email: string; name: string; password: string; inviteCode?: string }): Promise<User> {
     const email = String(input.email ?? '').trim().toLowerCase();
     const name = String(input.name ?? '').trim();
     const password = String(input.password ?? '');
@@ -55,37 +50,32 @@ export function createRegistration(deps: RegistrationDeps) {
     if (!EMAIL_RE.test(email) || !name || password.length < 8) {
       throw new RegistrationError(400, 'ข้อมูลไม่ถูกต้อง');
     }
+    if (deps.requireInviteCode && !inviteCode) {
+      throw new RegistrationError(400, 'กรุณากรอกรหัสเชิญ (Invite ID)');
+    }
     if (await deps.findUserByEmail(email)) {
       throw new RegistrationError(409, 'อีเมลนี้มีอยู่ในระบบแล้ว');
     }
 
-    let role: UserRole = 'staff';
-    if (deps.requireInviteCode && !inviteCode) {
-      throw new RegistrationError(400, 'กรุณากรอกรหัสเชิญ (Invite ID) สำหรับการสมัครสมาชิก');
-    }
-
+    let assignedRole: UserRole = 'staff';
     if (inviteCode && deps.inviteService) {
-      try {
-        const verified = await deps.inviteService.verifyInvite(inviteCode, email);
-        role = verified.role;
-      } catch (error) {
-        if (error instanceof InviteError) {
-          throw new RegistrationError(error.status, error.message);
-        }
-        throw error;
+      const check = await deps.inviteService.verifyInvite(inviteCode, email);
+      if (!check.valid) {
+        throw new RegistrationError(400, check.reason ?? 'รหัสเชิญไม่ถูกต้อง');
       }
+      if (check.role) assignedRole = check.role;
     }
 
     const userId = await deps.nextUserId();
-
     if (inviteCode && deps.inviteService) {
       try {
-        await deps.inviteService.consumeInvite(inviteCode, email, userId);
-      } catch (error) {
-        if (error instanceof InviteError) {
-          throw new RegistrationError(error.status, error.message);
+        const consumed = await deps.inviteService.consumeInvite(inviteCode, email, userId);
+        assignedRole = consumed.role;
+      } catch (err) {
+        if (err instanceof InviteError) {
+          throw new RegistrationError(err.status, err.message);
         }
-        throw error;
+        throw err;
       }
     }
 
@@ -93,7 +83,7 @@ export function createRegistration(deps: RegistrationDeps) {
       id: userId,
       name,
       email,
-      role,
+      role: assignedRole,
       passwordHash: await hashPassword(password),
     });
   }

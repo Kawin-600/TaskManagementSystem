@@ -3,15 +3,7 @@ import type { UserRole } from '../types/models';
 export type InviteStatus = 'pending' | 'used' | 'revoked' | 'expired';
 export type EmailProviderMode = 'smtp' | 'mock';
 
-export interface InviteEmailDelivery {
-  status: 'sent' | 'mocked' | 'failed';
-  provider: EmailProviderMode;
-  sentAt?: string;
-  lastError?: string;
-  attempts: number;
-}
-
-export interface InviteCodeItem {
+export interface InviteRecordView {
   code: string;
   email: string;
   role: UserRole;
@@ -23,100 +15,79 @@ export interface InviteCodeItem {
   usedAt?: string;
   usedByUserId?: string;
   revokedAt?: string;
-  emailDelivery: InviteEmailDelivery;
+  registerUrl: string;
+  emailDelivery: {
+    status: 'sent' | 'mocked' | 'failed';
+    provider: EmailProviderMode;
+    sentAt?: string;
+    lastError?: string;
+    attempts: number;
+  };
 }
 
-export interface SentEmailPreview {
-  to: string;
-  subject: string;
-  text: string;
-  html: string;
-  registrationUrl: string;
-  sentAt: string;
-  provider: EmailProviderMode;
-}
-
-export interface ListInvitesResponse {
-  emailMode: EmailProviderMode;
-  invites: InviteCodeItem[];
-}
-
-export interface CreateInvitePayload {
-  email: string;
-  role: UserRole;
-  expiresInHours: number;
-  note?: string;
-  createdBy?: string;
-}
-
-export interface CreateInviteResponse {
-  invite: InviteCodeItem;
-  preview?: SentEmailPreview;
-}
-
-export interface VerifyInviteResponse {
-  valid: true;
+export interface VerifyInviteResult {
+  valid: boolean;
   code: string;
-  email: string;
-  role: UserRole;
-  expiresAt: string;
+  email?: string;
+  role?: UserRole;
+  expiresAt?: string;
+  reason?: string;
 }
 
-async function parseJsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
-  let data: unknown = null;
-  try {
-    data = await res.json();
-  } catch {
-    /* ignore */
-  }
+async function parseJson<T>(res: Response): Promise<T> {
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    const msg =
-      typeof data === 'object' && data !== null && typeof (data as { error?: unknown }).error === 'string'
-        ? (data as { error: string }).error
-        : fallback;
-    throw new Error(msg);
+    throw new Error(typeof data.error === 'string' ? data.error : 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง');
   }
-  return data as T;
+  return data;
 }
 
-export async function listInvites(params?: {
-  status?: InviteStatus | '';
-  search?: string;
-}): Promise<ListInvitesResponse> {
-  const qs = new URLSearchParams();
-  if (params?.status) qs.set('status', params.status);
-  if (params?.search?.trim()) qs.set('search', params.search.trim());
-  const suffix = qs.toString() ? `?${qs.toString()}` : '';
-  const res = await fetch(`/api/admin/invites${suffix}`);
-  return parseJsonOrThrow<ListInvitesResponse>(res, 'ไม่สามารถโหลดรายการรหัสเชิญได้');
-}
+export const inviteService = {
+  async listInvites(params?: { status?: string; search?: string }): Promise<{
+    emailMode: EmailProviderMode;
+    invites: InviteRecordView[];
+  }> {
+    const query = new URLSearchParams();
+    if (params?.status && params.status !== 'all') query.set('status', params.status);
+    if (params?.search?.trim()) query.set('search', params.search.trim());
+    const qs = query.toString();
+    const res = await fetch(`/api/admin/invites${qs ? `?${qs}` : ''}`);
+    return parseJson(res);
+  },
 
-export async function createInvite(payload: CreateInvitePayload): Promise<CreateInviteResponse> {
-  const res = await fetch('/api/admin/invites', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseJsonOrThrow<CreateInviteResponse>(res, 'ไม่สามารถสร้างและส่งรหัสเชิญได้');
-}
+  async createInvite(input: {
+    email: string;
+    role: UserRole;
+    expiresInHours: number;
+    note?: string;
+    createdBy?: string;
+  }): Promise<{ invite: InviteRecordView; emailError?: string }> {
+    const res = await fetch('/api/admin/invites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    return parseJson(res);
+  },
 
-export async function resendInvite(code: string): Promise<CreateInviteResponse> {
-  const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/resend`, {
-    method: 'POST',
-  });
-  return parseJsonOrThrow<CreateInviteResponse>(res, 'ไม่สามารถส่งอีเมลซ้ำได้');
-}
+  async resendInvite(code: string): Promise<{ invite: InviteRecordView; emailError?: string }> {
+    const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/resend`, {
+      method: 'POST',
+    });
+    return parseJson(res);
+  },
 
-export async function revokeInvite(code: string): Promise<{ invite: InviteCodeItem }> {
-  const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/revoke`, {
-    method: 'POST',
-  });
-  return parseJsonOrThrow<{ invite: InviteCodeItem }>(res, 'ไม่สามารถยกเลิกรหัสเชิญได้');
-}
+  async revokeInvite(code: string): Promise<{ invite: InviteRecordView }> {
+    const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/revoke`, {
+      method: 'POST',
+    });
+    return parseJson(res);
+  },
 
-export async function verifyInviteCode(code: string, email?: string): Promise<VerifyInviteResponse> {
-  const qs = new URLSearchParams({ code: code.trim() });
-  if (email?.trim()) qs.set('email', email.trim());
-  const res = await fetch(`/api/auth/invites/verify?${qs.toString()}`);
-  return parseJsonOrThrow<VerifyInviteResponse>(res, 'รหัสเชิญไม่ถูกต้อง');
-}
+  async verifyInvite(code: string, email?: string): Promise<VerifyInviteResult> {
+    const query = new URLSearchParams({ code });
+    if (email?.trim()) query.set('email', email.trim());
+    const res = await fetch(`/api/auth/invites/verify?${query.toString()}`);
+    return parseJson(res);
+  },
+};

@@ -1,20 +1,15 @@
 import { randomInt } from 'node:crypto';
 import type { UserRole } from '../src/types/models';
-import type { EmailProviderMode, EmailService, SentEmailPreview } from './emailService';
-import {
-  isDuplicateKeyError,
-  type EffectiveInviteStatus,
-  type InviteCodeRecord,
-  type InviteCodeStore,
-  type InviteCodeView,
+import type { EmailService } from './emailService';
+import type {
+  EffectiveInviteStatus,
+  InviteCodeRecord,
+  InviteCodeStore,
 } from './inviteCodeStore';
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const VALID_ROLES = new Set<UserRole>(['admin', 'supervisor', 'executive', 'staff']);
-const DEFAULT_EXPIRES_IN_HOURS = 24 * 7;
-const MIN_EXPIRES_IN_HOURS = 1;
-const MAX_EXPIRES_IN_HOURS = 24 * 30;
+const VALID_ROLES: ReadonlySet<UserRole> = new Set(['admin', 'supervisor', 'executive', 'staff']);
 
 export class InviteError extends Error {
   status: number;
@@ -25,188 +20,172 @@ export class InviteError extends Error {
   }
 }
 
-export function normalizeInviteCode(code: string): string {
-  return String(code ?? '').trim().toUpperCase();
-}
-
-export function generateInviteCode(prefix = 'ID'): string {
-  const cleanPrefix = prefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'ID';
-  const part = () =>
-    Array.from({ length: 4 }, () => CODE_ALPHABET[randomInt(0, CODE_ALPHABET.length)]).join('');
-  return `${cleanPrefix}-${part()}-${part()}`;
-}
-
-export function toInviteView(record: InviteCodeRecord, now: Date = new Date()): InviteCodeView {
-  let status: EffectiveInviteStatus = record.status;
-  if (record.status === 'pending' && new Date(record.expiresAt).getTime() <= now.getTime()) {
-    status = 'expired';
-  }
-  return {
-    ...record,
-    status,
-  };
+export interface InviteView extends Omit<InviteCodeRecord, 'status'> {
+  status: EffectiveInviteStatus;
+  registerUrl: string;
 }
 
 export interface CreateInviteInput {
   email: string;
-  role?: UserRole;
+  role?: string;
   expiresInHours?: number;
   note?: string;
   createdBy?: string;
 }
 
-export interface CreateInviteResult {
-  invite: InviteCodeView;
-  preview?: SentEmailPreview;
+export function generateInviteCode(prefix = 'ID'): string {
+  const part = (len: number) =>
+    Array.from({ length: len }, () => CODE_ALPHABET[randomInt(0, CODE_ALPHABET.length)]).join('');
+  return `${prefix}-${part(4)}-${part(4)}`;
 }
 
-export interface VerifyInviteResult {
-  valid: true;
-  code: string;
-  email: string;
-  role: UserRole;
-  expiresAt: string;
+export function normalizeInviteCode(raw: string): string {
+  return String(raw ?? '').trim().toUpperCase();
 }
 
-export interface InviteServiceDeps {
+export function computeEffectiveStatus(record: InviteCodeRecord, nowMs = Date.now()): EffectiveInviteStatus {
+  if (record.status === 'pending' && Date.parse(record.expiresAt) <= nowMs) {
+    return 'expired';
+  }
+  return record.status;
+}
+
+export function createInviteCodeService(deps: {
   store: InviteCodeStore;
   emailService: EmailService;
   now?: () => Date;
-  generateCode?: () => string;
-}
+}) {
+  const getNow = deps.now ?? (() => new Date());
 
-export function createInviteCodeService(deps: InviteServiceDeps) {
-  const now = deps.now ?? (() => new Date());
-  const generateCode = deps.generateCode ?? (() => generateInviteCode('ID'));
+  const toView = (record: InviteCodeRecord): InviteView => {
+    const base = deps.emailService.appBaseUrl.replace(/\/+$/, '');
+    return {
+      ...record,
+      status: computeEffectiveStatus(record, getNow().getTime()),
+      registerUrl: `${base}/register?code=${encodeURIComponent(record.code)}&email=${encodeURIComponent(record.email)}`,
+    };
+  };
 
   return {
-    emailMode(): EmailProviderMode {
+    getEmailMode() {
       return deps.emailService.mode;
     },
 
-    async createAndSendInvite(input: CreateInviteInput): Promise<CreateInviteResult> {
+    async createAndSendInvite(input: CreateInviteInput): Promise<{
+      invite: InviteView;
+      emailError?: string;
+    }> {
       const email = String(input.email ?? '').trim().toLowerCase();
       if (!EMAIL_RE.test(email)) {
         throw new InviteError(400, 'รูปแบบอีเมลไม่ถูกต้อง');
       }
 
-      const role: UserRole = input.role ?? 'staff';
-      if (!VALID_ROLES.has(role)) {
-        throw new InviteError(400, 'บทบาทผู้ใช้งานไม่ถูกต้อง');
+      const roleRaw = String(input.role ?? 'staff').trim().toLowerCase() as UserRole;
+      if (!VALID_ROLES.has(roleRaw)) {
+        throw new InviteError(400, 'บทบาท (Role) ไม่ถูกต้อง');
       }
 
-      const rawHours = input.expiresInHours ?? DEFAULT_EXPIRES_IN_HOURS;
-      const expiresInHours = Number(rawHours);
-      if (
-        !Number.isFinite(expiresInHours) ||
-        expiresInHours < MIN_EXPIRES_IN_HOURS ||
-        expiresInHours > MAX_EXPIRES_IN_HOURS
-      ) {
-        throw new InviteError(400, 'ระยะเวลาหมดอายุต้องอยู่ระหว่าง 1 ชั่วโมง ถึง 30 วัน');
+      const hours = input.expiresInHours == null ? 168 : Number(input.expiresInHours);
+      if (!Number.isFinite(hours) || hours < 1 || hours > 720) {
+        throw new InviteError(400, 'อายุการใช้งานต้องอยู่ระหว่าง 1 ถึง 720 ชั่วโมง');
       }
 
       const note = input.note ? String(input.note).trim().slice(0, 200) : undefined;
-      const createdBy = String(input.createdBy ?? 'Admin').trim() || 'Admin';
-      const createdDate = now();
-      const expiresDate = new Date(createdDate.getTime() + expiresInHours * 60 * 60 * 1000);
+      const createdBy = String(input.createdBy ?? 'admin').trim() || 'admin';
 
-      let record: InviteCodeRecord | null = null;
+      const now = getNow();
+      const createdAt = now.toISOString();
+      const expiresAt = new Date(now.getTime() + hours * 3600_000).toISOString();
+
+      let code = '';
       for (let attempt = 0; attempt < 5; attempt++) {
-        const candidate: InviteCodeRecord = {
-          code: generateCode(),
-          email,
-          role,
-          note,
-          status: 'pending',
-          createdBy,
-          createdAt: createdDate.toISOString(),
-          expiresAt: expiresDate.toISOString(),
-          emailDelivery: {
-            status: 'failed',
-            provider: deps.emailService.mode,
-            attempts: 0,
-          },
-        };
-        try {
-          await deps.store.insert(candidate);
-          record = candidate;
+        const candidate = generateInviteCode('ID');
+        const existing = await deps.store.findByCode(candidate);
+        if (!existing) {
+          code = candidate;
           break;
-        } catch (error) {
-          if (!isDuplicateKeyError(error)) throw error;
         }
       }
-
-      if (!record) {
-        throw new InviteError(500, 'ไม่สามารถสร้างรหัสเชิญที่ไม่ซ้ำได้ กรุณาลองใหม่');
+      if (!code) {
+        throw new InviteError(500, 'ไม่สามารถสร้างรหัสที่ไม่ซ้ำได้ กรุณาลองใหม่');
       }
 
-      let preview: SentEmailPreview | undefined;
+      const record: InviteCodeRecord = {
+        code,
+        email,
+        role: roleRaw,
+        note,
+        status: 'pending',
+        createdBy,
+        createdAt,
+        expiresAt,
+        emailDelivery: {
+          status: 'failed',
+          provider: deps.emailService.mode,
+          attempts: 0,
+        },
+      };
+
+      await deps.store.insert(record);
+
+      let emailError: string | undefined;
       try {
         const result = await deps.emailService.sendInviteEmail({
-          to: record.email,
-          code: record.code,
-          role: record.role,
-          expiresAt: record.expiresAt,
-          note: record.note,
+          to: email,
+          code,
+          role: roleRaw,
+          expiresAt,
+          note,
         });
-        preview = result.preview;
-        record.emailDelivery = {
+        const updated = await deps.store.updateDelivery(code, {
           status: result.status,
           provider: result.provider,
           sentAt: result.sentAt,
           attempts: 1,
-        };
-      } catch (error) {
-        record.emailDelivery = {
+        });
+        return { invite: toView(updated ?? record) };
+      } catch (err) {
+        emailError = err instanceof Error ? err.message : 'ส่งอีเมลไม่สำเร็จ';
+        const updated = await deps.store.updateDelivery(code, {
           status: 'failed',
           provider: deps.emailService.mode,
-          lastError: error instanceof Error ? error.message : 'ส่งอีเมลไม่สำเร็จ',
+          lastError: emailError,
           attempts: 1,
-        };
+        });
+        return { invite: toView(updated ?? record), emailError };
       }
-
-      await deps.store.updateEmailDelivery(record.code, record.emailDelivery);
-      return {
-        invite: toInviteView(record, createdDate),
-        preview,
-      };
     },
 
-    async listInvites(filter?: { status?: EffectiveInviteStatus; search?: string }): Promise<InviteCodeView[]> {
-      const current = now();
-      const records = await deps.store.listAll();
-      let views = records.map((r) => toInviteView(r, current));
-      if (filter?.status) {
-        views = views.filter((v) => v.status === filter.status);
-      }
-      if (filter?.search) {
-        const q = filter.search.trim().toLowerCase();
-        if (q) {
-          views = views.filter(
-            (v) =>
-              v.code.toLowerCase().includes(q) ||
-              v.email.toLowerCase().includes(q) ||
-              (v.note?.toLowerCase().includes(q) ?? false),
-          );
+    async listInvites(filter?: { status?: string; search?: string; limit?: number }): Promise<InviteView[]> {
+      const records = await deps.store.list(filter?.limit ?? 200);
+      const views = records.map(toView);
+      const statusFilter = filter?.status?.trim().toLowerCase();
+      const search = filter?.search?.trim().toLowerCase();
+
+      return views.filter((item) => {
+        if (statusFilter && statusFilter !== 'all' && item.status !== statusFilter) {
+          return false;
         }
-      }
-      return views;
+        if (search) {
+          const hay = `${item.code} ${item.email} ${item.role} ${item.note ?? ''}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
     },
 
-    async resendInvite(rawCode: string): Promise<CreateInviteResult> {
+    async resendInvite(rawCode: string): Promise<{ invite: InviteView; emailError?: string }> {
       const code = normalizeInviteCode(rawCode);
       const record = await deps.store.findByCode(code);
       if (!record) {
         throw new InviteError(404, 'ไม่พบรหัสเชิญนี้ในระบบ');
       }
-      const current = now();
-      const view = toInviteView(record, current);
-      if (view.status !== 'pending') {
-        throw new InviteError(400, 'สามารถส่งซ้ำได้เฉพาะรหัสที่ยังรอใช้งานและยังไม่หมดอายุเท่านั้น');
+      const effective = computeEffectiveStatus(record, getNow().getTime());
+      if (effective !== 'pending') {
+        throw new InviteError(400, 'สามารถส่งซ้ำได้เฉพาะรหัสที่รอใช้งานและยังไม่หมดอายุเท่านั้น');
       }
 
-      const nextAttempts = (record.emailDelivery?.attempts ?? 0) + 1;
-      let preview: SentEmailPreview | undefined;
+      const attempts = (record.emailDelivery?.attempts ?? 0) + 1;
       try {
         const result = await deps.emailService.sendInviteEmail({
           to: record.email,
@@ -215,68 +194,70 @@ export function createInviteCodeService(deps: InviteServiceDeps) {
           expiresAt: record.expiresAt,
           note: record.note,
         });
-        preview = result.preview;
-        record.emailDelivery = {
+        const updated = await deps.store.updateDelivery(code, {
           status: result.status,
           provider: result.provider,
           sentAt: result.sentAt,
-          attempts: nextAttempts,
-        };
-      } catch (error) {
-        record.emailDelivery = {
+          attempts,
+        });
+        return { invite: toView(updated ?? record) };
+      } catch (err) {
+        const emailError = err instanceof Error ? err.message : 'ส่งอีเมลไม่สำเร็จ';
+        const updated = await deps.store.updateDelivery(code, {
           status: 'failed',
           provider: deps.emailService.mode,
-          lastError: error instanceof Error ? error.message : 'ส่งอีเมลไม่สำเร็จ',
-          attempts: nextAttempts,
-        };
+          lastError: emailError,
+          attempts,
+        });
+        return { invite: toView(updated ?? record), emailError };
       }
-
-      await deps.store.updateEmailDelivery(record.code, record.emailDelivery);
-      return {
-        invite: toInviteView(record, current),
-        preview,
-      };
     },
 
-    async revokeInvite(rawCode: string): Promise<InviteCodeView> {
+    async revokeInvite(rawCode: string): Promise<InviteView> {
       const code = normalizeInviteCode(rawCode);
-      const existing = await deps.store.findByCode(code);
-      if (!existing) {
+      const record = await deps.store.findByCode(code);
+      if (!record) {
         throw new InviteError(404, 'ไม่พบรหัสเชิญนี้ในระบบ');
       }
-      const current = now();
-      const view = toInviteView(existing, current);
-      if (view.status !== 'pending') {
-        throw new InviteError(400, 'ไม่สามารถยกเลิกรหัสที่ถูกใช้งาน หมดอายุ หรือยกเลิกไปแล้ว');
+      const effective = computeEffectiveStatus(record, getNow().getTime());
+      if (effective !== 'pending') {
+        throw new InviteError(400, 'ไม่สามารถยกเลิกรหัสนี้ได้ (ถูกใช้งาน หมดอายุ หรือยกเลิกไปแล้ว)');
       }
-      const updated = await deps.store.revoke(code, current.toISOString());
+      const updated = await deps.store.revoke(code, getNow().toISOString());
       if (!updated) {
-        throw new InviteError(409, 'รหัสเชิญถูกเปลี่ยนสถานะไปแล้ว');
+        throw new InviteError(409, 'ไม่สามารถยกเลิกรหัสนี้ได้');
       }
-      return toInviteView(updated, current);
+      return toView(updated);
     },
 
-    async verifyInvite(rawCode: string, email?: string): Promise<VerifyInviteResult> {
+    async verifyInvite(rawCode: string, email?: string): Promise<{
+      valid: boolean;
+      code: string;
+      email?: string;
+      role?: UserRole;
+      expiresAt?: string;
+      reason?: string;
+    }> {
       const code = normalizeInviteCode(rawCode);
       if (!code) {
-        throw new InviteError(400, 'กรุณากรอกรหัสเชิญ');
+        return { valid: false, code, reason: 'กรุณากรอกรหัสเชิญ' };
       }
       const record = await deps.store.findByCode(code);
       if (!record) {
-        throw new InviteError(404, 'ไม่พบรหัสเชิญนี้ในระบบ');
+        return { valid: false, code, reason: 'ไม่พบรหัสเชิญนี้ในระบบ' };
       }
-      const view = toInviteView(record, now());
-      if (view.status === 'used') {
-        throw new InviteError(400, 'รหัสเชิญนี้ถูกใช้งานไปแล้ว');
+      const effective = computeEffectiveStatus(record, getNow().getTime());
+      if (effective === 'used') {
+        return { valid: false, code, reason: 'รหัสเชิญนี้ถูกใช้งานไปแล้ว' };
       }
-      if (view.status === 'revoked') {
-        throw new InviteError(400, 'รหัสเชิญนี้ถูกยกเลิกแล้ว');
+      if (effective === 'revoked') {
+        return { valid: false, code, reason: 'รหัสเชิญนี้ถูกยกเลิกแล้ว' };
       }
-      if (view.status === 'expired') {
-        throw new InviteError(400, 'รหัสเชิญนี้หมดอายุแล้ว');
+      if (effective === 'expired') {
+        return { valid: false, code, reason: 'รหัสเชิญนี้หมดอายุแล้ว' };
       }
       if (email && record.email !== email.trim().toLowerCase()) {
-        throw new InviteError(400, 'อีเมลไม่ตรงกับรหัสเชิญที่ได้รับ');
+        return { valid: false, code, reason: 'รหัสเชิญนี้ไม่ตรงกับอีเมลที่ระบุ' };
       }
       return {
         valid: true,
@@ -294,12 +275,11 @@ export function createInviteCodeService(deps: InviteServiceDeps) {
         code,
         normalizedEmail,
         userId,
-        now().toISOString(),
+        getNow().toISOString(),
       );
       if (!consumed) {
-        // Re-check to give a clear error message
-        await this.verifyInvite(code, normalizedEmail);
-        throw new InviteError(409, 'รหัสเชิญนี้ไม่สามารถใช้งานได้แล้ว');
+        const check = await this.verifyInvite(code, normalizedEmail);
+        throw new InviteError(400, check.reason ?? 'รหัสเชิญไม่สามารถใช้งานได้');
       }
       return consumed;
     },

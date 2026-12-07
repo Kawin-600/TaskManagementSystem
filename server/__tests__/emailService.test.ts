@@ -6,69 +6,81 @@ import {
 } from '../emailService';
 
 describe('emailService', () => {
-  it('defaults to mock mode when SMTP_HOST is not configured', () => {
+  it('defaults to mock mode when SMTP_HOST is not set', () => {
     const cfg = emailConfigFromEnv({});
     expect(cfg.mode).toBe('mock');
     expect(cfg.appBaseUrl).toBe('http://localhost:3000');
   });
 
-  it('builds HTML and text invite content with registration link', () => {
+  it('switches to smtp mode when SMTP_HOST is set', () => {
+    const cfg = emailConfigFromEnv({
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: '465',
+      SMTP_USER: 'bot@example.com',
+      SMTP_PASS: 'secret',
+      APP_BASE_URL: 'https://tasks.example.com/',
+    });
+    expect(cfg.mode).toBe('smtp');
+    expect(cfg.smtp?.secure).toBe(true);
+    expect(cfg.appBaseUrl).toBe('https://tasks.example.com');
+  });
+
+  it('builds invite email with code and registration link', () => {
     const content = buildInviteEmailContent(
       {
-        to: 'user@example.com',
-        code: 'ID-ABCD-2345',
-        role: 'supervisor',
-        expiresAt: '2026-12-14T10:00:00.000Z',
-        note: 'ทีมพัฒนา',
+        to: 'alice@example.com',
+        code: 'ID-A8K9-2X4P',
+        role: 'staff',
+        expiresAt: '2026-12-31T10:00:00.000Z',
+        note: 'ทีมการตลาด',
       },
-      'https://app.example.com',
+      'https://tasks.example.com',
     );
-    expect(content.subject).toContain('ID-ABCD-2345');
-    expect(content.registrationUrl).toBe(
-      'https://app.example.com/register?code=ID-ABCD-2345&email=user%40example.com',
+    expect(content.subject).toContain('ID-A8K9-2X4P');
+    expect(content.registerUrl).toBe(
+      'https://tasks.example.com/register?code=ID-A8K9-2X4P&email=alice%40example.com',
     );
-    expect(content.text).toContain('ID-ABCD-2345');
-    expect(content.text).toContain('ทีมพัฒนา');
-    expect(content.html).toContain('ID-ABCD-2345');
+    expect(content.html).toContain('ID-A8K9-2X4P');
+    expect(content.html).toContain('ทีมการตลาด');
   });
 
-  it('records mocked emails in memory when in mock mode', async () => {
-    const service = createEmailService(emailConfigFromEnv({ EMAIL_MODE: 'mock' }));
-    const res = await service.sendInviteEmail({
-      to: 'dev@example.com',
-      code: 'ID-TEST-9999',
-      role: 'staff',
-      expiresAt: '2026-12-20T00:00:00.000Z',
+  it('sends mocked email without transporter', async () => {
+    const service = createEmailService({
+      mode: 'mock',
+      from: 'TaskFlow <no-reply@taskflow.local>',
+      appBaseUrl: 'http://localhost:3000',
     });
-    expect(res.status).toBe('mocked');
+    const res = await service.sendInviteEmail({
+      to: 'bob@example.com',
+      code: 'ID-2233-4455',
+      role: 'staff',
+      expiresAt: '2026-12-31T10:00:00.000Z',
+    });
     expect(res.provider).toBe('mock');
-    expect(res.preview?.to).toBe('dev@example.com');
-    expect(service.getRecentMockEmails()).toHaveLength(1);
+    expect(res.status).toBe('mocked');
+    expect(res.preview?.to).toBe('bob@example.com');
   });
 
-  it('sends via nodemailer transporter in smtp mode', async () => {
-    const sendMail = vi.fn().mockResolvedValue({ messageId: 'msg-123' });
-    const createTransport = vi.fn().mockReturnValue({ sendMail });
+  it('uses custom transporter in smtp mode', async () => {
+    const sendMail = vi.fn().mockResolvedValue({ messageId: 'm1' });
     const service = createEmailService(
-      emailConfigFromEnv({
-        EMAIL_MODE: 'smtp',
-        SMTP_HOST: 'smtp.example.com',
-        SMTP_PORT: '587',
-        SMTP_USER: 'bot@example.com',
-        SMTP_PASS: 'secret',
-      }),
-      { createTransport: createTransport as never },
+      {
+        mode: 'smtp',
+        from: 'TaskFlow <no-reply@example.com>',
+        appBaseUrl: 'https://tasks.example.com',
+        smtp: { host: 'smtp.example.com', port: 587, secure: false },
+      },
+      { sendMail },
     );
 
     const res = await service.sendInviteEmail({
-      to: 'member@example.com',
-      code: 'ID-SMTP-1234',
-      role: 'staff',
-      expiresAt: '2026-12-20T00:00:00.000Z',
+      to: 'carol@example.com',
+      code: 'ID-9988-7766',
+      role: 'admin',
+      expiresAt: '2026-12-31T10:00:00.000Z',
     });
-
     expect(res.status).toBe('sent');
-    expect(res.messageId).toBe('msg-123');
     expect(sendMail).toHaveBeenCalledOnce();
+    expect(sendMail.mock.calls[0][0].to).toBe('carol@example.com');
   });
 });

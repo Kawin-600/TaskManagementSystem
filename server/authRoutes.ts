@@ -43,7 +43,7 @@ export function authRouter(deps: AuthDeps): express.Router {
       email: String(b.email ?? ''),
       name: String(b.name ?? ''),
       password: String(b.password ?? ''),
-      inviteCode: b.inviteCode !== undefined ? String(b.inviteCode) : undefined,
+      inviteCode: b.inviteCode != null ? String(b.inviteCode) : undefined,
     });
     res.json({ userId: user.id });
   }));

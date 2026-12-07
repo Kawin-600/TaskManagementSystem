@@ -5,7 +5,7 @@ import type { EmailProviderMode } from './emailService';
 export type StoredInviteStatus = 'pending' | 'used' | 'revoked';
 export type EffectiveInviteStatus = StoredInviteStatus | 'expired';
 
-export interface InviteEmailDelivery {
+export interface EmailDeliveryInfo {
   status: 'sent' | 'mocked' | 'failed';
   provider: EmailProviderMode;
   sentAt?: string;
@@ -25,19 +25,15 @@ export interface InviteCodeRecord {
   usedAt?: string;
   usedByUserId?: string;
   revokedAt?: string;
-  emailDelivery: InviteEmailDelivery;
-}
-
-export interface InviteCodeView extends Omit<InviteCodeRecord, 'status'> {
-  status: EffectiveInviteStatus;
+  emailDelivery: EmailDeliveryInfo;
 }
 
 export interface InviteCodeStore {
   initialize(): Promise<void>;
   insert(record: InviteCodeRecord): Promise<void>;
   findByCode(code: string): Promise<InviteCodeRecord | null>;
-  listAll(limit?: number): Promise<InviteCodeRecord[]>;
-  updateEmailDelivery(code: string, delivery: InviteEmailDelivery): Promise<void>;
+  list(limit?: number): Promise<InviteCodeRecord[]>;
+  updateDelivery(code: string, delivery: EmailDeliveryInfo): Promise<InviteCodeRecord | null>;
   revoke(code: string, revokedAt: string): Promise<InviteCodeRecord | null>;
   consumeAtomically(
     code: string,
@@ -45,15 +41,6 @@ export interface InviteCodeStore {
     userId: string,
     nowIso: string,
   ): Promise<InviteCodeRecord | null>;
-}
-
-export function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
 }
 
 export class MongoInviteCodeStore implements InviteCodeStore {
@@ -78,7 +65,7 @@ export class MongoInviteCodeStore implements InviteCodeStore {
     return doc ?? null;
   }
 
-  async listAll(limit = 200): Promise<InviteCodeRecord[]> {
+  async list(limit = 200): Promise<InviteCodeRecord[]> {
     return this.collection
       .find({}, { projection: { _id: 0 } })
       .sort({ createdAt: -1 })
@@ -86,8 +73,13 @@ export class MongoInviteCodeStore implements InviteCodeStore {
       .toArray();
   }
 
-  async updateEmailDelivery(code: string, delivery: InviteEmailDelivery): Promise<void> {
-    await this.collection.updateOne({ code }, { $set: { emailDelivery: delivery } });
+  async updateDelivery(code: string, delivery: EmailDeliveryInfo): Promise<InviteCodeRecord | null> {
+    const doc = await this.collection.findOneAndUpdate(
+      { code },
+      { $set: { emailDelivery: delivery } },
+      { returnDocument: 'after', projection: { _id: 0 } },
+    );
+    return doc ?? null;
   }
 
   async revoke(code: string, revokedAt: string): Promise<InviteCodeRecord | null> {
@@ -108,7 +100,7 @@ export class MongoInviteCodeStore implements InviteCodeStore {
     const doc = await this.collection.findOneAndUpdate(
       {
         code,
-        email,
+        email: email.toLowerCase(),
         status: 'pending',
         expiresAt: { $gt: nowIso },
       },
