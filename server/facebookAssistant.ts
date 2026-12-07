@@ -110,11 +110,13 @@ export function facebookAssistant(
     signal: AbortSignal.timeout(10000),
   });
 
-  async function send(psid: string, text: string) {
+  /** Sends text in pieces; false when Messenger refuses a piece. */
+  async function send(psid: string, text: string): Promise<boolean> {
     for (const piece of splitMessage(text)) {
       const response = await graph('/me/messages', { recipient: { id: psid }, messaging_type: 'RESPONSE', message: { text: piece } });
-      if (!response.ok) { console.error(`Facebook send failed: ${response.status}`); return; }
+      if (!response.ok) { console.error(`Facebook send failed: ${response.status}`); return false; }
     }
+    return true;
   }
 
   if (token) {
@@ -266,6 +268,14 @@ export function facebookAssistant(
       const code = randomBytes(24).toString('base64url');
       pending.set(code, { path, expires: Date.now() + LINK_TTL_MS });
       return reply(200, { url: `https://m.me/${pageName}?ref=${code}` });
+    }
+    if (payload.action === 'test') {
+      const saved = await readFile(path, 'utf8').then((text) => JSON.parse(text), () => null);
+      if (typeof saved?.psid !== 'string') return reply(200, { result: 'not_linked' });
+      if (!token || !secret) return reply(503);
+      const ok = await send(saved.psid, 'ข้อความทดสอบจาก TaskFlow: เชื่อมต่อ Facebook Messenger ใช้งานได้ พิมพ์ถามเรื่องงานของคุณได้เลย')
+        .catch(() => false);
+      return reply(200, { result: ok ? 'accepted' : 'failed' });
     }
     if (payload.action === 'clear') {
       for (const [code, request] of pending) if (request.path === path) pending.delete(code);

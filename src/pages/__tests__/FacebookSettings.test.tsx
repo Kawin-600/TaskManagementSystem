@@ -5,14 +5,15 @@ import { FacebookSettings } from '../FacebookSettings';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-function stubApi(status: { configured: boolean; botConfigured: boolean }, connect?: Response) {
+function stubApi(status: { configured: boolean; botConfigured: boolean; pending?: boolean }, connect?: Response, test = 'accepted') {
   const calls: any[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     calls.push({ url, body, headers: init.headers });
     if (body.action === 'connect') return connect ?? new Response(JSON.stringify({ url: 'https://m.me/teampage?ref=abc' }));
+    if (body.action === 'test') return new Response(JSON.stringify({ result: test }));
     if (body.action === 'clear') { status.configured = false; return new Response(JSON.stringify({ configured: false })); }
-    return new Response(JSON.stringify({ ...status, pending: false }));
+    return new Response(JSON.stringify({ pending: false, ...status }));
   }));
   return calls;
 }
@@ -53,6 +54,35 @@ describe('FacebookSettings', () => {
     await screen.findByText(/ผู้ดูแลต้องตั้งค่า Facebook/);
     expect(screen.getByRole('button', { name: 'สแกน QR Code' })).toBeDisabled();
   });
+
+  it('has the same buttons as LINE once linked: another account, QR, test and disconnect', async () => {
+    stubApi({ configured: true, botConfigured: true });
+    render(<FacebookSettings userId="u1" />);
+    expect(await screen.findByRole('button', { name: 'เชื่อมต่อบัญชีอื่น' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'สแกน QR Code' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'ยกเลิกการเชื่อมต่อ' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'ส่งข้อความทดสอบ' }));
+    expect(await screen.findByText('ส่งข้อความทดสอบแล้ว ดูใน Messenger')).toBeInTheDocument();
+  });
+
+  it('explains a refused test message', async () => {
+    stubApi({ configured: true, botConfigured: true }, undefined, 'failed');
+    render(<FacebookSettings userId="u1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'ส่งข้อความทดสอบ' }));
+    expect(await screen.findByText(/24 ชั่วโมง/)).toBeInTheDocument();
+  });
+
+  it('keeps the QR code up while linking another account is still pending', async () => {
+    const status = { configured: true, botConfigured: true, pending: true };
+    stubApi(status);
+    render(<FacebookSettings userId="u1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'สแกน QR Code' }));
+    expect(await screen.findByTitle('QR Code เชื่อมต่อ Facebook Messenger')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 3500));
+    expect(screen.getByTitle('QR Code เชื่อมต่อ Facebook Messenger')).toBeInTheDocument();
+    status.pending = false;
+    await waitFor(() => expect(screen.queryByTitle('QR Code เชื่อมต่อ Facebook Messenger')).toBeNull(), { timeout: 5000 });
+  }, 15000);
 
   it('shows a linked account and can disconnect it', async () => {
     stubApi({ configured: true, botConfigured: true });

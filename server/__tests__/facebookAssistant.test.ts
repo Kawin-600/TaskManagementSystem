@@ -272,6 +272,27 @@ describe('facebookAssistant verification log', () => {
 });
 
 describe('facebookAssistant settings', () => {
+  it('sends a test message to the linked Messenger account', async () => {
+    const t = await setup();
+    expect(JSON.parse((await t.settings('test')).text)).toEqual({ result: 'not_linked' });
+    await link(t);
+    const before = t.sent.length;
+    expect(JSON.parse((await t.settings('test')).text)).toEqual({ result: 'accepted' });
+    expect(t.sent.slice(before)).toEqual([{ recipient: '555', text: expect.stringContaining('ข้อความทดสอบจาก TaskFlow') }]);
+  });
+
+  it('reports a test message that Messenger refused', async () => {
+    const t = await setup();
+    await link(t);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const fetch = globalThis.fetch as ReturnType<typeof vi.fn>;
+    const original = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url: string, init?: RequestInit) => (url.includes('/me/messages')
+      ? new Response(JSON.stringify({ error: { message: 'outside the allowed window' } }), { status: 400 })
+      : original(url, init)));
+    expect(JSON.parse((await t.settings('test')).text)).toEqual({ result: 'failed' });
+  });
+
   it('clears a link, after which messages get the link prompt again', async () => {
     const t = await setup();
     await link(t);
