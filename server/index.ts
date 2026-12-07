@@ -17,6 +17,11 @@ import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
 import type { Plugin } from 'vite';
 import { MongoWorkspaceStore } from './mongoWorkspaceStore';
 import { lineAssistant } from './lineAssistant';
+import { authRouter, createPendingStore, sanitizeUsers } from './authRoutes';
+import { createMailer } from './mailer';
+import { createRegistration, type PendingRegistration } from './registration';
+import { createUserIdCounter } from './userIdCounter';
+import type { User } from '../src/types/models';
 
 const app = express();
 const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017');
@@ -47,12 +52,37 @@ app.get('/api/workspace-version', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try { res.json({ version: await store.version() }); } catch { res.status(500).json({ error: 'version_unavailable' }); }
 });
+// Email-OTP registration and server-side login. Users live in the workspace snapshot, so writes go through runWorkspace.
+const db = client.db(process.env.MONGODB_DB || 'taskflow');
+const pendingStore = createPendingStore(db.collection<PendingRegistration & { _id: string }>('pending_registrations'));
+await pendingStore.init();
+const findUserByEmail = async (email: string): Promise<User | null> => {
+  const users = ((await store.load()).users ?? []) as User[];
+  return users.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null;
+};
+app.use(authRouter({
+  registration: createRegistration({
+    findUserByEmail,
+    insertUser: (input) => runWorkspace((repository) => repository.createUser(input)),
+    nextUserId: createUserIdCounter(db),
+    pending: pendingStore,
+    sendOtp: createMailer(process.env).sendOtp,
+    now: () => new Date(),
+  }),
+  findUserByEmail,
+  updateUserPassword: (id, hash) => runWorkspace((repository) => repository.updateUserPasswordHash(id, hash)),
+}));
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
   void respondWorkspace(runWorkspace(async (repository) => {
     const operation = (repository as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
-    return operation.apply(repository, req.body.args);
+    const result = await operation.apply(repository, req.body.args);
+    // Password material never leaves the server.
+    if (method === 'loadAll' && result && typeof result === 'object' && Array.isArray((result as { users?: User[] }).users)) {
+      return { ...result, users: sanitizeUsers((result as { users: User[] }).users) };
+    }
+    return result;
   }), res);
 });
 

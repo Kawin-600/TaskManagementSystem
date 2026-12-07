@@ -341,6 +341,18 @@ export class LocalStorageRepository implements WorkspaceRepository {
     return this.readSnapshot();
   }
 
+  /** Server-only (not part of the public RPC): stores a password hash and drops any legacy plain password. */
+  async updateUserPasswordHash(userId: string, passwordHash: string): Promise<void> {
+    const snap = this.readSnapshot();
+    if (!snap.users.some((user) => user.id === userId)) throw new Error('ไม่พบผู้ใช้');
+    snap.users = snap.users.map((user) => {
+      if (user.id !== userId) return user;
+      const { password: _legacy, ...rest } = user;
+      return { ...rest, passwordHash };
+    });
+    this.writeSnapshot(snap);
+  }
+
   async updateExcelAlias(userId: string, alias: string): Promise<void> {
     const snap = this.readSnapshot();
     if (!snap.users.some((user) => user.id === userId)) throw new Error('ไม่พบผู้ใช้');
