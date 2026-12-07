@@ -202,6 +202,11 @@ export function facebookAssistant(
     try { payload = JSON.parse(body.toString('utf8')); } catch { return end(400); }
     end(200); // Meta wants an answer within 5 seconds; the work goes on in the background.
     if (payload?.object !== 'page' || !Array.isArray(payload.entry)) return;
+    // Which kinds of events arrive (never text or sender ids), so a missing subscription is easy to spot in the logs.
+    const kinds = payload.entry.flatMap((entry: any) => (Array.isArray(entry?.messaging) ? entry.messaging : []).map((event: any) =>
+      event?.message?.is_echo ? 'echo' : event?.message ? 'message' : event?.postback ? 'postback' : event?.referral ? 'referral'
+        : event?.delivery ? 'delivery' : event?.read ? 'read' : 'other'));
+    console.info(`Facebook webhook: ${kinds.join(', ') || 'no events'}`);
     for (const entry of payload.entry) {
       if (!pageName && typeof entry?.id === 'string' && PSID.test(entry.id)) pageName = entry.id; // signed by Meta
       for (const event of Array.isArray(entry?.messaging) ? entry.messaging : []) {

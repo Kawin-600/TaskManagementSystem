@@ -231,6 +231,19 @@ describe('facebookAssistant page id for the m.me link', () => {
   });
 });
 
+describe('facebookAssistant logging', () => {
+  it('logs the kinds of events Meta sends, without text or sender ids', async () => {
+    const t = await setup();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    await t.webhook([t.text('555', 'ความลับ'), { sender: { id: '555' }, timestamp: 1, referral: { ref: 'x', source: 'SHORTLINK' } }]);
+    await vi.waitFor(() => expect(info).toHaveBeenCalled());
+    const line = info.mock.calls.map((c) => c.join(' ')).join(' | ');
+    expect(line).toContain('Facebook webhook: message, referral');
+    expect(line).not.toContain('ความลับ');
+    expect(line).not.toContain('555');
+  });
+});
+
 describe('facebookAssistant settings', () => {
   it('clears a link, after which messages get the link prompt again', async () => {
     const t = await setup();
