@@ -12,7 +12,10 @@ export function FacebookSettings({ userId }: { userId: string }) {
     const response = await fetch('/api/facebook/settings', {
       method: 'POST', headers: telegramHeaders(), body: JSON.stringify({ userId, action }), signal: AbortSignal.timeout(10000),
     });
-    if (!response.ok) throw new Error(String(response.status));
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.error === 'page_unknown' ? 'page_unknown' : String(response.status));
+    }
     return response.json();
   }
   useEffect(() => {
@@ -37,7 +40,12 @@ export function FacebookSettings({ userId }: { userId: string }) {
         setConnecting(true);
         setFeedback('เปิด Messenger แล้วกด "เริ่มต้นใช้งาน" ภายใน 10 นาที จากนั้นกลับมาหน้านี้');
       } else { setConfigured(false); setConnecting(false); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
-    } catch { tab?.close(); setFeedback('ติดต่อระบบ Facebook ไม่สำเร็จ'); }
+    } catch (error) {
+      tab?.close();
+      setFeedback(error instanceof Error && error.message === 'page_unknown'
+        ? 'เซิร์ฟเวอร์ยังไม่รู้ว่า Page ไหน ผู้ดูแลต้องใส่ FACEBOOK_PAGE_ID ใน .env.local แล้วรีสตาร์ต'
+        : 'ติดต่อระบบ Facebook ไม่สำเร็จ');
+    }
     finally { setBusy(false); }
   }
   return <section className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">

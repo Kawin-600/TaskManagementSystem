@@ -53,7 +53,7 @@ AI_BASE_URL=             # ใส่เฉพาะ custom
 
 คนในทีมแชตส่วนตัวกับ Facebook Page ของทีมเพื่อถามเรื่องงานของตัวเองได้ บอตตอบจากงานที่บัญชีนั้นมีสิทธิ์เห็น (สูงสุด 200 งาน) ผ่าน AI ที่ตั้งไว้ อ่านอย่างเดียว ไม่รองรับแชตกลุ่ม (Meta ไม่อนุญาตบอตของ Page ในกลุ่ม) และไม่ส่งแจ้งเตือน (กฎ 24 ชั่วโมงของ Messenger)
 
-1. สร้าง Meta App แบบ "มีส่วนร่วมกับลูกค้าบน Messenger from Meta" ผูกกับ Page ของทีม แล้วใส่ `FACEBOOK_PAGE_ACCESS_TOKEN`, `FACEBOOK_APP_SECRET` และ `FACEBOOK_VERIFY_TOKEN` (คำลับที่ตั้งเอง) ใน `.env.local` แล้วรัน `docker compose up -d --build`
+1. สร้าง Meta App แบบ "มีส่วนร่วมกับลูกค้าบน Messenger from Meta" ผูกกับ Page ของทีม แล้วใส่ `FACEBOOK_PAGE_ACCESS_TOKEN`, `FACEBOOK_APP_SECRET` `FACEBOOK_VERIFY_TOKEN` (คำลับที่ตั้งเอง) และ `FACEBOOK_PAGE_ID` (ตัวเลขใต้ชื่อ Page ในหัวข้อสร้างโทเค็น ใช้สร้างลิงก์ m.me) ใน `.env.local` แล้วรัน `docker compose up -d --build`
 2. ในหน้า Messenger API Settings ใส่ Callback URL เป็น `https://<โดเมน tunnel>/api/facebook/webhook` (โดเมนเดียวกับใน `.line-tunnel-status/LINE-URL.txt`) และ Verify token เป็นค่า `FACEBOOK_VERIFY_TOKEN` กด Verify and Save แล้ว subscribe `messages`, `messaging_postbacks`, `messaging_referrals` ของ Page
 3. เพิ่มคนในทีมเป็น Tester ใน App roles (ระหว่างแอปยังไม่ผ่าน App Review บอตตอบเฉพาะคนที่มีบทบาทในแอป)
 4. แต่ละคนกด "เชื่อมต่อ Facebook Messenger" ในหน้าตั้งค่า TaskFlow แล้วกด "เริ่มต้นใช้งาน" ใน Messenger ภายใน 10 นาที

@@ -22,7 +22,7 @@ const snapshot = {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 /** A plugin with a fake Graph API and AI; returns helpers to call its endpoints. */
-async function setup(options: { aiAnswer?: string; envOverride?: Record<string, string> } = {}) {
+async function setup(options: { aiAnswer?: string; envOverride?: Record<string, string>; pageReadDenied?: boolean } = {}) {
   const storageDir = await mkdtemp(join(tmpdir(), 'fb-'));
   const sent: { recipient: string; text: string }[] = [];
   const aiBodies: any[] = [];
@@ -38,7 +38,11 @@ async function setup(options: { aiAnswer?: string; envOverride?: Record<string, 
       sent.push({ recipient: body.recipient.id, text: body.message.text });
       return new Response(JSON.stringify({ recipient_id: body.recipient.id, message_id: 'm' }));
     }
-    if (url.includes('/me?fields=')) return new Response(JSON.stringify({ username: 'teampage', id: '999' }));
+    if (url.includes('/me?fields=')) {
+      return options.pageReadDenied
+        ? new Response(JSON.stringify({ error: { message: "(#100) requires the 'pages_read_engagement' permission", code: 100 } }), { status: 400 })
+        : new Response(JSON.stringify({ username: 'teampage', id: '999' }));
+    }
     return new Response(JSON.stringify({ result: 'success' }));
   }));
   const plugin = facebookAssistant({ ...env, ...options.envOverride }, { storageDir, loadWorkspace: async () => snapshot });
@@ -198,6 +202,32 @@ describe('facebookAssistant review fixes', () => {
     const proof = createHmac('sha256', 'app-secret').update('page-token-xyz').digest('hex');
     expect(t.graph.length).toBeGreaterThan(2);
     expect(t.graph.every((g) => new URL(g.url).searchParams.get('appsecret_proof') === proof)).toBe(true);
+  });
+});
+
+describe('facebookAssistant page id for the m.me link', () => {
+  it('uses FACEBOOK_PAGE_ID without asking Graph (a Messenger token cannot read the page)', async () => {
+    const t = await setup({ pageReadDenied: true, envOverride: { FACEBOOK_PAGE_ID: '61550000000001' } });
+    const { status, text } = await t.settings('connect');
+    expect(status).toBe(200);
+    expect(JSON.parse(text).url.startsWith('https://m.me/61550000000001?ref=')).toBe(true);
+    expect(t.graph.some((g) => g.url.includes('/me?fields='))).toBe(false);
+  });
+
+  it('learns the page id from an incoming webhook event', async () => {
+    const t = await setup({ pageReadDenied: true });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await t.webhook([t.text('555', 'hi')]);
+    await vi.waitFor(() => expect(t.sent).toHaveLength(1));
+    expect(JSON.parse((await t.settings('connect')).text).url.startsWith('https://m.me/999?ref=')).toBe(true);
+  });
+
+  it('says FACEBOOK_PAGE_ID is needed when the page cannot be found', async () => {
+    const t = await setup({ pageReadDenied: true });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { status, text } = await t.settings('connect');
+    expect(status).toBe(502);
+    expect(JSON.parse(text)).toEqual({ error: 'page_unknown' });
   });
 });
 

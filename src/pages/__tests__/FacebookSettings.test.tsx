@@ -5,12 +5,12 @@ import { FacebookSettings } from '../FacebookSettings';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-function stubApi(status: { configured: boolean; botConfigured: boolean }) {
+function stubApi(status: { configured: boolean; botConfigured: boolean }, connect?: Response) {
   const calls: any[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     calls.push({ url, body, headers: init.headers });
-    if (body.action === 'connect') return new Response(JSON.stringify({ url: 'https://m.me/teampage?ref=abc' }));
+    if (body.action === 'connect') return connect ?? new Response(JSON.stringify({ url: 'https://m.me/teampage?ref=abc' }));
     if (body.action === 'clear') { status.configured = false; return new Response(JSON.stringify({ configured: false })); }
     return new Response(JSON.stringify({ ...status, pending: false }));
   }));
@@ -38,6 +38,16 @@ describe('FacebookSettings', () => {
     expect(await screen.findByText('เชื่อมต่อ Facebook Messenger แล้ว')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'ยกเลิกการเชื่อมต่อ' }));
     expect(await screen.findByText('ยังไม่ได้เชื่อมต่อ Facebook Messenger')).toBeInTheDocument();
+  });
+
+  it('says FACEBOOK_PAGE_ID must be set when the server cannot find the page', async () => {
+    stubApi({ configured: false, botConfigured: true }, new Response(JSON.stringify({ error: 'page_unknown' }), { status: 502 }));
+    const tab = { location: { href: '' }, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    render(<FacebookSettings userId="u1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'เชื่อมต่อ Facebook Messenger' }));
+    expect(await screen.findByText(/FACEBOOK_PAGE_ID/)).toBeInTheDocument();
+    expect(tab.close).toHaveBeenCalled();
   });
 
   it('tells the user the server is not set up and disables connecting', async () => {

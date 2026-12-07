@@ -3,7 +3,8 @@
  * answers from the tasks they may see, through the configured AI provider. Read-only; no group chats (Messenger has
  * no group bots for Pages).
  *
- * Env: FACEBOOK_PAGE_ACCESS_TOKEN, FACEBOOK_APP_SECRET, FACEBOOK_VERIFY_TOKEN.
+ * Env: FACEBOOK_PAGE_ACCESS_TOKEN, FACEBOOK_APP_SECRET, FACEBOOK_VERIFY_TOKEN, and FACEBOOK_PAGE_ID for the m.me link
+ * (a Messenger-only token cannot read the page; without it the id is learned from the first webhook event).
  * Webhook: GET/POST /api/facebook/webhook (subscribe messages, messaging_postbacks, messaging_referrals).
  * Linking: POST /api/facebook/settings {userId, action: status|connect|clear} gives an m.me link whose ref, sent back
  * by Messenger, ties the sender's PSID to the TaskFlow user.
@@ -95,7 +96,9 @@ export function facebookAssistant(
   const aiConfig = aiConfigFromEnv(env);
   /** Link code → the TaskFlow account file it will write, until it expires. */
   const pending = new Map<string, { path: string; expires: number }>();
-  let pageName: string | null = null;
+  const PAGE = /^[A-Za-z0-9._-]{1,100}$/;
+  const configuredPage = env.FACEBOOK_PAGE_ID?.trim() ?? '';
+  let pageName: string | null = PAGE.test(configuredPage) ? configuredPage : null;
 
   /** Graph needs appsecret_proof when the app has "Require App Secret" on; it is accepted when off too. */
   const proof = token && secret ? createHmac('sha256', secret).update(token).digest('hex') : '';
@@ -200,6 +203,7 @@ export function facebookAssistant(
     end(200); // Meta wants an answer within 5 seconds; the work goes on in the background.
     if (payload?.object !== 'page' || !Array.isArray(payload.entry)) return;
     for (const entry of payload.entry) {
+      if (!pageName && typeof entry?.id === 'string' && PSID.test(entry.id)) pageName = entry.id; // signed by Meta
       for (const event of Array.isArray(entry?.messaging) ? entry.messaging : []) {
         const psid = event?.sender?.id;
         if (typeof psid === 'string') enqueue(psid, () => handleEvent(event));
@@ -239,11 +243,11 @@ export function facebookAssistant(
           const response = await graph('/me?fields=username,id');
           const page = (await response.json()) as { username?: unknown; id?: unknown };
           const name = typeof page.username === 'string' && page.username ? page.username : page.id;
-          if (!response.ok || typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(name)) throw new Error(`status ${response.status}`);
+          if (!response.ok || typeof name !== 'string' || !PAGE.test(name)) throw new Error(`status ${response.status}`);
           pageName = name;
         } catch (error) {
-          console.warn(`Facebook: reading the page name failed (${error instanceof Error ? error.message : 'unknown'})`);
-          return reply(502);
+          console.warn(`Facebook: the page for the m.me link is unknown (${error instanceof Error ? error.message : 'unknown'}); set FACEBOOK_PAGE_ID in .env.local`);
+          return reply(502, { error: 'page_unknown' });
         }
       }
       for (const [code, request] of pending) if (request.path === path) pending.delete(code);
