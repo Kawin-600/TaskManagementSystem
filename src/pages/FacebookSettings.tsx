@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import { telegramHeaders } from '../services/telegramSettings';
 
 /** Links this TaskFlow user to Facebook Messenger, so they can ask the team Page about their tasks in a 1:1 chat. */
@@ -6,6 +7,7 @@ export function FacebookSettings({ userId }: { userId: string }) {
   const [configured, setConfigured] = useState<boolean>();
   const [botConfigured, setBotConfigured] = useState(true);
   const [connecting, setConnecting] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   async function request(action: 'status' | 'connect' | 'clear') {
@@ -24,22 +26,32 @@ export function FacebookSettings({ userId }: { userId: string }) {
       if (!active) return;
       setConfigured(result.configured === true);
       setBotConfigured(result.botConfigured !== false);
-      if (result.configured && connecting) { setConnecting(false); setFeedback('เชื่อมต่อ Facebook Messenger แล้ว'); }
+      if (result.configured && connecting) { setConnecting(false); setQrUrl(''); setFeedback('เชื่อมต่อ Facebook Messenger แล้ว'); }
     }).catch(() => { if (active) setFeedback('โหลดสถานะ Facebook ไม่สำเร็จ'); }); };
     check();
     const timer = connecting ? window.setInterval(check, 3000) : undefined;
     return () => { active = false; if (timer) window.clearInterval(timer); };
   }, [userId, connecting]);
-  async function update(action: 'connect' | 'clear') {
+  useEffect(() => {
+    if (!qrUrl) return;
+    // The m.me link carries a ref that the server accepts for 10 minutes.
+    const timer = window.setTimeout(() => { setQrUrl(''); setConnecting(false); setFeedback('QR Code หมดอายุแล้ว กรุณาสร้างใหม่'); }, 600000);
+    return () => window.clearTimeout(timer);
+  }, [qrUrl]);
+  async function update(action: 'connect' | 'qr' | 'clear') {
     setBusy(true); setFeedback('');
     const tab = action === 'connect' ? window.open('', '_blank') : null;
     try {
-      const result = await request(action);
-      if (action === 'connect') {
+      const result = await request(action === 'qr' ? 'connect' : action);
+      if (action === 'qr') {
+        setQrUrl(result.url); setConnecting(true);
+        setFeedback('สแกน QR Code ด้วยมือถือ เปิดใน Messenger แล้วกด "เริ่มต้นใช้งาน" ภายใน 10 นาที');
+      } else if (action === 'connect') {
+        setQrUrl('');
         if (tab) tab.location.href = result.url; else window.location.href = result.url;
         setConnecting(true);
         setFeedback('เปิด Messenger แล้วกด "เริ่มต้นใช้งาน" ภายใน 10 นาที จากนั้นกลับมาหน้านี้');
-      } else { setConfigured(false); setConnecting(false); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
+      } else { setConfigured(false); setConnecting(false); setQrUrl(''); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
     } catch (error) {
       tab?.close();
       setFeedback(error instanceof Error && error.message === 'page_unknown'
@@ -55,8 +67,10 @@ export function FacebookSettings({ userId }: { userId: string }) {
     {configured && <p className="text-sm leading-relaxed text-slate-600">แชทส่วนตัวกับ Page ใน Messenger เพื่อถามเรื่องงานของคุณได้</p>}
     <div className="flex flex-wrap gap-2">
       {!configured && <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-500 to-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition hover:from-blue-400 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50">เชื่อมต่อ Facebook Messenger</button>}
+      {!configured && <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100/70 disabled:cursor-not-allowed disabled:opacity-50">สแกน QR Code</button>}
       {configured && <button type="button" disabled={busy} onClick={() => void update('clear')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100/70 disabled:cursor-not-allowed disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button>}
     </div>
+    {qrUrl && !configured && <div className="inline-block animate-scale-in rounded-2xl border border-slate-200 bg-white p-4 shadow-card"><QRCodeSVG value={qrUrl} size={220} marginSize={2} title="QR Code เชื่อมต่อ Facebook Messenger" /></div>}
     <p role="status" className="text-sm font-medium text-indigo-700 empty:hidden">{feedback}</p>
   </section>;
 }

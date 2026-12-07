@@ -32,6 +32,28 @@ describe('FacebookSettings', () => {
     expect(connect.headers['X-TaskFlow-Workspace']).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('shows a QR code for the m.me link without opening a tab, and hides it once linked', async () => {
+    const status = { configured: false, botConfigured: true };
+    stubApi(status);
+    const open = vi.spyOn(window, 'open');
+    render(<FacebookSettings userId="u1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'สแกน QR Code' }));
+    const qr = await screen.findByTitle('QR Code เชื่อมต่อ Facebook Messenger');
+    expect(qr.closest('svg')).not.toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByText(/สแกน QR Code ด้วยมือถือ/)).toBeInTheDocument();
+    status.configured = true;
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('เชื่อมต่อ Facebook Messenger แล้ว'), { timeout: 5000 });
+    expect(screen.queryByTitle('QR Code เชื่อมต่อ Facebook Messenger')).toBeNull();
+  }, 10000);
+
+  it('disables the QR button when the server is not set up', async () => {
+    stubApi({ configured: false, botConfigured: false });
+    render(<FacebookSettings userId="u1" />);
+    await screen.findByText(/ผู้ดูแลต้องตั้งค่า Facebook/);
+    expect(screen.getByRole('button', { name: 'สแกน QR Code' })).toBeDisabled();
+  });
+
   it('shows a linked account and can disconnect it', async () => {
     stubApi({ configured: true, botConfigured: true });
     render(<FacebookSettings userId="u1" />);
