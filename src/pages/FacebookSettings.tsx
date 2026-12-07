@@ -26,6 +26,7 @@ export function FacebookSettings({ userId }: { userId: string }) {
       if (!active) return;
       setConfigured(result.configured === true);
       setBotConfigured(result.botConfigured !== false);
+      setFeedback((current) => (current === 'โหลดสถานะ Facebook ไม่สำเร็จ' ? '' : current));
       if (result.configured && connecting && !result.pending) { setConnecting(false); setQrUrl(''); setFeedback('เชื่อมต่อ Facebook Messenger แล้ว'); }
     }).catch(() => { if (active) setFeedback('โหลดสถานะ Facebook ไม่สำเร็จ'); }); };
     check();

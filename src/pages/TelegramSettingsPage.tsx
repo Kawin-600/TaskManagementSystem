@@ -30,7 +30,7 @@ function LineSettings({ userId }: { userId: string }) {
   useEffect(() => {
     let active = true;
     const check = () => { void request('status').then((result) => {
-      if (active) { setConfigured(result.configured); setReady(result.ready); setQrReady(result.qrReady); }
+      if (active) { setConfigured(result.configured); setReady(result.ready); setQrReady(result.qrReady); setFeedback((current) => (current === 'โหลดสถานะ LINE ไม่สำเร็จ' ? '' : current)); }
     }).catch(() => { if (active) setFeedback('โหลดสถานะ LINE ไม่สำเร็จ'); }); };
     check();
     const timer = window.setInterval(check, 3000);
