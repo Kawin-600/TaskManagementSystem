@@ -27,6 +27,7 @@ const PSID = /^\d{1,32}$/;
 const TEXT = {
   linked: 'เชื่อมบัญชี TaskFlow แล้ว พิมพ์ถามเรื่องงานของคุณได้เลย เช่น "งานฉันค้างอะไรบ้าง"',
   badCode: 'ลิงก์เชื่อมบัญชีหมดอายุหรือใช้ไม่ได้ กรุณากดเชื่อม Facebook ใหม่ในหน้าตั้งค่า TaskFlow',
+  alreadyLinked: 'Messenger นี้เชื่อมบัญชี TaskFlow ไว้แล้ว พิมพ์ถามเรื่องงานได้เลย ถ้าต้องการเชื่อมบัญชีอื่น กดเชื่อม Facebook ใหม่ในหน้าตั้งค่า TaskFlow',
   notLinked: 'กรุณาเชื่อมบัญชี Facebook ในหน้าตั้งค่า TaskFlow ก่อน แล้วถามเรื่องงานได้เลย',
   welcome: 'สวัสดีครับ พิมพ์ถามเรื่องงานใน TaskFlow ได้เลย',
   noAi: 'ยังไม่ได้ตั้งค่า AI บนเซิร์ฟเวอร์',
@@ -125,7 +126,11 @@ export function facebookAssistant(
 
   async function linkAccount(psid: string, ref: string) {
     const request = pending.get(ref);
-    if (!request || request.expires < Date.now()) { pending.delete(ref); return send(psid, TEXT.badCode); }
+    if (!request || request.expires < Date.now()) {
+      pending.delete(ref);
+      // Messenger resends the ref when an old link is opened again: an already linked person should not read "expired".
+      return send(psid, (await readFacebookLinks(storageDir)).has(psid) ? TEXT.alreadyLinked : TEXT.badCode);
+    }
     pending.delete(ref);
     await mkdir(storageDir, { recursive: true, mode: 0o700 });
     // One Messenger account belongs to one TaskFlow user: the newest link wins, so the old one cannot silently cancel it.

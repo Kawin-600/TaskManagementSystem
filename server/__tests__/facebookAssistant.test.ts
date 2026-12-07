@@ -123,6 +123,20 @@ describe('facebookAssistant webhook', () => {
     expect(JSON.parse((await t.settings('status')).text).configured).toBe(true);
   });
 
+  it('tells an already linked person they are linked when an old link is opened again', async () => {
+    const t = await setup();
+    const { ref } = await link(t);
+    const before = t.sent.length;
+    await t.webhook([{ sender: { id: '555' }, timestamp: 1, referral: { ref, source: 'SHORTLINK' } }]);
+    await t.webhook([{ sender: { id: '555' }, timestamp: 1, referral: { ref: 'old-code', source: 'SHORTLINK' } }]);
+    await vi.waitFor(() => expect(t.sent.length).toBe(before + 2));
+    for (const message of t.sent.slice(before)) {
+      expect(message.text).toContain('เชื่อมบัญชี TaskFlow ไว้แล้ว');
+      expect(message.text).not.toContain('หมดอายุ');
+    }
+    expect((await readdir(t.storageDir)).filter((name) => name.endsWith('.facebook.json'))).toHaveLength(1);
+  });
+
   it('does not link with an unknown, reused or expired code', async () => {
     const t = await setup();
     await t.webhook([{ sender: { id: '555' }, timestamp: 1, referral: { ref: 'not-a-code', source: 'SHORTLINK' } }]);
