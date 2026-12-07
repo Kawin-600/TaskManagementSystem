@@ -112,4 +112,28 @@ describe('registration', () => {
     });
     expect(s.store.size).toBe(0);
   });
+
+  it('parallel wrong verifies respect attempt cap', async () => {
+    const s = setup();
+    await s.reg.request(input);
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => s.reg.verify({ email: 'som@example.com', otp: '000000' })),
+    );
+    const statuses = results.map((r) => (r.status === 'rejected' ? (r.reason as RegistrationError).status : 200));
+    expect(statuses.filter((x) => x === 400).length).toBeLessThanOrEqual(5);
+    expect(statuses).toContain(429);
+    expect(statuses).not.toContain(200);
+  });
+
+  it('parallel correct verifies create one user', async () => {
+    const s = setup();
+    await s.reg.request(input);
+    const results = await Promise.allSettled([
+      s.reg.verify({ email: 'som@example.com', otp: '123456' }),
+      s.reg.verify({ email: 'som@example.com', otp: '123456' }),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect(s.users).toHaveLength(1);
+  });
 });
