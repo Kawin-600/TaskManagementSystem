@@ -26,6 +26,16 @@ describe('workspace RPC strips secrets', () => {
     const b = await runWorkspaceMethod(run, 'createUser', [{ name: 'M', email: 'm@x.com', role: 'staff', passwordHash: await hashPassword('x') }]);
     expect(leaks(b)).toBe(false);
   });
+  it('createUser over RPC ignores a browser-supplied id and passwordHash', async () => {
+    const { run } = await setup();
+    const created = (await runWorkspaceMethod(run, 'createUser', [
+      { id: 'u1', passwordHash: 'planted', name: 'Evil', email: 'evil@x.com', role: 'staff', password: 'pw12345678' },
+    ])) as { id: string };
+    expect(created.id).not.toBe('u1');
+    const stored = await run(async (repo) => (await repo.loadAll()).users.find((u) => u.email === 'evil@x.com'));
+    expect(stored).toBeTruthy();
+    expect(JSON.stringify(stored)).not.toContain('planted');
+  });
   it('updateUserRole', async () => {
     const { run, users } = await setup();
     const admin = users.find((u) => u.role === 'admin') ?? users[0];

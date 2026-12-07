@@ -74,7 +74,7 @@ export function createPendingStore(collection: Collection<PendingRegistration & 
       return rest;
     },
     async put(p: PendingRegistration): Promise<void> {
-      await collection.replaceOne({ _id: p.email }, { _id: p.email, ...p }, { upsert: true });
+      await collection.replaceOne({ _id: p.email }, { ...p } as Omit<PendingRegistration & { _id: string }, '_id'>, { upsert: true });
     },
     async remove(email: string): Promise<void> { await collection.deleteOne({ _id: email }); },
   };

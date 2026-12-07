@@ -371,4 +371,12 @@ describe('LocalStorageRepository', () => {
     expect(user.password).toBeUndefined();
     expect(user.email).toBe('som@example.com');
   });
+
+  it('createUser throws on a duplicate id', async () => {
+    const repo = new LocalStorageRepository(() => '2026-11-20');
+    const snap = await repo.loadAll();
+    await expect(
+      repo.createUser({ id: snap.users[0].id, name: 'Dup', email: 'dup@example.com', role: 'staff', passwordHash: 'x' }),
+    ).rejects.toThrow();
+  });
 });

@@ -27,6 +27,11 @@ export function runWorkspaceMethod(
   args: unknown[],
 ): Promise<unknown> {
   return run(async (repository) => {
+    if (method === 'createUser' && args[0] && typeof args[0] === 'object') {
+      // Browser must not choose the id or plant a hash; server-side registration calls the repository directly.
+      const { id: _id, passwordHash: _hash, ...safe } = args[0] as Record<string, unknown>;
+      args = [safe, ...args.slice(1)];
+    }
     const operation = (repository as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[method];
     return sanitizeRpcResult(await operation.apply(repository, args));
   });

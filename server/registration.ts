@@ -94,7 +94,14 @@ export function createRegistration(deps: RegistrationDeps) {
         attempts: 0,
         lastSentAt: now,
       });
-      await deps.sendOtp(email, otp);
+      try {
+        await deps.sendOtp(email, otp);
+      } catch (err) {
+        // Don't leave a pending record that blocks resend for 60s when the email never went out.
+        if (existing) await deps.pending.put(existing);
+        else await deps.pending.remove(email);
+        throw err;
+      }
   }
 
   async function doVerify(input: { email: string; otp: string }): Promise<User> {

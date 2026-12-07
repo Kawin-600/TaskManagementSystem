@@ -823,6 +823,10 @@ export class LocalStorageRepository implements WorkspaceRepository {
       throw new Error('อีเมลนี้มีอยู่ในระบบแล้ว');
     }
 
+    if (input.id && snap.users.some((u) => u.id === input.id)) {
+      throw new Error('User id already exists');
+    }
+
     const trimmedName = input.name.trim();
     const avatar = trimmedName.replace(/\s+/g, '').slice(0, 2) || 'ผช';
     const user: User = {

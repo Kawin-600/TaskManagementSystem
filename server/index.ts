@@ -59,7 +59,7 @@ const pendingStore = createPendingStore(db.collection<PendingRegistration & { _i
 await pendingStore.init();
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const users = ((await store.load()).users ?? []) as User[];
-  return users.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null;
+  return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
 app.use(authRouter({
   registration: createRegistration({

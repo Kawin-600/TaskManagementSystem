@@ -31,6 +31,24 @@ function setup(makeOtp: () => string = () => '123456') {
 }
 const input = { email: ' Som@Example.com ', name: 'Som', password: 'password1' };
 
+describe('registration sendOtp failure', () => {
+  it('does not lock out resend when sendOtp fails', async () => {
+    let fail = true;
+    const store = new Map<string, PendingRegistration>();
+    const reg = createRegistration({
+      findUserByEmail: async () => null,
+      insertUser: async () => { throw new Error('unused'); },
+      nextUserId: async () => 'x',
+      pending: { get: async (e) => store.get(e) ?? null, put: async (p) => void store.set(p.email, p), remove: async (e) => void store.delete(e) },
+      sendOtp: async () => { if (fail) { fail = false; throw new Error('smtp down'); } },
+      now: () => new Date('2026-12-07T10:00:00Z'),
+    });
+    await expect(reg.request(input)).rejects.toThrow('smtp down');
+    expect(store.size).toBe(0);
+    await expect(reg.request(input)).resolves.toBeUndefined();
+  });
+});
+
 describe('registration', () => {
   it('request sends otp and stores hashed otp', async () => {
     const s = setup();
