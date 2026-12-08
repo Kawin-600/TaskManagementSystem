@@ -81,7 +81,13 @@ const inviteService = createInviteCodeService({
   isInviteCodeUsedByUser,
 });
 const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
-app.use(inviteRouter({ inviteService }));
+const requireAdmin = async (userId: string): Promise<boolean> => {
+  const loaded = await store.load();
+  const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
+  const user = users.find((u) => u.id === userId);
+  return user?.role === 'admin';
+};
+app.use(inviteRouter({ inviteService, requireAdmin }));
 app.use(authRouter({
   registration: createRegistration({
     findUserByEmail,
