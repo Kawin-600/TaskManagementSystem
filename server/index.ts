@@ -65,10 +65,21 @@ const findUserByEmail = async (email: string): Promise<User | null> => {
   const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
+const isInviteCodeUsedByUser = async (code: string): Promise<boolean> => {
+  const loaded = await store.load();
+  const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
+  const normalized = code.trim().toUpperCase();
+  return users.some((u) => u.inviteCode?.toUpperCase() === normalized);
+};
 const emailService = createEmailService(emailConfigFromEnv(process.env));
 const inviteStore = new MongoInviteCodeStore(db);
 await inviteStore.initialize();
-const inviteService = createInviteCodeService({ store: inviteStore, emailService, findUserByEmail });
+const inviteService = createInviteCodeService({
+  store: inviteStore,
+  emailService,
+  findUserByEmail,
+  isInviteCodeUsedByUser,
+});
 const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
 app.use(inviteRouter({ inviteService }));
 app.use(authRouter({

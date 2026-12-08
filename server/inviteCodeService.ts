@@ -54,6 +54,7 @@ export function createInviteCodeService(deps: {
   store: InviteCodeStore;
   emailService: EmailService;
   findUserByEmail?: (email: string) => Promise<{ id: string } | null>;
+  isInviteCodeUsedByUser?: (code: string) => Promise<boolean>;
   now?: () => Date;
 }) {
   const getNow = deps.now ?? (() => new Date());
@@ -114,7 +115,10 @@ export function createInviteCodeService(deps: {
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidate = generateInviteCode('ID');
         const existing = await deps.store.findByCode(candidate);
-        if (!existing) {
+        const usedByUser = deps.isInviteCodeUsedByUser
+          ? await deps.isInviteCodeUsedByUser(candidate)
+          : false;
+        if (!existing && !usedByUser) {
           code = candidate;
           break;
         }
