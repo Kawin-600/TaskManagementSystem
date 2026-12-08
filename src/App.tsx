@@ -13,6 +13,7 @@ import { ProjectFormModal } from './components/modals/ProjectFormModal';
 import { ProjectMembersModal } from './components/modals/ProjectMembersModal';
 import { CreateUserModal } from './components/modals/CreateUserModal';
 import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { MyTasksPage } from './pages/MyTasksPage';
 import { ProjectsOverviewPage } from './pages/ProjectsOverviewPage';
@@ -22,6 +23,7 @@ import { TeamWorkloadPage } from './pages/TeamWorkloadPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { AdminRbacPage } from './pages/AdminRbacPage';
 import { AdminTelegramPage } from './pages/AdminTelegramPage';
+import { AdminInvitesPage } from './pages/AdminInvitesPage';
 import { TelegramSettingsPage } from './pages/TelegramSettingsPage';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
@@ -133,6 +135,7 @@ export function AppRoutes({
     <>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
         <Route
           element={
             <ProtectedRoute>
@@ -208,6 +211,14 @@ export function AppRoutes({
             element={
               <AdminRoute>
                 <AdminTelegramPage />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/invites"
+            element={
+              <AdminRoute>
+                <AdminInvitesPage />
               </AdminRoute>
             }
           />

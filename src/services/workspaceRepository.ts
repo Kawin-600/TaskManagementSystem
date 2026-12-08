@@ -341,6 +341,18 @@ export class LocalStorageRepository implements WorkspaceRepository {
     return this.readSnapshot();
   }
 
+  /** Server-only (not part of the public RPC): stores a password hash and drops any legacy plain password. */
+  async updateUserPasswordHash(userId: string, passwordHash: string): Promise<void> {
+    const snap = this.readSnapshot();
+    if (!snap.users.some((user) => user.id === userId)) throw new Error('ไม่พบผู้ใช้');
+    snap.users = snap.users.map((user) => {
+      if (user.id !== userId) return user;
+      const { password: _legacy, ...rest } = user;
+      return { ...rest, passwordHash };
+    });
+    this.writeSnapshot(snap);
+  }
+
   async updateExcelAlias(userId: string, alias: string): Promise<void> {
     const snap = this.readSnapshot();
     if (!snap.users.some((user) => user.id === userId)) throw new Error('ไม่พบผู้ใช้');
@@ -811,13 +823,19 @@ export class LocalStorageRepository implements WorkspaceRepository {
       throw new Error('อีเมลนี้มีอยู่ในระบบแล้ว');
     }
 
+    if (input.id && snap.users.some((u) => u.id === input.id)) {
+      throw new Error('User id already exists');
+    }
+
     const trimmedName = input.name.trim();
     const avatar = trimmedName.replace(/\s+/g, '').slice(0, 2) || 'ผช';
     const user: User = {
-      id: generateId('u'),
+      id: input.id ?? generateId('u'),
       name: trimmedName,
       email: normalizedEmail,
-      password: input.password?.trim() || '1234',
+      ...(input.passwordHash
+        ? { passwordHash: input.passwordHash }
+        : { password: input.password?.trim() || '1234' }),
       role: input.role,
       avatar,
       color: ROLE_COLORS[input.role],

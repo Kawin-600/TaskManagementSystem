@@ -1,4 +1,4 @@
-﻿import { preferIpv4 } from './network';
+import { preferIpv4 } from './network';
 preferIpv4(); // before the server opens any connection
 import express from 'express';
 import { MongoClient } from 'mongodb';
@@ -18,6 +18,16 @@ import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
 import type { Plugin } from 'vite';
 import { MongoWorkspaceStore } from './mongoWorkspaceStore';
 import { lineAssistant } from './lineAssistant';
+import { authRouter } from './authRoutes';
+import { runWorkspaceMethod } from './workspaceRpc';
+import { createRegistration } from './registration';
+import { createUserIdCounter } from './userIdCounter';
+import { createEmailService, emailConfigFromEnv } from './emailService';
+import { MongoInviteCodeStore } from './inviteCodeStore';
+import { createInviteCodeService } from './inviteCodeService';
+import { inviteRouter } from './inviteRoutes';
+import { STORAGE_KEYS } from '../src/config/appConfig';
+import type { User } from '../src/types/models';
 
 const app = express();
 const client = new MongoClient(process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017');
@@ -48,13 +58,35 @@ app.get('/api/workspace-version', async (_req, res) => {
   res.set('Cache-Control', 'no-store');
   try { res.json({ version: await store.version() }); } catch { res.status(500).json({ error: 'version_unavailable' }); }
 });
+// Email self-registration, invite ID generator, and server-side login.
+const db = client.db(process.env.MONGODB_DB || 'taskflow');
+const emailService = createEmailService(emailConfigFromEnv(process.env));
+const inviteStore = new MongoInviteCodeStore(db);
+await inviteStore.initialize();
+const inviteService = createInviteCodeService({ store: inviteStore, emailService });
+const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
+
+const findUserByEmail = async (email: string): Promise<User | null> => {
+  const loaded = await store.load();
+  const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
+  return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
+};
+app.use(inviteRouter({ inviteService }));
+app.use(authRouter({
+  registration: createRegistration({
+    findUserByEmail,
+    insertUser: (input) => runWorkspace((repository) => repository.createUser(input)),
+    nextUserId: createUserIdCounter(db),
+    inviteService,
+    requireInviteCode,
+  }),
+  findUserByEmail,
+  updateUserPassword: (id, hash) => runWorkspace((repository) => repository.updateUserPasswordHash(id, hash)),
+}));
 app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) => {
   const method = req.params.method;
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
-  void respondWorkspace(runWorkspace(async (repository) => {
-    const operation = (repository as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>)[method];
-    return operation.apply(repository, req.body.args);
-  }), res);
+  void respondWorkspace(runWorkspaceMethod(runWorkspace, method, req.body.args), res);
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
@@ -73,6 +105,3 @@ if (process.env.NODE_ENV === 'production' || process.argv.includes('--production
 const port = Number(process.env.PORT || 3000);
 app.listen(port, '0.0.0.0', () => console.log(`TaskFlow listening on port ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { void client.close().then(() => process.exit(0)); });
-
-
-

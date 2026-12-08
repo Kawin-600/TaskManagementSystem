@@ -2,9 +2,45 @@ import { ENABLE_DEMO_AUTH, STORAGE_KEYS } from '../config/appConfig';
 import type { User } from '../types/models';
 import { defaultRepository, type WorkspaceRepository } from './workspaceRepository';
 
+export interface RegistrationInput {
+  email: string;
+  name: string;
+  password: string;
+  inviteCode?: string;
+}
+
+const GENERIC_ERROR = 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง';
+
+async function postAuth(path: string, body: unknown): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error(GENERIC_ERROR);
+  }
+  if (!res.ok) {
+    let message = GENERIC_ERROR;
+    try {
+      const data: unknown = await res.json();
+      if (typeof data === 'object' && data !== null && typeof (data as { error?: unknown }).error === 'string') {
+        message = (data as { error: string }).error;
+      }
+    } catch {
+      /* keep generic message */
+    }
+    throw new Error(message);
+  }
+  return res;
+}
+
 export interface AuthService {
   getSession(): Promise<User | null>;
   login(email: string, password: string): Promise<User>;
+  register(input: RegistrationInput): Promise<User>;
   loginAsDemoUser?(userId: string): Promise<User>;
   logout(): Promise<void>;
 }
@@ -50,17 +86,27 @@ export class LocalAuthService implements AuthService {
     return user;
   }
 
-  async login(email: string, password: string): Promise<User> {
+  private async startSession(res: Response): Promise<User> {
+    const data = (await res.json()) as { userId?: unknown };
+    if (typeof data.userId !== 'string') throw new Error(GENERIC_ERROR);
+    localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ userId: data.userId }));
     const { users } = await this.repository.loadAll();
-    const normalizedEmail = email.trim().toLowerCase();
-    const match = users.find(
-      (u) => u.email.toLowerCase() === normalizedEmail && (u.password ?? '1234') === password,
-    );
-    if (!match) {
-      throw new Error('อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
+    const user = users.find((u) => u.id === data.userId);
+    if (!user) {
+      localStorage.removeItem(STORAGE_KEYS.session);
+      throw new Error(GENERIC_ERROR);
     }
-    localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ userId: match.id }));
-    return match;
+    return user;
+  }
+
+  async login(email: string, password: string): Promise<User> {
+    const res = await postAuth('/api/auth/login', { email: email.trim().toLowerCase(), password });
+    return this.startSession(res);
+  }
+
+  async register(input: RegistrationInput): Promise<User> {
+    const res = await postAuth('/api/auth/register', { ...input, email: input.email.trim().toLowerCase() });
+    return this.startSession(res);
   }
 
   async loginAsDemoUser(userId: string): Promise<User> {

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { defaultAuthService, type AuthService } from '../services/authService';
+import { defaultAuthService, type AuthService, type RegistrationInput } from '../services/authService';
 import type { User } from '../types/models';
 
 interface AuthContextValue {
@@ -7,6 +7,7 @@ interface AuthContextValue {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginAsDemoUser: (userId: string) => Promise<void>;
+  register: (input: RegistrationInput) => Promise<void>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -62,6 +63,14 @@ export function AuthProvider({
     [authService],
   );
 
+  const register = useCallback(
+    async (input: RegistrationInput) => {
+      const user = await authService.register(input);
+      setCurrentUser(user);
+    },
+    [authService],
+  );
+
   const logout = useCallback(async () => {
     await authService.logout();
     setCurrentUser(null);
@@ -69,7 +78,15 @@ export function AuthProvider({
 
   return (
     <AuthContext.Provider
-      value={{ currentUser, isLoading, login, loginAsDemoUser, logout, refreshSession }}
+      value={{
+        currentUser,
+        isLoading,
+        login,
+        loginAsDemoUser,
+        register,
+        logout,
+        refreshSession,
+      }}
     >
       {children}
     </AuthContext.Provider>

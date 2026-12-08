@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { Layers, Lock, Mail, AlertCircle } from 'lucide-react';
+import { Layers, Lock, Mail, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { DemoQuickLogin } from '../components/auth/DemoQuickLogin';
@@ -12,6 +12,7 @@ export function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -45,6 +46,9 @@ export function LoginPage() {
       setIsSubmitting(false);
     }
   };
+
+  const emailHasError = Boolean(error && error.includes('อีเมล'));
+  const passwordHasError = Boolean(error && error.includes('รหัสผ่าน'));
 
   return (
     <div className="relative flex min-h-screen overflow-hidden">
@@ -135,9 +139,13 @@ export function LoginPage() {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); if (error) setError(null); }}
                 placeholder="name@taskflow.local"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-4 ${
+                  emailHasError
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100'
+                    : 'border-slate-200 focus:border-indigo-400 focus:ring-indigo-100'
+                }`}
               />
             </div>
           </div>
@@ -153,13 +161,25 @@ export function LoginPage() {
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 id="login-password"
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => { setPassword(e.target.value); if (error) setError(null); }}
                 placeholder="••••••••"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
+                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-10 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-4 ${
+                  passwordHasError
+                    ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100'
+                    : 'border-slate-200 focus:border-indigo-400 focus:ring-indigo-100'
+                }`}
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-600 focus:outline-none"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
           </div>
 

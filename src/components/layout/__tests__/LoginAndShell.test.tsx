@@ -9,6 +9,8 @@ import { AuthProvider } from '../../../state/AuthContext';
 import { WorkspaceProvider } from '../../../state/WorkspaceContext';
 import { AppRoutes } from '../../../App';
 
+const KITTIPONG_ID = 'u3';
+
 function LocationTracker() {
   const loc = useLocation();
   return <div data-testid="location-display">{`${loc.pathname}${loc.search}`}</div>;
@@ -237,20 +239,32 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
   });
 
   it('authenticates via real email/password form, displays Thai error on wrong password, and blocks Staff from /projects/p2 (Important #8)', async () => {
+    // Password verification is server-side; simulate /api/auth/login.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: { body: string }) => {
+        const { password } = JSON.parse(init.body) as { password: string };
+        return password === '1234'
+          ? new Response(JSON.stringify({ userId: KITTIPONG_ID }), { status: 200 })
+          : new Response(JSON.stringify({ error: 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' }), { status: 401 });
+      }),
+    );
     const user = userEvent.setup();
     const { unmount } = renderApp(['/login']);
 
     await user.type(await screen.findByLabelText(/อีเมล/i), 'kittipong@taskflow.local');
-    await user.type(screen.getByLabelText(/รหัสผ่าน/i), 'wrongpass');
+    await user.type(screen.getByLabelText(/^รหัสผ่าน/), 'wrongpass');
     await user.click(screen.getByRole('button', { name: /^เข้าสู่ระบบ$/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/อีเมลหรือรหัสผ่านไม่ถูกต้อง/);
 
-    const passInput = screen.getByLabelText(/รหัสผ่าน/i);
+    const passInput = screen.getByLabelText(/^รหัสผ่าน/);
     await user.clear(passInput);
     await user.type(passInput, '1234');
     await user.click(screen.getByRole('button', { name: /^เข้าสู่ระบบ$/ }));
     await waitFor(() => expect(screen.getByTestId('location-display')).toHaveTextContent('/'));
     unmount();
+    vi.unstubAllGlobals();
+    vi.unstubAllGlobals();
 
     // Staff u3 is not a member of p2 -> direct /projects/p2 redirects to /projects
     const repo2 = new LocalStorageRepository(() => '2026-11-20');
