@@ -102,18 +102,15 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
                 <div className="flex items-center gap-3">
                   <AvatarCircle avatar={u.avatar} color={u.color} size="md" />
                   <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-800 transition-colors group-hover:text-indigo-700">{u.name}</p>
+                    <p className="text-sm font-semibold text-slate-800 transition-colors group-hover:text-indigo-700">{u.name}</p>
+                    <p className="text-xs text-slate-400">
+                      {u.email}
                       {u.inviteCode && (
-                        <span
-                          className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700"
-                          title="Invite ID ถาวรของผู้ใช้"
-                        >
-                          {u.inviteCode}
+                        <span className="ml-2 font-mono text-slate-400" title="Invite ID ถาวรของผู้ใช้">
+                          · {u.inviteCode}
                         </span>
                       )}
-                    </div>
-                    <p className="text-xs text-slate-400">{u.email}</p>
+                    </p>
                   </div>
                 </div>
 
