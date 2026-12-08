@@ -1,4 +1,4 @@
-﻿import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
+import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
 import { mongoRepository } from './mongoRepository';
 import { getTodayStr } from '../domain/dates';
 import { compactPhases, getPhaseCount, getPhaseNumbers } from '../domain/roadmap';
@@ -833,6 +833,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
       id: input.id ?? generateId('u'),
       name: trimmedName,
       email: normalizedEmail,
+      ...(input.inviteCode ? { inviteCode: input.inviteCode } : {}),
       ...(input.passwordHash
         ? { passwordHash: input.passwordHash }
         : { password: input.password?.trim() || '1234' }),

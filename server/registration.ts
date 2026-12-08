@@ -67,10 +67,12 @@ export function createRegistration(deps: RegistrationDeps) {
     }
 
     const userId = await deps.nextUserId();
+    let permanentInviteCode: string | undefined;
     if (inviteCode && deps.inviteService) {
       try {
         const consumed = await deps.inviteService.consumeInvite(inviteCode, email, userId);
         assignedRole = consumed.role;
+        permanentInviteCode = consumed.code;
       } catch (err) {
         if (err instanceof InviteError) {
           throw new RegistrationError(err.status, err.message);
@@ -83,6 +85,7 @@ export function createRegistration(deps: RegistrationDeps) {
       id: userId,
       name,
       email,
+      ...(permanentInviteCode ? { inviteCode: permanentInviteCode } : {}),
       role: assignedRole,
       passwordHash: await hashPassword(password),
     });

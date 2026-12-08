@@ -60,17 +60,16 @@ app.get('/api/workspace-version', async (_req, res) => {
 });
 // Email self-registration, invite ID generator, and server-side login.
 const db = client.db(process.env.MONGODB_DB || 'taskflow');
-const emailService = createEmailService(emailConfigFromEnv(process.env));
-const inviteStore = new MongoInviteCodeStore(db);
-await inviteStore.initialize();
-const inviteService = createInviteCodeService({ store: inviteStore, emailService });
-const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
-
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const loaded = await store.load();
   const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
+const emailService = createEmailService(emailConfigFromEnv(process.env));
+const inviteStore = new MongoInviteCodeStore(db);
+await inviteStore.initialize();
+const inviteService = createInviteCodeService({ store: inviteStore, emailService, findUserByEmail });
+const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
 app.use(inviteRouter({ inviteService }));
 app.use(authRouter({
   registration: createRegistration({
