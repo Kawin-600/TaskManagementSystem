@@ -2,6 +2,7 @@ import { googleSheetsFromEnv, spreadsheetIdFromUrl, type GoogleSheets } from './
 import { buildSheetRequests, parseTaskGrid, rowSnapshot, type SheetTaskRow, type SheetUpdate, type TaskField } from './sheetGrid';
 import { STORAGE_KEYS } from '../src/config/appConfig';
 import type { TaskStatus } from '../src/types/models';
+import { splitOwnerNames } from '../src/services/excelProjectImport';
 
 const TASK_RPC_METHODS = new Set(['updateTask', 'submitTask', 'returnTask', 'createTask']);
 const TASK_STATUSES = new Set<TaskStatus>(['todo', 'in_progress', 'review', 'completed']);
@@ -21,11 +22,36 @@ export function findTaskRow(rows: SheetTaskRow[], title: string, projectName: st
   return candidates[0] ?? null;
 }
 
+type SheetUser = { id?: unknown; excelAlias?: unknown };
+const aliasOf = (user: SheetUser | undefined) => (typeof user?.excelAlias === 'string' ? user.excelAlias.trim() : '');
+
+/**
+ * The Owner cell for a web task, written with sheet nicknames (excelAlias) like the import reads it:
+ * the assignee, then collaborators, then names already in the cell that are no TaskFlow user's nickname
+ * (people without an account). Null when the assignee has no nickname: the cell is then left alone.
+ */
+export function ownerCell(current: string, task: Record<string, unknown>, users: SheetUser[]): string | null {
+  const byId = (id: unknown) => users.find((u) => u.id === id);
+  const assignee = aliasOf(byId(task.assigneeId));
+  if (!assignee) return null;
+  const collaborators = Array.isArray(task.collaboratorIds) ? task.collaboratorIds.map((id) => aliasOf(byId(id))) : [];
+  const known = new Set(users.map(aliasOf).filter(Boolean).map((a) => a.toLowerCase()));
+  const others = splitOwnerNames(current).filter((name) => !known.has(name.toLowerCase()));
+  const names: string[] = [];
+  for (const name of [assignee, ...collaborators, ...others]) {
+    if (name && !names.some((n) => same(n, name))) names.push(name);
+  }
+  const before = splitOwnerNames(current);
+  const unchanged = names.length === before.length && names.every((name) => before.some((b) => same(b, name)));
+  return unchanged ? current : names.join(', ');
+}
+
 /** The fields of a web task that differ from its sheet row, as a sheet update; null when nothing differs. */
-export function webTaskUpdate(row: SheetTaskRow, task: Record<string, unknown>, ownerName: string | undefined): SheetUpdate | null {
+export function webTaskUpdate(row: SheetTaskRow, task: Record<string, unknown>, users: SheetUser[]): SheetUpdate | null {
   const wanted: Partial<Record<TaskField, string>> = {};
   if (TASK_STATUSES.has(task.status as TaskStatus)) wanted.status = task.status as TaskStatus;
-  if (ownerName?.trim()) wanted.owner = ownerName.trim();
+  const owner = ownerCell(row.owner, task, users);
+  if (owner !== null) wanted.owner = owner;
   // A blank date on the web leaves the sheet's date as it is.
   if (typeof task.startDate === 'string' && ISO_DATE.test(task.startDate)) wanted.start = task.startDate.slice(0, 10);
   if (typeof task.dueDate === 'string' && ISO_DATE.test(task.dueDate)) wanted.end = task.dueDate.slice(0, 10);
@@ -33,7 +59,7 @@ export function webTaskUpdate(row: SheetTaskRow, task: Record<string, unknown>, 
   const changes: Partial<Record<TaskField, string>> = {};
   const old: Partial<Record<TaskField, string>> = {};
   for (const [field, value] of Object.entries(wanted) as [TaskField, string][]) {
-    if (field === 'owner' ? same(snapshot.owner, value) : snapshot[field] === value) continue;
+    if (snapshot[field] === value) continue;
     changes[field] = value;
     old[field] = snapshot[field];
   }
@@ -88,9 +114,8 @@ export function createWebSheetSync(options: {
         return;
       }
 
-      const users = (ws[STORAGE_KEYS.users] ?? []) as Array<Record<string, unknown>>;
-      const assignee = users.find((u) => u.id === task.assigneeId);
-      const update = webTaskUpdate(row, task, typeof assignee?.name === 'string' ? assignee.name : undefined);
+      const users = (ws[STORAGE_KEYS.users] ?? []) as SheetUser[];
+      const update = webTaskUpdate(row, task, users);
       const { requests, skipped } = update ? buildSheetRequests(grid, [update]) : { requests: [], skipped: [] };
       if (requests.length > 0) {
         await googleSheets.batchUpdate(spreadsheetId, requests);
