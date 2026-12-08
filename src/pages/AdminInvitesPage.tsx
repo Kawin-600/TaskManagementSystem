@@ -10,6 +10,7 @@ import {
   Send,
   ShieldCheck,
   AlertTriangle,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { useToast } from '../state/ToastContext';
@@ -60,21 +61,33 @@ export function AdminInvitesPage() {
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  const loadInvites = useCallback(async () => {
-    setIsLoading(true);
+  const loadInvites = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
       const data = await inviteService.listInvites({ status: statusFilter, search });
       setEmailMode(data.emailMode);
       setInvites(data.invites);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'โหลดรายการรหัสเชิญไม่สำเร็จ', 'error');
+      if (!silent) {
+        showToast(err instanceof Error ? err.message : 'โหลดรายการรหัสเชิญไม่สำเร็จ', 'error');
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, [statusFilter, search, showToast]);
 
   useEffect(() => {
     void loadInvites();
+  }, [loadInvites]);
+
+  // AJAX Polling: ดึงข้อมูลสถานะล่าสุดทุก 5 วินาทีโดยไม่รีโหลดหน้าเว็บ
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadInvites(true);
+      }
+    }, 5000);
+    return () => window.clearInterval(intervalId);
   }, [loadInvites]);
 
   const handleCreate = async (e: FormEvent) => {
@@ -134,6 +147,20 @@ export function AdminInvitesPage() {
     }
   };
 
+  const handleDelete = async (code: string) => {
+    if (!window.confirm(`ต้องการลบรหัส ${code} ออกจากระบบใช่หรือไม่?`)) return;
+    setBusyCode(code);
+    try {
+      await inviteService.deleteInvite(code);
+      showToast(`ลบรหัส ${code} เรียบร้อยแล้ว`, 'success');
+      await loadInvites();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'ลบรหัสไม่สำเร็จ', 'error');
+    } finally {
+      setBusyCode(null);
+    }
+  };
+
   const handleCopy = async (text: string, code: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -154,7 +181,7 @@ export function AdminInvitesPage() {
             จัดการรหัสเชิญ (Email Invite ID)
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            สร้างรหัสลงทะเบียนแบบสุ่มปลอดภัย ส่งให้ผู้รับทางอีเมล ติดตามสถานะ ส่งซ้ำ และยกเลิกได้จากหลังบ้าน
+            สร้างรหัสลงทะเบียนแบบสุ่มปลอดภัย ส่งให้ผู้รับทางอีเมล ติดตามสถานะ ส่งซ้ำ ยกเลิก และลบได้จากหลังบ้าน (รหัสที่หมดอายุเกิน 1 วันจะถูกลบอัตโนมัติ)
           </p>
         </div>
 
@@ -415,6 +442,16 @@ export function AdminInvitesPage() {
                               </button>
                             </>
                           )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDelete(item.code)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                            title="ลบรหัสเชิญ"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            ลบ
+                          </button>
                         </div>
                       </td>
                     </tr>

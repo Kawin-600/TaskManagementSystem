@@ -48,7 +48,7 @@ export function RegisterPage() {
     let active = true;
     const timer = setTimeout(() => {
       inviteService
-        .verifyInvite(code)
+        .verifyInvite(code, email.trim() || undefined)
         .then((res) => {
           if (!active) return;
           if (res.valid) {
@@ -76,15 +76,21 @@ export function RegisterPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [inviteCode]);
+  }, [inviteCode, email]);
 
   if (currentUser) {
     return <Navigate to="/" replace />;
   }
 
+  const isInviteInvalid = inviteCode.trim().length > 0 && inviteStatus.checked && !inviteStatus.valid;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (isInviteInvalid) {
+      setError(inviteStatus.message ?? 'รหัสเชิญนี้ไม่สามารถใช้งานได้');
+      return;
+    }
     if (password !== confirmPassword) {
       setError('รหัสผ่านไม่ตรงกัน');
       return;
@@ -192,7 +198,21 @@ export function RegisterPage() {
             <label htmlFor="register-confirm" className={LABEL_CLASS}>ยืนยันรหัสผ่าน</label>
             <div className="relative">
               <Lock className={ICON_CLASS} />
-              <input id="register-confirm" type={showConfirmPassword ? 'text' : 'password'} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" className={`${INPUT_CLASS} pr-10`} />
+              <input
+                id="register-confirm"
+                type={showConfirmPassword ? 'text' : 'password'}
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="••••••••"
+                className={`${INPUT_CLASS} pr-10 ${
+                  confirmPassword.length > 0
+                    ? password === confirmPassword
+                      ? 'border-emerald-400 bg-emerald-50/30 focus:border-emerald-500 focus:ring-emerald-100'
+                      : 'border-rose-400 bg-rose-50/30 focus:border-rose-500 focus:ring-rose-100'
+                    : ''
+                }`}
+              />
               <button
                 type="button"
                 onClick={() => setShowConfirmPassword((prev) => !prev)}
@@ -202,8 +222,27 @@ export function RegisterPage() {
                 {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            {confirmPassword.length > 0 && (
+              <p
+                className={`mt-1 flex items-center gap-1 text-[11px] font-medium ${
+                  password === confirmPassword ? 'text-emerald-600' : 'text-rose-600'
+                }`}
+              >
+                {password === confirmPassword ? (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    รหัสผ่านตรงกัน
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="h-3.5 w-3.5" />
+                    รหัสผ่านไม่ตรงกัน
+                  </>
+                )}
+              </p>
+            )}
           </div>
-          <button type="submit" disabled={isSubmitting} className="btn-primary w-full py-3">
+          <button type="submit" disabled={isSubmitting || isInviteInvalid} className="btn-primary w-full py-3 disabled:cursor-not-allowed disabled:opacity-50">
             {isSubmitting ? 'กำลังสมัคร...' : 'สมัครสมาชิก'}
           </button>
         </form>

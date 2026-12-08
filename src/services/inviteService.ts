@@ -84,6 +84,13 @@ export const inviteService = {
     return parseJson(res);
   },
 
+  async deleteInvite(code: string): Promise<{ deleted: boolean }> {
+    const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
+      method: 'DELETE',
+    });
+    return parseJson(res);
+  },
+
   async verifyInvite(code: string, email?: string): Promise<VerifyInviteResult> {
     const query = new URLSearchParams({ code });
     if (email?.trim()) query.set('email', email.trim());

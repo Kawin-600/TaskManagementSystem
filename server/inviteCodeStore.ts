@@ -32,9 +32,12 @@ export interface InviteCodeStore {
   initialize(): Promise<void>;
   insert(record: InviteCodeRecord): Promise<void>;
   findByCode(code: string): Promise<InviteCodeRecord | null>;
+  findActiveByEmail(email: string, nowIso: string): Promise<InviteCodeRecord | null>;
   list(limit?: number): Promise<InviteCodeRecord[]>;
   updateDelivery(code: string, delivery: EmailDeliveryInfo): Promise<InviteCodeRecord | null>;
   revoke(code: string, revokedAt: string): Promise<InviteCodeRecord | null>;
+  deleteByCode(code: string): Promise<boolean>;
+  deleteExpiredBefore(cutoffIso: string): Promise<number>;
   consumeAtomically(
     code: string,
     email: string,
@@ -65,6 +68,18 @@ export class MongoInviteCodeStore implements InviteCodeStore {
     return doc ?? null;
   }
 
+  async findActiveByEmail(email: string, nowIso: string): Promise<InviteCodeRecord | null> {
+    const doc = await this.collection.findOne(
+      {
+        email: email.toLowerCase(),
+        status: 'pending',
+        expiresAt: { $gt: nowIso },
+      },
+      { projection: { _id: 0 } },
+    );
+    return doc ?? null;
+  }
+
   async list(limit = 200): Promise<InviteCodeRecord[]> {
     return this.collection
       .find({}, { projection: { _id: 0 } })
@@ -89,6 +104,18 @@ export class MongoInviteCodeStore implements InviteCodeStore {
       { returnDocument: 'after', projection: { _id: 0 } },
     );
     return doc ?? null;
+  }
+
+  async deleteByCode(code: string): Promise<boolean> {
+    const res = await this.collection.deleteOne({ code });
+    return res.deletedCount > 0;
+  }
+
+  async deleteExpiredBefore(cutoffIso: string): Promise<number> {
+    const res = await this.collection.deleteMany({
+      expiresAt: { $lte: cutoffIso },
+    });
+    return res.deletedCount;
   }
 
   async consumeAtomically(

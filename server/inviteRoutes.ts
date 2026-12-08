@@ -72,6 +72,13 @@ export function inviteRouter(deps: InviteRoutesDeps): express.Router {
       .catch((err) => handleError(err, res));
   });
 
+  router.delete('/api/admin/invites/:code', (req, res) => {
+    deps.inviteService
+      .deleteInvite(req.params.code)
+      .then(() => res.json({ deleted: true }))
+      .catch((err) => handleError(err, res));
+  });
+
   router.get('/api/auth/invites/verify', (req, res) => {
     const code = typeof req.query.code === 'string' ? req.query.code : '';
     const email = typeof req.query.email === 'string' ? req.query.email : undefined;

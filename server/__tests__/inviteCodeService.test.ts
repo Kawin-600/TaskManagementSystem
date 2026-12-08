@@ -19,6 +19,14 @@ function createMemoryInviteStore(): InviteCodeStore {
       const rec = map.get(code);
       return rec ? structuredClone(rec) : null;
     },
+    async findActiveByEmail(email, nowIso) {
+      for (const rec of map.values()) {
+        if (rec.email === email.toLowerCase() && rec.status === 'pending' && rec.expiresAt > nowIso) {
+          return structuredClone(rec);
+        }
+      }
+      return null;
+    },
     async list(limit = 200) {
       return [...map.values()]
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -37,6 +45,19 @@ function createMemoryInviteStore(): InviteCodeStore {
       rec.status = 'revoked';
       rec.revokedAt = revokedAt;
       return structuredClone(rec);
+    },
+    async deleteByCode(code) {
+      return map.delete(code);
+    },
+    async deleteExpiredBefore(cutoffIso) {
+      let count = 0;
+      for (const [key, rec] of map.entries()) {
+        if (rec.expiresAt <= cutoffIso) {
+          map.delete(key);
+          count++;
+        }
+      }
+      return count;
     },
     async consumeAtomically(code, email, userId, nowIso) {
       const rec = map.get(code);

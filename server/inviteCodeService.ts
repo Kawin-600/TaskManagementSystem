@@ -97,6 +97,14 @@ export function createInviteCodeService(deps: {
       const createdAt = now.toISOString();
       const expiresAt = new Date(now.getTime() + hours * 3600_000).toISOString();
 
+      const existingActive = await deps.store.findActiveByEmail(email, createdAt);
+      if (existingActive) {
+        throw new InviteError(
+          409,
+          `อีเมลนี้มีรหัสเชิญที่รอใช้งานอยู่แล้ว (${existingActive.code}) กรุณาใช้ปุ่มส่งซ้ำหรือยกเลิกรหัสเดิมก่อน`,
+        );
+      }
+
       let code = '';
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidate = generateInviteCode('ID');
@@ -156,7 +164,13 @@ export function createInviteCodeService(deps: {
       }
     },
 
+    async purgeExpiredInvites(retentionHours = 24): Promise<number> {
+      const cutoffIso = new Date(getNow().getTime() - retentionHours * 3600_000).toISOString();
+      return deps.store.deleteExpiredBefore(cutoffIso);
+    },
+
     async listInvites(filter?: { status?: string; search?: string; limit?: number }): Promise<InviteView[]> {
+      await this.purgeExpiredInvites(24);
       const records = await deps.store.list(filter?.limit ?? 200);
       const views = records.map(toView);
       const statusFilter = filter?.status?.trim().toLowerCase();
@@ -228,6 +242,14 @@ export function createInviteCodeService(deps: {
         throw new InviteError(409, 'ไม่สามารถยกเลิกรหัสนี้ได้');
       }
       return toView(updated);
+    },
+
+    async deleteInvite(rawCode: string): Promise<void> {
+      const code = normalizeInviteCode(rawCode);
+      const deleted = await deps.store.deleteByCode(code);
+      if (!deleted) {
+        throw new InviteError(404, 'ไม่พบรหัสเชิญนี้ในระบบ');
+      }
     },
 
     async verifyInvite(rawCode: string, email?: string): Promise<{
