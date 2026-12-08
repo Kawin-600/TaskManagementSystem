@@ -1,0 +1,89 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SheetGrid } from '../googleSheets';
+import type { GoogleSheets } from '../googleSheets';
+import { isoToSerial } from '../sheetGrid';
+import { createWebSheetSync } from '../webSheetSync';
+import { STORAGE_KEYS } from '../../src/config/appConfig';
+
+const HEADER = ['ประเภท', 'Module', 'Feature', 'Task', 'Owner', 'Status', 'Start', 'End', 'เพิ่มเติม'];
+const COL = { owner: 4, status: 5, start: 6, end: 7 };
+
+function grid(): SheetGrid {
+  return {
+    spreadsheetId: 'sheet-1', sheetId: 7, title: 'Plan', merges: [],
+    values: [
+      HEADER,
+      ['Alpha', 'Admin', '', 'หน้าสรุปการจัดการสิทธิ', 'Ann', 'Todo', 46200, 46210],
+      ['', '', '', 'Login page', 'Bob', 'Doing', 46211, 46215],
+      ['Beta', 'Setup', '', 'Install', 'Ann', 'Todo'],
+      ['Gamma', 'Setup', '', 'Install', 'Cid', 'Todo'],
+    ],
+  };
+}
+
+const workspace = {
+  [STORAGE_KEYS.projects]: [
+    { id: 'p1', name: 'Alpha', sourceSheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-1/edit' },
+    { id: 'p2', name: 'Gamma', sourceSheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-1/edit' },
+    { id: 'p3', name: 'Other', sourceSheetUrl: 'https://docs.google.com/spreadsheets/d/sheet-1/edit' },
+  ],
+  [STORAGE_KEYS.users]: [{ id: 'u1', name: 'Ann' }, { id: 'u2', name: 'Dee' }],
+};
+
+function setup() {
+  const batchUpdate = vi.fn(async () => undefined);
+  const sheets = { readTaskSheet: vi.fn(async () => grid()), batchUpdate } as unknown as GoogleSheets;
+  const sync = createWebSheetSync({ googleSheets: sheets, loadWorkspace: async () => workspace });
+  const written = () => (batchUpdate.mock.calls as unknown as [string, any[]][]).flatMap(([, requests]) => requests);
+  const cell = (requests: any[], row: number, col: number) => requests.find((r) =>
+    r.updateCells?.range.startRowIndex === row && r.updateCells.range.startColumnIndex === col)?.updateCells.rows[0].values[0];
+  return { sync, batchUpdate, written, cell };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('web → Google Sheet sync', () => {
+  it('writes a status changed on the web to the task row', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { sync, written, cell } = setup();
+    await sync('updateTask', { id: 't1', projectId: 'p1', title: 'หน้าสรุปการจัดการสิทธิ', status: 'completed', assigneeId: 'u1', startDate: '2026-07-31', dueDate: '2026-08-10' });
+    expect(cell(written(), 1, COL.status)).toEqual({ userEnteredValue: { stringValue: 'Done' } });
+    // Unchanged owner and dates are not rewritten.
+    expect(cell(written(), 1, COL.owner)).toBeUndefined();
+  });
+
+  it('writes owner and dates that differ', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { sync, written, cell } = setup();
+    await sync('updateTask', { task: { projectId: 'p1', title: 'Login page', status: 'in_progress', assigneeId: 'u2', startDate: '2026-08-01', dueDate: '2026-08-20' } });
+    const requests = written();
+    expect(cell(requests, 2, COL.owner)).toEqual({ userEnteredValue: { stringValue: 'Dee' } });
+    expect(cell(requests, 2, COL.start)?.userEnteredValue).toEqual({ numberValue: isoToSerial('2026-08-01') });
+    expect(cell(requests, 2, COL.end)?.userEnteredValue).toEqual({ numberValue: isoToSerial('2026-08-20') });
+    expect(cell(requests, 2, COL.status)).toBeUndefined();
+  });
+
+  it('does not call the Sheets API when nothing differs', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { sync, batchUpdate } = setup();
+    await sync('updateTask', { projectId: 'p1', title: 'Login page', status: 'in_progress', assigneeId: 'x', startDate: '', dueDate: undefined });
+    expect(batchUpdate).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('no cell changes'));
+  });
+
+  it('uses the project name to choose between rows with the same title', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { sync, written, cell } = setup();
+    await sync('updateTask', { projectId: 'p2', title: 'Install', status: 'completed' });
+    expect(cell(written(), 4, COL.status)).toEqual({ userEnteredValue: { stringValue: 'Done' } });
+    expect(cell(written(), 3, COL.status)).toBeUndefined();
+  });
+
+  it('writes nothing when the row cannot be told apart', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { sync, batchUpdate } = setup();
+    await sync('updateTask', { projectId: 'p3', title: 'Install', status: 'completed' });
+    expect(batchUpdate).not.toHaveBeenCalled();
+  });
+});
