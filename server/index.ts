@@ -67,7 +67,7 @@ const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().t
 
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const loaded = await store.load();
-  const users = (loaded[STORAGE_KEYS.users] ?? loaded.users ?? []) as User[];
+  const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
 app.use(inviteRouter({ inviteService }));
