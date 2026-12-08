@@ -42,18 +42,18 @@ export function CalendarBoard({
 
   return (
     <div className="overflow-x-auto">
-      <div className="min-w-[760px] select-none overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="min-w-[760px] select-none overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         {/* Weekday Headers */}
-        <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50 py-2.5 text-center text-xs font-bold text-slate-600">
+        <div className="grid grid-cols-7 border-b border-slate-200/80 bg-gradient-to-b from-slate-50 to-slate-100/70 py-3 text-center text-xs font-bold uppercase tracking-wide text-slate-500">
           {THAI_DAYS.map((dayName, idx) => (
-            <div key={dayName} className={idx === 0 || idx === 6 ? 'text-rose-500' : ''}>
+            <div key={dayName} className={idx === 0 || idx === 6 ? 'text-rose-500/90' : ''}>
               {dayName}
             </div>
           ))}
         </div>
 
         {/* Weeks */}
-        <div className="divide-y divide-slate-200">
+        <div className="divide-y divide-slate-100">
           {weekRows.map(({ days, lanes }, weekIdx) => {
             const visibleLanes = lanes.slice(0, MAX_VISIBLE_LANES);
             const hiddenBarsCount = lanes
@@ -62,26 +62,26 @@ export function CalendarBoard({
             const weekTasks = lanes.flat().map((b) => b.task);
 
             return (
-              <div key={weekIdx} className="relative min-h-[124px] bg-white">
+              <div key={weekIdx} className="relative min-h-[128px] bg-white">
                 {/* Date Cells Background */}
                 <div className="pointer-events-none absolute inset-0 grid grid-cols-7 divide-x divide-slate-100">
                   {days.map((day) => (
                     <div
                       key={day.dateStr}
-                      className={`p-1.5 ${
+                      className={`p-1.5 transition-colors ${
                         !day.isCurrentMonth
-                          ? 'bg-slate-50/80 opacity-45'
+                          ? 'bg-slate-50/90 opacity-50'
                           : day.isWeekend
-                            ? 'bg-slate-50/40'
+                            ? 'bg-rose-50/30'
                             : ''
                       }`}
                     >
                       <span
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
                           day.isToday
-                            ? 'bg-indigo-600 font-bold text-white ring-4 ring-indigo-100'
+                            ? 'bg-gradient-to-br from-indigo-500 to-violet-600 font-bold text-white shadow-md shadow-indigo-500/40 ring-4 ring-indigo-100'
                             : day.isWeekend
-                              ? 'text-rose-500'
+                              ? 'text-rose-500/90'
                               : 'text-slate-700'
                         }`}
                       >
@@ -95,12 +95,12 @@ export function CalendarBoard({
                 {canAddTaskOnDate && (
                   <div className="pointer-events-none absolute inset-0 grid grid-cols-7">
                     {days.map((day) => (
-                      <div key={day.dateStr} className="group pointer-events-auto relative p-1">
+                      <div key={day.dateStr} className="group pointer-events-auto relative p-1 transition-colors hover:bg-indigo-50/30">
                         <button
                           type="button"
                           title={`เพิ่มงานวันที่ ${day.dateStr}`}
                           onClick={() => onAddTaskOnDate(day.dateStr)}
-                          className="absolute bottom-1 right-1 z-10 flex h-6 w-6 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 opacity-0 shadow-sm transition hover:bg-indigo-600 hover:text-white group-hover:opacity-100"
+                          className="absolute bottom-1 right-1 z-10 flex h-6 w-6 items-center justify-center rounded-lg bg-white text-indigo-600 opacity-0 shadow-md ring-1 ring-indigo-100 transition hover:bg-gradient-to-br hover:from-indigo-500 hover:to-violet-600 hover:text-white group-hover:opacity-100"
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
@@ -110,7 +110,7 @@ export function CalendarBoard({
                 )}
 
                 {/* Horizontally Packed Multi-day Lanes */}
-                <div className="pointer-events-none relative z-20 space-y-1 px-0.5 pb-2 pt-8">
+                <div className="pointer-events-none relative z-20 space-y-1 px-0.5 pb-2 pt-9">
                   {visibleLanes.map((lane, laneIdx) => (
                     <div
                       key={laneIdx}
@@ -136,17 +136,17 @@ export function CalendarBoard({
                               onClick={() => onTaskClick(bar.task.id)}
                               title={`${bar.task.title} · Feature: ${bar.task.feature?.trim() || 'ไม่ได้ระบุ'}`}
                               style={{ backgroundColor: barColor }}
-                              className={`flex h-6 w-full items-center justify-between overflow-hidden px-2 text-left text-[11px] font-medium text-white shadow-sm transition hover:brightness-110 ${
+                              className={`flex h-6 w-full items-center justify-between overflow-hidden bg-gradient-to-b from-white/15 to-transparent px-2 text-left text-[11px] font-medium text-white shadow-md shadow-slate-900/10 transition hover:-translate-y-px hover:shadow-lg hover:brightness-110 ${
                                 bar.isStartInWeek ? 'rounded-l-lg' : 'rounded-l-none'
                               } ${bar.isEndInWeek ? 'rounded-r-lg' : 'rounded-r-none'} ${
-                                overdue ? 'ring-2 ring-rose-500' : ''
+                                overdue ? 'ring-2 ring-rose-500 ring-offset-1 ring-offset-white' : ''
                               }`}
                             >
                               <span className="flex min-w-0 items-center gap-1.5">
                                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/90" />
                                 <span className="truncate">{bar.task.title}{bar.task.feature?.trim() ? ` · ${bar.task.feature.trim()}` : ''}</span>
                               </span>
-                              <span className="ml-1 shrink-0 rounded bg-black/20 px-1 py-0.5 font-mono text-[9px]">
+                              <span className="ml-1 shrink-0 rounded-md bg-black/20 px-1 py-0.5 font-mono text-[9px]">
                                 {totalDays}วัน
                               </span>
                             </button>
@@ -166,7 +166,7 @@ export function CalendarBoard({
                             tasks: weekTasks,
                           })
                         }
-                        className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
+                        className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:bg-indigo-50 hover:text-indigo-700 hover:ring-indigo-200"
                       >
                         + อีก {hiddenBarsCount} งาน
                       </button>
@@ -197,12 +197,12 @@ export function CalendarBoard({
                   setOverflowWeek(null);
                   onTaskClick(task.id);
                 }}
-                className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition hover:bg-slate-50"
+                className="flex w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left transition hover:bg-indigo-50/50"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm ring-2 ring-white"
                       style={{ backgroundColor: prj?.color ?? '#4f46e5' }}
                     />
                     <span className="truncate text-xs font-semibold text-slate-800">

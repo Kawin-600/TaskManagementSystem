@@ -65,13 +65,13 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
           setDragOverMemberId(null);
         }}
         onClick={() => onTaskClick(task.id)}
-        className={`group cursor-pointer space-y-2.5 bg-white p-3.5 transition hover:bg-slate-50 ${
+        className={`group cursor-pointer space-y-2.5 rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${
           draggable ? 'cursor-grab active:cursor-grabbing' : ''
-        } ${draggedTaskId === task.id ? 'opacity-50' : ''}`}
+        } ${draggedTaskId === task.id ? 'opacity-50 ring-2 ring-indigo-300' : ''}`}
       >
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 items-start gap-1.5">
-            {draggable && <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-slate-300" />}
+            {draggable && <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-slate-300 transition group-hover:text-indigo-400" />}
             <h3 className="min-w-0 break-words text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
               {task.title}
             </h3>
@@ -98,7 +98,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
   };
 
   return (
-    <div className="flex items-start gap-4 overflow-x-auto pb-3">
+    <div className="flex items-start gap-4 overflow-x-auto pb-4">
       <section
         data-testid="assign-column-unassigned"
         onDragOver={(e) => {
@@ -107,21 +107,22 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
         }}
         onDragLeave={() => setDragOverMemberId(null)}
         onDrop={(e) => void handleDrop(e, '')}
-        className={`flex min-h-[460px] w-80 shrink-0 flex-col rounded-2xl border p-3.5 transition ${
+        className={`relative flex min-h-[460px] w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
           dragOverMemberId === ''
-            ? 'border-indigo-400 bg-indigo-50'
-            : 'border-dashed border-slate-300 bg-slate-100/80'
+            ? 'border-indigo-400 bg-indigo-50 shadow-glow'
+            : 'border-dashed border-slate-300 bg-slate-50/80'
         }`}
       >
-        <div className="mb-3 flex items-center justify-between border-b border-slate-200/80 pb-2.5">
-          <h2 className="truncate text-sm font-bold text-slate-700">ยังไม่มอบหมาย</h2>
-          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-slate-600">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-slate-300 to-slate-400" />
+        <div className="mb-3 flex items-center justify-between border-b border-slate-200/60 pb-3">
+          <h2 className="truncate text-sm font-bold text-slate-800">ยังไม่มอบหมาย</h2>
+          <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-2 text-xs font-bold text-slate-600 shadow-sm ring-1 ring-slate-200">
             {unassignedTasks.length}
           </span>
         </div>
         <div className="flex flex-1 flex-col gap-2.5">
           {unassignedTasks.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300/70 py-8 text-center text-xs text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 px-3 py-10 text-center text-xs text-slate-400">
               งานใหม่ที่ยังไม่มีผู้รับผิดชอบจะแสดงที่นี่
             </div>
           ) : (
@@ -144,23 +145,24 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
             }}
             onDragLeave={() => setDragOverMemberId(null)}
             onDrop={(e) => void handleDrop(e, member.id)}
-            className={`flex min-h-[460px] w-80 shrink-0 flex-col rounded-2xl border p-3.5 transition ${
-              isOver ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-slate-100/80'
+            className={`relative flex min-h-[460px] w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
+              isOver ? 'border-indigo-400 bg-indigo-50 shadow-glow' : 'border-slate-200/70 bg-slate-100/70'
             }`}
           >
-            <div className="mb-3 flex items-center justify-between border-b border-slate-200/80 pb-2.5">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 to-violet-500" />
+            <div className="mb-3 flex items-center justify-between border-b border-slate-200/60 pb-3">
               <div className="flex min-w-0 items-center gap-2">
                 <AvatarCircle avatar={member.avatar} color={member.color} size="sm" />
                 <h2 className="truncate text-sm font-bold text-slate-800">{member.name}</h2>
               </div>
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-xs font-bold text-slate-600">
+              <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-2 text-xs font-bold text-slate-600 shadow-sm ring-1 ring-slate-200">
                 {memberTasks.length}
               </span>
             </div>
 
             <div className="flex flex-1 flex-col gap-2.5">
               {memberTasks.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300/70 py-8 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 px-3 py-10 text-center text-xs text-slate-400">
                   ลากงานมามอบหมายให้ {member.name}
                 </div>
               ) : (

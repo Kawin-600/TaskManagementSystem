@@ -1,0 +1,52 @@
+import { Bot } from 'lucide-react';
+import { useAuth } from '../state/AuthContext';
+import { requestTelegramSettings } from '../services/telegramSettings';
+import { useBotGroups } from '../hooks/useBotGroups';
+import { ConnectCommandPanel } from '../components/admin/ConnectCommandPanel';
+import { BotGroupCard } from '../components/admin/BotGroupCard';
+import { LineGroupsSection } from './admin/LineGroupsSection';
+
+type GroupMember = { id: number; name: string; username?: string; status: 'member' | 'admin' | 'left'; isBot?: boolean; taskflowName?: string | null };
+type TelegramGroup = { id: string; name: string; managedByEnv: boolean; projectIds: string[]; memberCount: number | null; members: GroupMember[] };
+type GroupStatus = {
+  count: number; groups: TelegramGroup[]; projects: { id: string; name: string }[];
+  botConfigured: boolean; aiConfigured: boolean; groupReady: boolean;
+};
+
+const membersHint = 'Telegram ไม่อนุญาตให้บอทดึงรายชื่อสมาชิกทั้งหมด บอทจึงรู้จักเฉพาะคนที่เคยพิมพ์ เข้ากลุ่มหลังบอท หรือเป็นแอดมิน (ปิด Privacy Mode ใน BotFather หรือตั้งบอทเป็นแอดมินเพื่อให้เห็นทุกข้อความ)';
+
+const telegramBadges = (member: GroupMember) => <>
+  {member.status === 'admin' ? <span className="ml-1 text-xs text-violet-600">แอดมิน</span> : null}
+  {member.isBot ? <span className="ml-1 text-xs text-slate-500">บอท</span> : null}
+</>;
+
+export function AdminTelegramPage({ pollIntervalMs }: { pollIntervalMs?: number } = {}) {
+  const { currentUser } = useAuth();
+  const userId = currentUser?.id ?? '';
+  const { status, command, feedback, setFeedback, busy, savingGroups, connect, saveProjects, removeGroup } = useBotGroups<GroupStatus>(
+    (action, fields) => requestTelegramSettings(userId, action, fields), userId,
+    { pollIntervalMs, removeConfirm: (group) => `ยกเลิกการเชื่อมต่อกลุ่ม "${group.name || group.id}"? รายชื่อสมาชิกและโครงการที่ผูกไว้ของกลุ่มนี้จะถูกลบ` },
+  );
+
+  if (!currentUser) return null;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-6 pb-8">
+      <header className="page-hero animate-fade-up">
+        <p className="relative z-10 mb-1 text-xs font-semibold uppercase tracking-wider text-indigo-100">การจัดการระบบ</p>
+        <h1 className="relative z-10 flex items-center gap-2 text-2xl font-bold tracking-tight text-white sm:text-3xl"><Bot className="h-7 w-7" aria-hidden="true" />จัดการบอทกลุ่ม (Telegram / LINE)</h1>
+        <p className="relative z-10 mt-1.5 text-sm text-indigo-100/90">เชื่อมกลุ่ม Telegram และ LINE เลือกโครงการที่บอทใช้ตอบ และดูรายชื่อสมาชิกพร้อม chat id</p>
+      </header>
+      <section className="surface space-y-3 p-5">
+        <h2 className="text-lg font-semibold text-slate-900">กลุ่ม Telegram</h2>
+        <p className="text-sm leading-relaxed text-slate-600">เชื่อมต่อแล้ว {status?.count ?? 0} กลุ่ม · เพิ่มบอทเข้ากลุ่มก่อน แล้วส่งคำสั่งด้านล่างในกลุ่ม ในกลุ่มให้แท็กบอท ตอบกลับข้อความของบอท หรือพิมพ์ "บอท" นำหน้าข้อความ และพิมพ์ /members เพื่อดูรายชื่อสมาชิก</p>
+        {status && (!status.botConfigured || !status.aiConfigured) && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ตั้งค่า {!status.botConfigured ? 'Telegram Bot Token' : ''}{!status.botConfigured && !status.aiConfigured ? ' และ ' : ''}{!status.aiConfigured ? 'AI (AI_PROVIDER และ AI_API_KEY)' : ''} ในเซิร์ฟเวอร์ก่อนใช้งาน</p>}
+        <ConnectCommandPanel command={command} feedback={feedback} busy={busy} connectLabel="สร้างคำสั่งเชื่อมกลุ่ม" copiedText="คัดลอกแล้ว นำไปส่งในกลุ่ม Telegram" onConnect={() => void connect()} onFeedback={setFeedback} />
+      </section>
+      {status?.groups.map((group) => <BotGroupCard key={group.id} group={group} projects={status.projects} saving={savingGroups.has(group.id)} membersHint={membersHint}
+        envNote={group.managedByEnv ? 'ตั้งค่าผ่าน TELEGRAM_AI_GROUP_IDS ในเซิร์ฟเวอร์' : undefined} memberBadges={telegramBadges}
+        onProjects={(projectIds) => void saveProjects(group.id, projectIds)} onRemove={() => void removeGroup(group)} />)}
+      <LineGroupsSection pollIntervalMs={pollIntervalMs} />
+    </div>
+  );
+}

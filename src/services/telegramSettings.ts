@@ -15,8 +15,8 @@ export function telegramHeaders() {
 
 export async function requestTelegramSettings(
   userId: string,
-  action: 'status' | 'save' | 'test' | 'clear' | 'digest',
-  fields?: { token: string; chatId: string } | (ReturnType<typeof buildTelegramDigest> & { simulated?: boolean }),
+  action: 'status' | 'connect' | 'test' | 'clear' | 'digest' | 'group-status' | 'group-connect' | 'group-remove' | 'group-projects',
+  fields?: (ReturnType<typeof buildTelegramDigest> & { simulated?: boolean }) | { groupId: string } | { groupId: string; projectIds: string[] },
   signal?: AbortSignal,
 ) {
   const response = await fetch('/api/task-notifications/telegram', {
@@ -27,6 +27,15 @@ export async function requestTelegramSettings(
   });
   if (response.status === 409 && (action === 'test' || action === 'digest')) return { result: 'unconfigured' };
   if (!response.ok) {
+    if (action.startsWith('group-')) {
+      if (response.status === 403) throw new Error('เฉพาะผู้ดูแลระบบเท่านั้น');
+      const body = await response.json().catch(() => ({}));
+      if (body.error === 'group_service_unavailable') throw new Error('บริการกลุ่มยังไม่ทำงาน กรุณาเริ่มแอปผ่าน Docker หรือเซิร์ฟเวอร์ที่เชื่อมฐานข้อมูล');
+      if (body.error === 'missing_bot_token') throw new Error('ยังไม่ได้ตั้งค่า Telegram Bot Token บนเซิร์ฟเวอร์');
+    }
+    if (action === 'group-connect') {
+      throw new Error('ติดต่อ Telegram ไม่สำเร็จ ตรวจสอบ Bot Token การเชื่อมต่ออินเทอร์เน็ต และเริ่มเซิร์ฟเวอร์ใหม่');
+    }
     throw new Error(response.status === 400 ? 'ตรวจสอบรูปแบบ Bot Token และ Chat ID ส่วนตัว' : 'ติดต่อระบบตั้งค่า Telegram ไม่สำเร็จ');
   }
   return response.json();

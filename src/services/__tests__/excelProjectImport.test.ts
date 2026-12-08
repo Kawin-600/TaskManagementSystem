@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
-import { parseProjectExcel, splitOwnerNames } from '../excelProjectImport';
+import { assignImportedOwners, parseProjectExcel, splitOwnerNames } from '../excelProjectImport';
 
 describe('parseProjectExcel', () => {
   it('splits multiple owners while preserving spaces in names and their order', () => {
@@ -72,10 +72,39 @@ describe('parseProjectExcel', () => {
     });
   });
 
+  it('reads a two-digit Buddhist year that Sheets took as 19xx as that BE year', async () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['ประเภท', 'Module', 'Feature', 'Task', 'Status', 'Start', 'End'],
+      ['โปรเจค A', 'Module A', '', 'รื้อถอน', 'Todo', new Date(1969, 10, 25), new Date(1969, 10, 26)],
+    ]);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Task-Work');
+    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const preview = await parseProjectExcel(buffer);
+    expect(preview.projects[0].tasks[0]).toMatchObject({ startDate: '2026-11-25', dueDate: '2026-11-26' });
+  });
+
   it('rejects sheets without the required headers', async () => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['ชื่อ', 'งาน']]), 'Sheet1');
     const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
     await expect(parseProjectExcel(buffer)).rejects.toThrow('ประเภท, Module และ Task');
+  });
+});
+
+describe('assignImportedOwners', () => {
+  const user = (id: string, excelAlias: string) => ({ id, name: id, excelAlias, email: '', role: 'staff' as const, avatar: '', color: '' });
+  const task = (ownerName: string) => ({ title: 't', ownerName, feature: '', description: '', status: 'todo' as const, startDate: '2026-01-01', dueDate: '2026-01-02' });
+
+  it('maps the first owner to assignee and the rest to collaborators by alias', () => {
+    const [result] = assignImportedOwners([task('Nest, New')], [user('u1', 'nest'), user('u2', 'New')], 'fallback');
+    expect(result.assigneeId).toBe('u1');
+    expect(result.collaboratorIds).toEqual(['u2']);
+  });
+  it('falls back for unknown or ambiguous aliases and for no owner', () => {
+    const users = [user('u1', 'dup'), user('u2', 'DUP')];
+    const [a, b] = assignImportedOwners([task('dup, nobody'), task('')], users, 'fallback');
+    expect(a).toMatchObject({ assigneeId: 'fallback', collaboratorIds: ['fallback'] });
+    expect(b).toMatchObject({ assigneeId: 'fallback', collaboratorIds: [] });
   });
 });

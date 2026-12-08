@@ -1,84 +1,135 @@
 import { useEffect, useState } from 'react';
+import { Bell, UserRound } from 'lucide-react';
+import { AvatarCircle, RoleBadge } from '../components/ui/Badges';
 import { useAuth } from '../state/AuthContext';
+import { QRCodeSVG } from 'qrcode.react';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { getThaiStatusName } from '../components/ui/Badges';
-import { readTelegramPreferences, requestTelegramSettings, saveTelegramPreferences } from '../services/telegramSettings';
+import { readTelegramPreferences, requestTelegramSettings, saveTelegramPreferences, telegramHeaders } from '../services/telegramSettings';
 import {
   buildTelegramDigest, selectTelegramDigestTasks, telegramDigestKinds, telegramDigestLabels,
   telegramPriorities, telegramPriorityLabels, telegramTopics, type TelegramDigestKind,
 } from '../domain/telegramDigest';
 import { taskNotificationMessages } from '../domain/taskNotifications';
+import { FacebookSettings } from './FacebookSettings';
+
+function LineSettings({ userId }: { userId: string }) {
+  const [configured, setConfigured] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [qrReady, setQrReady] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  async function request(action: string) {
+    const response = await fetch('/api/task-notifications/line', {
+      method: 'POST', headers: telegramHeaders(), body: JSON.stringify({ userId, action }),
+    });
+    if (!response.ok) throw new Error('ติดต่อระบบ LINE ไม่สำเร็จ');
+    return response.json();
+  }
+  useEffect(() => {
+    let active = true;
+    const check = () => { void request('status').then((result) => {
+      if (active) { setConfigured(result.configured); setReady(result.ready); setQrReady(result.qrReady); setFeedback((current) => (current === 'โหลดสถานะ LINE ไม่สำเร็จ' ? '' : current)); }
+    }).catch(() => { if (active) setFeedback('โหลดสถานะ LINE ไม่สำเร็จ'); }); };
+    check();
+    const timer = window.setInterval(check, 3000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [userId]);
+  useEffect(() => {
+    if (!qrUrl) return;
+    const timer = window.setTimeout(() => { setQrUrl(''); setFeedback('QR Code หมดอายุแล้ว กรุณาสร้างใหม่'); }, 600000);
+    return () => window.clearTimeout(timer);
+  }, [qrUrl]);
+  async function update(action: 'connect' | 'qr' | 'test' | 'clear') {
+    setBusy(true); setFeedback('');
+    const tab = action === 'connect' ? window.open('', '_blank') : null;
+    try {
+      const result = await request(action === 'qr' ? 'connect' : action);
+      if (action === 'connect') {
+        if (tab) tab.location.href = result.url; else window.location.href = result.url;
+        setFeedback('เข้าสู่ระบบ LINE และเพิ่มบัญชีทางการเป็นเพื่อน จากนั้นกลับมาหน้านี้');
+      } else if (action === 'qr') {
+        setQrUrl(result.url); setFeedback('สแกนด้วยมือถือและเข้าสู่ระบบ LINE ภายใน 10 นาที');
+      } else if (action === 'clear') { setQrUrl(''); setConfigured(false); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
+      else setFeedback(result.result === 'accepted' ? 'LINE ตอบรับข้อความทดสอบแล้ว' : 'ส่งไม่สำเร็จ ตรวจสอบว่าเพิ่ม LINE OA เป็นเพื่อนแล้ว');
+    } catch { tab?.close(); setFeedback('ติดต่อระบบ LINE ไม่สำเร็จ'); }
+    finally { setBusy(false); }
+  }
+  return <section className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">
+    <h2 className="section-title border-l-4 border-green-500 pl-3">LINE</h2>
+    <p className="text-sm leading-relaxed text-slate-600">{configured ? 'เชื่อมต่อ LINE แล้ว' : 'ยังไม่ได้เชื่อมต่อ LINE'}</p>
+    {!ready && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ผู้ดูแลต้องตั้งค่า LINE Login และ Messaging API บนเซิร์ฟเวอร์ก่อน</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={busy || !ready} onClick={() => void update('connect')} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-green-400 hover:to-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ LINE'}</button>
+      <button type="button" disabled={busy || !ready || !qrReady} onClick={() => void update('qr')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-green-200 bg-green-50/60 px-4 py-2 text-sm font-semibold text-green-700 transition hover:bg-green-100/70 disabled:cursor-not-allowed disabled:opacity-50">สแกน QR Code</button>
+      {configured && <><button type="button" disabled={busy} onClick={() => void update('test')} className="btn-secondary">ส่งข้อความทดสอบ</button>
+      <button type="button" disabled={busy} onClick={() => void update('clear')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100/70 disabled:cursor-not-allowed disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button></>}
+    </div>
+    {!qrReady && <p className="text-xs text-slate-500">สแกน QR ต้องตั้งค่า HTTPS callback ก่อน</p>}
+    {qrUrl && <div className="inline-block animate-scale-in rounded-2xl border border-slate-200 bg-white p-4 shadow-card"><QRCodeSVG value={qrUrl} size={220} marginSize={2} title="QR Code เชื่อมต่อ LINE" /></div>}
+    <p role="status" className="text-sm font-medium text-indigo-700 empty:hidden">{feedback}</p>
+  </section>;
+}
 
 function TelegramSettings({ userId }: { userId: string }) {
   const [configured, setConfigured] = useState<boolean>();
-  const [token, setToken] = useState('');
-  const [chatId, setChatId] = useState('');
+  const [botConfigured, setBotConfigured] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
-
   useEffect(() => {
     const controller = new AbortController();
-    requestTelegramSettings(userId, 'status', undefined, controller.signal)
-      .then((result) => setConfigured(result.configured === true))
-      .catch(() => { if (!controller.signal.aborted) setFeedback('โหลดการตั้งค่า Telegram ไม่สำเร็จ'); });
-    return () => controller.abort();
-  }, [userId]);
-
-  async function update(action: 'save' | 'test' | 'clear') {
-    setBusy(true);
-    setFeedback('');
-    try {
-      const result = await requestTelegramSettings(userId, action, action === 'save' ? { token, chatId } : undefined);
-      if (action === 'test') {
-        setFeedback(result.result === 'accepted'
-          ? 'Telegram ตอบรับข้อความทดสอบแล้ว ลองเปิดแชตกับบอต'
-          : 'ส่งข้อความทดสอบไม่สำเร็จ ตรวจสอบ Token, Chat ID และกด Start กับบอตก่อน');
-      } else {
+    const check = () => requestTelegramSettings(userId, 'status', undefined, controller.signal)
+      .then((result) => {
         setConfigured(result.configured === true);
-        setToken('');
-        setChatId('');
-        setFeedback(action === 'save' ? 'บันทึกการตั้งค่าแล้ว' : 'ลบการตั้งค่าแล้ว');
-      }
-    } catch (error) {
-      setFeedback(error instanceof Error ? error.message : 'เกิดข้อผิดพลาด');
-    } finally {
-      setBusy(false);
-    }
+        setBotConfigured(result.botConfigured !== false);
+        if (result.configured && connecting && !result.pending) { setConnecting(false); setQrUrl(''); setFeedback('เชื่อมต่อ Telegram แล้ว'); }
+      }).catch(() => { if (!controller.signal.aborted) { setConfigured(false); setFeedback('โหลดสถานะ Telegram ไม่สำเร็จ กรุณาตรวจสอบเซิร์ฟเวอร์แล้วลองใหม่'); } });
+    void check();
+    const timer = connecting ? window.setInterval(() => void check(), 3000) : undefined;
+    return () => { controller.abort(); if (timer) window.clearInterval(timer); };
+  }, [userId, connecting]);
+  useEffect(() => {
+    if (!qrUrl) return;
+    const timer = window.setTimeout(() => {
+      setQrUrl(''); setConnecting(false); setFeedback('QR Code หมดอายุแล้ว กรุณาสร้างใหม่');
+    }, 600000);
+    return () => window.clearTimeout(timer);
+  }, [qrUrl]);
+  async function update(action: 'connect' | 'qr' | 'test' | 'clear') {
+    setBusy(true); setFeedback('');
+    const tab = action === 'connect' ? window.open('', '_blank') : null;
+    try {
+      const result = await requestTelegramSettings(userId, action === 'qr' ? 'connect' : action);
+      if (action === 'qr') {
+        setQrUrl(result.url); setConnecting(true);
+        setFeedback('สแกน QR Code ด้วยมือถือ แล้วกด Start ใน Telegram ลิงก์ใช้ได้ 10 นาที');
+      } else if (action === 'connect') {
+        setQrUrl('');
+        if (tab) tab.location.href = result.url; else window.location.href = result.url;
+        setConfigured(false); setConnecting(true);
+        setFeedback('กด Start ใน Telegram แล้วกลับมาหน้านี้ ลิงก์ใช้ได้ 10 นาที');
+      } else if (action === 'test') {
+        setFeedback(result.result === 'accepted' ? 'ส่งข้อความทดสอบแล้ว' : 'ส่งข้อความทดสอบไม่สำเร็จ');
+      } else { setConfigured(false); setConnecting(false); setQrUrl(''); setFeedback('ยกเลิกการเชื่อมต่อแล้ว'); }
+    } catch (error) { tab?.close(); setFeedback(error instanceof Error ? error.message : 'เกิดข้อผิดพลาด'); }
+    finally { setBusy(false); }
   }
-
-  return (
-    <form onSubmit={(event) => { event.preventDefault(); void update('save'); }}
-      className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <p className="text-sm text-slate-600">
-        {configured === undefined ? 'กำลังตรวจการตั้งค่า…' : configured ? 'มีการตั้งค่าส่วนตัวแล้ว' : 'ยังไม่มีการตั้งค่าส่วนตัว'}
-      </p>
-      <label className="block text-sm font-medium text-slate-700">
-        Bot Token
-        <input type="password" autoComplete="off" required maxLength={128} value={token}
-          onChange={(event) => setToken(event.target.value)}
-          className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
-      </label>
-      <label className="block text-sm font-medium text-slate-700">
-        Chat ID ส่วนตัว
-        <input inputMode="numeric" autoComplete="off" required maxLength={16} value={chatId}
-          onChange={(event) => setChatId(event.target.value)}
-          className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
-      </label>
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy || !token.trim() || !chatId.trim()}
-          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">บันทึก</button>
-        {configured && (
-          <>
-            <button type="button" disabled={busy} onClick={() => void update('test')}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:opacity-50">ส่งข้อความทดสอบ</button>
-            <button type="button" disabled={busy} onClick={() => void update('clear')}
-              className="rounded-lg border border-rose-200 px-3 py-2 text-sm text-rose-700 disabled:opacity-50">ลบการตั้งค่า</button>
-          </>
-        )}
-      </div>
-      <p role="status" className="text-sm text-slate-700">{feedback}</p>
-    </form>
-  );
+  return <div className="surface relative space-y-4 overflow-hidden p-5 transition hover:shadow-card-hover"><h2 className="section-title border-l-4 border-sky-500 pl-3">Telegram</h2>
+    <p className="text-sm leading-relaxed text-slate-600">{configured === undefined ? 'กำลังตรวจสอบ…' : configured ? 'เชื่อมต่อ Telegram แล้ว' : 'ยังไม่ได้เชื่อมต่อ Telegram'}</p>
+    {configured && <p className="text-sm leading-relaxed text-slate-600">พิมพ์ถาม AI ในแชตส่วนตัวกับบอทได้ โดยต้องตั้งค่า AI บนเซิร์ฟเวอร์</p>}
+    {!botConfigured && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ผู้ดูแลต้องตั้งค่า TELEGRAM_BOT_TOKEN บนเซิร์ฟเวอร์ก่อน</p>}
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="btn-primary">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ Telegram'}</button>
+      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100/70 disabled:cursor-not-allowed disabled:opacity-50">สแกน QR Code</button>
+      {configured && <><button type="button" disabled={busy} onClick={() => void update('test')} className="btn-secondary">ส่งข้อความทดสอบ</button>
+      <button type="button" disabled={busy} onClick={() => void update('clear')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100/70 disabled:cursor-not-allowed disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button></>}
+    </div>
+    {qrUrl && <div className="inline-block animate-scale-in rounded-2xl border border-slate-200 bg-white p-4 shadow-card"><QRCodeSVG value={qrUrl} size={200} marginSize={2} title="QR Code สำหรับเชื่อมต่อ Telegram" /></div>}
+    <p role="status" className="text-sm font-medium text-indigo-700 empty:hidden">{feedback}</p>
+  </div>;
 }
 
 function TelegramChecklist<T extends string>({ title, options, labels, selected, onChange }: {
@@ -89,11 +140,11 @@ function TelegramChecklist<T extends string>({ title, options, labels, selected,
   onChange: (values: T[]) => void;
 }) {
   return (
-    <fieldset className="space-y-2">
-      <legend className="mb-2 text-sm font-semibold text-slate-900">{title}</legend>
+    <fieldset className="space-y-1.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+      <legend className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-700">{title}</legend>
       {options.map((option) => (
-        <label key={option} className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={selected.includes(option)} onChange={(event) =>
+        <label key={option} className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-2.5 py-2 text-sm text-slate-700 transition hover:border-slate-200 hover:bg-white hover:shadow-sm has-[:checked]:border-indigo-100 has-[:checked]:bg-white has-[:checked]:text-indigo-800">
+          <input type="checkbox" className="h-4 w-4 cursor-pointer rounded accent-indigo-600" checked={selected.includes(option)} onChange={(event) =>
             onChange(event.target.checked ? [...selected, option] : selected.filter((value) => value !== option))
           } />
           {labels[option]}
@@ -143,8 +194,8 @@ function TelegramConditionSettings({ userId }: { userId: string }) {
       } catch {
         setFeedback('บันทึกเงื่อนไขไม่สำเร็จ');
       }
-    }} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="font-semibold text-slate-900">กำหนดเงื่อนไขการแจ้งเตือน</h2>
+    }} className="surface relative space-y-4 overflow-hidden p-5 transition hover:shadow-card-hover">
+      <h2 className="section-title border-l-4 border-indigo-500 pl-3">กำหนดเงื่อนไขการแจ้งเตือน</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <TelegramChecklist title="แจ้งทันทีเมื่อ" options={telegramTopics}
           labels={{ ...taskNotificationMessages, statusChanged: 'มีการเปลี่ยนสถานะงาน' }} selected={preferences.topics}
@@ -155,23 +206,23 @@ function TelegramConditionSettings({ userId }: { userId: string }) {
       </div>
       <TelegramChecklist title="สรุปรายวัน" options={telegramDigestKinds} labels={telegramDigestLabels}
         selected={preferences.digests} onChange={(digests) => setPreferences({ ...preferences, digests })} />
-      <p className="text-sm text-slate-600">สรุปเฉพาะงานที่คุณรับผิดชอบ ใช้เวลาของเครื่อง และต้องเปิดเว็บพร้อมล็อกอินไว้</p>
-      <button type="submit" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white">
+      <p className="text-sm leading-relaxed text-slate-600">สรุปเฉพาะงานที่คุณรับผิดชอบ ใช้เวลาของเครื่อง และต้องเปิดเว็บพร้อมล็อกอินไว้</p>
+      <button type="submit" className="btn-primary">
         บันทึกเงื่อนไข
       </button>
-      {feedback && <p role="status" className="text-sm text-slate-700">{feedback}</p>}
-      <div className="space-y-2 border-t border-slate-200 pt-4">
+      {feedback && <p role="status" className="rounded-xl bg-indigo-50 px-3.5 py-2 text-sm font-medium text-indigo-700">{feedback}</p>}
+      <div className="space-y-2 border-t border-dashed border-slate-200 pt-4">
         <div className="flex flex-wrap gap-2">
           {telegramDigestKinds.map((kind) => (
             <button key={kind} type="button" onClick={() => void simulate(kind)}
               disabled={isLoading || simulating !== null || !preferences.priorities.length}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">
+              className="btn-secondary">
               {simulating === kind ? 'กำลังส่ง…' : `จำลองรอบ ${kind === 'pending' ? '08:00' : '17:00'}`}
             </button>
           ))}
         </div>
-        <p className="text-sm text-slate-600">ส่งข้อความทดสอบเข้า Telegram ทันที โดยใช้ระดับความสำคัญที่เลือกตอนนี้</p>
-        {simulationFeedback && <p role="status" className="text-sm text-slate-700">{simulationFeedback}</p>}
+        <p className="text-sm leading-relaxed text-slate-600">ส่งข้อความทดสอบเข้า Telegram ทันที โดยใช้ระดับความสำคัญที่เลือกตอนนี้</p>
+        {simulationFeedback && <p role="status" className="rounded-xl bg-indigo-50 px-3.5 py-2 text-sm font-medium text-indigo-700">{simulationFeedback}</p>}
       </div>
     </form>
   );
@@ -185,17 +236,35 @@ export function TelegramSettingsPage() {
   useEffect(() => { setAlias(user?.excelAlias ?? ''); }, [user?.id, user?.excelAlias]);
   if (!currentUser) return null;
   return (
-    <div className="mx-auto max-w-xl space-y-4">
-      <h1 className="text-xl font-bold text-slate-900">ตั้งค่าบัญชีและ Telegram</h1>
-      <form onSubmit={(event) => { event.preventDefault(); void updateExcelAlias(alias); }} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <label htmlFor="excel-alias" className="block text-sm font-semibold text-slate-700">ชื่อเล่นที่ใช้ใน Excel</label>
-        <p className="text-xs text-slate-500">ใช้จับคู่กับคอลัมน์ Owner ตอนนำเข้างาน</p>
-        <input id="excel-alias" value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={100} className="block w-full rounded-lg border border-slate-300 px-3 py-2" />
-        <button type="submit" className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white">บันทึกชื่อ</button>
-      </form>
-      <p className="text-sm text-slate-600">รับแจ้งเตือนงานของ {currentUser.name} ทางแชตส่วนตัวกับบอต</p>
-      <TelegramSettings key={currentUser.id} userId={currentUser.id} />
-      <TelegramConditionSettings key={`conditions-${currentUser.id}`} userId={currentUser.id} />
+    <div className="mx-auto max-w-3xl space-y-6 pb-8">
+      <header className="page-hero animate-fade-up">
+        <p className="relative z-10 mb-1 text-xs font-semibold uppercase tracking-wider text-indigo-100">การตั้งค่า</p>
+        <h1 className="relative z-10 text-2xl font-bold tracking-tight text-white sm:text-3xl">ตั้งค่าบัญชีและการแจ้งเตือน</h1>
+        <p className="relative z-10 mt-1.5 text-sm text-indigo-100/90">จัดการข้อมูลบัญชีและเลือกการแจ้งเตือนที่เหมาะกับคุณ</p>
+      </header>
+      <section className="animate-fade-up space-y-3" aria-labelledby="account-heading">
+        <div className="flex items-center gap-2.5"><UserRound size={34} className="rounded-xl bg-indigo-50 p-2 text-indigo-600 ring-1 ring-indigo-100" /><h2 id="account-heading" className="section-title">ข้อมูลบัญชี</h2></div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="surface flex items-center gap-4 bg-gradient-to-br from-white to-indigo-50/50 p-5">
+            <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="lg" />
+            <div className="min-w-0 space-y-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold text-slate-900">{currentUser.name}</h3><RoleBadge role={currentUser.role} /></div><p className="break-all text-sm text-slate-500">{currentUser.email}</p></div>
+          </div>
+          <form onSubmit={(event) => { event.preventDefault(); void updateExcelAlias(alias); }} className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">
+            <div><label htmlFor="excel-alias" className="mb-1.5 block text-xs font-semibold text-slate-700">ชื่อเล่นที่ใช้ใน Excel</label><p className="mt-1 text-xs text-slate-500">ใช้จับคู่กับคอลัมน์ Owner ตอนนำเข้างาน</p></div>
+            <div className="flex flex-col gap-2 sm:flex-row"><input id="excel-alias" value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={100} placeholder="ระบุชื่อที่ใช้ใน Excel" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" /><button type="submit" className="btn-primary">บันทึกชื่อ</button></div>
+          </form>
+        </div>
+      </section>
+      <section className="animate-fade-up space-y-3" aria-labelledby="notifications-heading">
+        <div><div className="flex items-center gap-2.5"><Bell size={34} className="rounded-xl bg-violet-50 p-2 text-violet-600 ring-1 ring-violet-100" /><h2 id="notifications-heading" className="section-title">การแจ้งเตือน</h2></div><p className="mt-1.5 text-sm text-slate-500">เชื่อมต่อแชตส่วนตัวเพื่อรับการแจ้งเตือนงานของ {currentUser.name}</p></div>
+        <div className="grid items-start gap-4">
+          <TelegramSettings key={currentUser.id} userId={currentUser.id} />
+          <LineSettings key={`line-${currentUser.id}`} userId={currentUser.id} />
+          <FacebookSettings key={`facebook-${currentUser.id}`} userId={currentUser.id} />
+          <div><TelegramConditionSettings key={`conditions-${currentUser.id}`} userId={currentUser.id} /></div>
+        </div>
+      </section>
     </div>
   );
 }
+

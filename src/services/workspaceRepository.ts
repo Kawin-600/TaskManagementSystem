@@ -1,4 +1,5 @@
-import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
+﻿import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
+import { mongoRepository } from './mongoRepository';
 import { getTodayStr } from '../domain/dates';
 import { compactPhases, getPhaseCount, getPhaseNumbers } from '../domain/roadmap';
 import type {
@@ -233,6 +234,25 @@ function syncMilestoneDates(snapshot: WorkspaceSnapshot): void {
   });
 }
 
+function syncProjectCompletion(snapshot: WorkspaceSnapshot, today: string): boolean {
+  let changed = false;
+  snapshot.projects = snapshot.projects.map((project) => {
+    const tasks = snapshot.tasks.filter((task) => task.projectId === project.id);
+    const complete = tasks.length > 0 && tasks.every((task) => task.status === 'completed');
+    if (complete && !project.completedSince) {
+      changed = true;
+      return { ...project, completedSince: today };
+    }
+    if (!complete && project.completedSince) {
+      changed = true;
+      const { completedSince: _completedSince, ...rest } = project;
+      return rest;
+    }
+    return project;
+  });
+  return changed;
+}
+
 export class LocalStorageRepository implements WorkspaceRepository {
   private readonly getToday: () => string;
 
@@ -295,11 +315,15 @@ export class LocalStorageRepository implements WorkspaceRepository {
 
     const snapshot = { users, projects, tasks, milestones };
     syncMilestoneDates(snapshot);
+    if (syncProjectCompletion(snapshot, this.getToday())) {
+      localStorage.setItem(STORAGE_KEYS.projects, JSON.stringify(snapshot.projects));
+    }
     return snapshot;
   }
 
   private writeSnapshot(snapshot: WorkspaceSnapshot): void {
     syncMilestoneDates(snapshot);
+    syncProjectCompletion(snapshot, this.getToday());
     for (const task of snapshot.tasks) {
       if (!task.collaboratorIds?.length) continue;
       const project = snapshot.projects.find(p => p.id === task.projectId);
@@ -348,19 +372,27 @@ export class LocalStorageRepository implements WorkspaceRepository {
 
     input.projects.forEach((importedProject, projectIndex) => {
       const name = importedProject.name.trim();
-      if (!name || existingNames.has(name.toLowerCase())) {
+      const existing = snap.projects.find((p) => normalizeName(p.name) === normalizeName(name));
+      const canReplace = Boolean(input.syncSheets && importedProject.sourceSheetUrl && existing?.sourceSheetUrl === importedProject.sourceSheetUrl && existing.supervisorId === input.supervisorId);
+      if (!name || (existing && !canReplace)) {
         if (name) skippedProjectNames.push(name);
         return;
       }
       const project: Project = {
-        id: generateId('p'),
+        id: existing?.id ?? generateId('p'),
         name,
         description: `นำเข้าจาก Excel: ${input.sourceName}`,
         color: PROJECT_COLORS[projectIndex % PROJECT_COLORS.length],
         supervisorId: input.supervisorId,
         memberIds: dedupe([input.supervisorId, ...importedProject.tasks.flatMap((task) => [task.assigneeId, ...(task.collaboratorIds ?? [])]).filter((id): id is string => Boolean(id && snap.users.some((user) => user.id === id)))]),
+        sourceSheetUrl: importedProject.sourceSheetUrl,
+        completedSince: existing?.completedSince,
       };
-      snap.projects.push(project);
+      if (existing && canReplace) {
+        snap.tasks = snap.tasks.filter((task) => task.projectId !== project.id);
+        snap.milestones = snap.milestones.filter((milestone) => milestone.projectId !== project.id);
+        snap.projects = snap.projects.map((item) => item.id === project.id ? project : item);
+      } else snap.projects.push(project);
       existingNames.add(name.toLowerCase());
       projectCount += 1;
 
@@ -401,6 +433,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
           dueDate: importedTask.dueDate,
           createdAt: this.getToday(),
           comments: [],
+          ...(importedTask.ownerName?.trim() ? { sheetOwner: importedTask.ownerName.trim().slice(0, 300) } : {}),
         });
         taskCount += 1;
       });
@@ -875,4 +908,5 @@ export class LocalStorageRepository implements WorkspaceRepository {
   }
 }
 
-export const defaultRepository = new LocalStorageRepository();
+export const defaultRepository: WorkspaceRepository = mongoRepository;
+

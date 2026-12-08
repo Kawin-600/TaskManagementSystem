@@ -1,10 +1,21 @@
-import { formatDateObj, getTodayStr } from '../domain/dates';
-import type { ImportProjectInput, TaskStatus } from '../types/models';
+import { formatDateObj, getTodayStr, sheetYearToGregorian } from '../domain/dates';
+import type { ImportProjectInput, ImportProjectTaskInput, TaskStatus, User } from '../types/models';
 
 type ExcelRow = Record<string, unknown>;
 
 export function splitOwnerNames(value?: string): string[] {
   return (value ?? '').split(/[,;\/\n\r]+/).map((name) => name.trim()).filter(Boolean);
+}
+
+/** Maps sheet Owner names to users by Excel alias; unknown or ambiguous aliases fall back to `fallbackUserId`. */
+export function assignImportedOwners(tasks: ImportProjectTaskInput[], users: User[], fallbackUserId: string): ImportProjectTaskInput[] {
+  return tasks.map((task) => {
+    const owners = splitOwnerNames(task.ownerName).map((owner) => {
+      const matches = users.filter((user) => user.excelAlias?.trim().toLocaleLowerCase() === owner.toLocaleLowerCase());
+      return matches.length === 1 ? matches[0].id : fallbackUserId;
+    });
+    return { ...task, assigneeId: owners[0] ?? fallbackUserId, collaboratorIds: owners.slice(1) };
+  });
 }
 
 export interface ExcelProjectPreview {
@@ -17,7 +28,7 @@ function text(value: unknown): string {
   return value == null ? '' : String(value).trim();
 }
 
-function normalizeStatus(value: unknown): TaskStatus {
+export function normalizeStatus(value: unknown): TaskStatus {
   const status = text(value).toLowerCase();
   if (['done', 'completed', 'complete', 'เสร็จ', 'เสร็จแล้ว'].includes(status)) return 'completed';
   if (['doing', 'in progress', 'in_progress', 'กำลังทำ'].includes(status)) return 'in_progress';
@@ -40,12 +51,14 @@ function normalizeDate(
     if (!Number.isNaN(parsed.getTime())) date = parsed;
   }
   if (!date) return fallback;
-  const year = date.getFullYear() > 2400 ? date.getFullYear() - 543 : date.getFullYear();
+  const year = sheetYearToGregorian(date.getFullYear());
   return formatDateObj(new Date(year, date.getMonth(), date.getDate()));
 }
 
 export async function parseProjectExcel(buffer: ArrayBuffer): Promise<ExcelProjectPreview> {
   const XLSX = await import('xlsx');
+  // Node's ESM build of xlsx keeps SSF only on the default export; bundlers expose it by name.
+  const SSF = XLSX.SSF ?? (XLSX as unknown as { default: typeof XLSX }).default.SSF;
   const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
   const sheetName = workbook.SheetNames.find((name) => {
     const header = XLSX.utils.sheet_to_json<ExcelRow>(workbook.Sheets[name], {
@@ -94,8 +107,8 @@ export async function parseProjectExcel(buffer: ArrayBuffer): Promise<ExcelProje
     const title = text(row['Task']) || (inheritedFeatureRows.has((row as ExcelRow & { __rowNum__: number }).__rowNum__) ? '' : feature);
     if (!currentProject || !currentModule || !title) continue;
 
-    const startDate = normalizeDate(row['Start'], today, XLSX.SSF.parse_date_code);
-    const dueDateCandidate = normalizeDate(row['End'], startDate, XLSX.SSF.parse_date_code);
+    const startDate = normalizeDate(row['Start'], today, SSF.parse_date_code);
+    const dueDateCandidate = normalizeDate(row['End'], startDate, SSF.parse_date_code);
     const dueDate = dueDateCandidate < startDate ? startDate : dueDateCandidate;
     const project = grouped.get(currentProject) ?? { name: currentProject, tasks: [] };
     project.tasks.push({

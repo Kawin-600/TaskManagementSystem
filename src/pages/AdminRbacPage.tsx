@@ -87,23 +87,23 @@ const ROWS: MatrixRow[] = [
 function Cell({ item }: { item: { type: 'allow' | 'partial' | 'deny'; text: string } }) {
   if (item.type === 'allow') {
     return (
-      <span className="inline-flex items-start gap-1.5 font-semibold text-emerald-700">
-        <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-emerald-800">
+        <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-1 ring-emerald-200/70"><Check className="h-3 w-3" strokeWidth={3} /></span>
         <span>{item.text}</span>
       </span>
     );
   }
   if (item.type === 'partial') {
     return (
-      <span className="inline-flex items-start gap-1.5 font-semibold text-amber-700">
-        <Minus className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-amber-800">
+        <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600 ring-1 ring-amber-200/70"><Minus className="h-3 w-3" strokeWidth={3} /></span>
         <span>{item.text}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-start gap-1.5 font-semibold text-rose-600">
-      <X className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+    <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-rose-700">
+      <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-500 ring-1 ring-rose-200/70"><X className="h-3 w-3" strokeWidth={3} /></span>
       <span>{item.text}</span>
     </span>
   );
@@ -111,44 +111,44 @@ function Cell({ item }: { item: { type: 'allow' | 'partial' | 'deny'; text: stri
 
 export function AdminRbacPage() {
   return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="mb-4 flex items-center gap-2.5">
-        <ShieldCheck className="h-5 w-5 text-indigo-600" />
+    <div className="surface animate-fade-up overflow-hidden">
+      <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/40 px-6 py-5">
+        <span className="icon-chip bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100"><ShieldCheck className="h-5 w-5" /></span>
         <div>
-          <h3 className="text-base font-bold text-slate-800">
+          <h3 className="section-title">
             ตารางเปรียบเทียบสิทธิ์การใช้งาน (Member-Scoped RBAC Matrix)
           </h3>
-          <p className="text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-500">
             สิทธิ์ทั้งหมดถูกควบคุมแบบศูนย์กลางทั้งในระดับหน้าจอ, เส้นทาง URL และชั้นจัดเก็บข้อมูล
           </p>
         </div>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs">
+        <table className="w-full min-w-[880px] border-separate border-spacing-0 text-left text-xs">
           <thead>
-            <tr className="border-b border-slate-200 bg-slate-50 font-bold text-slate-700">
-              <th className="p-3.5">ฟังก์ชันการใช้งาน</th>
-              <th className="p-3.5 text-purple-700">Admin (ผู้ดูแลระบบ)</th>
-              <th className="p-3.5 text-sky-700">ผู้บริหาร (Executive)</th>
-              <th className="p-3.5 text-indigo-700">หัวหน้างาน (Supervisor)</th>
-              <th className="p-3.5 text-emerald-700">เจ้าหน้าที่ (Staff)</th>
+            <tr className="text-xs font-semibold text-slate-500">
+              <th className="sticky left-0 z-10 w-64 border-b border-r border-slate-200/80 bg-slate-50 px-4 py-3.5">ฟังก์ชันการใช้งาน</th>
+              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-purple-700">Admin (ผู้ดูแลระบบ)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-sky-700">ผู้บริหาร (Executive)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-indigo-700">หัวหน้างาน (Supervisor)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-emerald-700">เจ้าหน้าที่ (Staff)</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody>
             {ROWS.map((row) => (
-              <tr key={row.capability} className="hover:bg-slate-50/70">
-                <td className="p-3.5 font-semibold text-slate-800">{row.capability}</td>
-                <td className="p-3.5">
+              <tr key={row.capability} className="group transition-colors hover:bg-indigo-50/40">
+                <td className="sticky left-0 z-10 border-b border-r border-slate-100 bg-white px-4 py-3.5 font-semibold leading-relaxed text-slate-800 transition-colors group-hover:bg-indigo-50">{row.capability}</td>
+                <td className="border-b border-slate-100 px-4 py-3.5 align-top">
                   <Cell item={row.admin} />
                 </td>
-                <td className="p-3.5">
+                <td className="border-b border-slate-100 px-4 py-3.5 align-top">
                   <Cell item={row.executive} />
                 </td>
-                <td className="p-3.5">
+                <td className="border-b border-slate-100 px-4 py-3.5 align-top">
                   <Cell item={row.supervisor} />
                 </td>
-                <td className="p-3.5">
+                <td className="border-b border-slate-100 px-4 py-3.5 align-top">
                   <Cell item={row.staff} />
                 </td>
               </tr>

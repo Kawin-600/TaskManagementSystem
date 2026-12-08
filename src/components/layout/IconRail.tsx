@@ -93,14 +93,14 @@ export function IconRail({ onNavigate }: IconRailProps) {
   return (
     <aside
       aria-label="แถบนำทางหลัก"
-      className="flex h-full w-16 shrink-0 flex-col items-center justify-between bg-slate-900 py-3 text-slate-400"
+      className="relative flex h-full w-[72px] shrink-0 flex-col items-center justify-between bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 py-4 text-slate-400"
     >
       <div className="flex flex-col items-center gap-4">
         <Link
           to="/"
           onClick={onNavigate}
           title="TaskFlow Pro"
-          className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-500 text-white shadow-lg shadow-indigo-950/50 transition hover:scale-105"
+          className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-violet-900/60 ring-1 ring-white/20 transition hover:rotate-3 hover:scale-105"
         >
           <Layers className="h-5 w-5" />
         </Link>
@@ -115,19 +115,22 @@ export function IconRail({ onNavigate }: IconRailProps) {
                 onClick={onNavigate}
                 title={label}
                 aria-label={label}
-                className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
+                className={`group relative flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 ${
                   active
-                    ? 'bg-indigo-600 text-white shadow-md shadow-indigo-950/40'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-950/60 ring-1 ring-white/15'
+                    : 'text-slate-400 hover:bg-white/10 hover:text-white'
                 }`}
               >
+                {active && (
+                  <span className="absolute -left-[14px] top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-indigo-300 to-fuchsia-300" />
+                )}
                 <Icon className="h-5 w-5" />
                 {badge !== undefined && badge > 0 && (
                   <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-slate-900">
                     {badge > 99 ? '99+' : badge}
                   </span>
                 )}
-                <span className="pointer-events-none absolute left-14 z-40 hidden whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-white shadow-lg group-hover:block">
+                <span className="pointer-events-none absolute left-[3.25rem] z-40 hidden animate-fade-in whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-white shadow-xl ring-1 ring-white/10 group-hover:block">
                   {label}
                 </span>
               </Link>
@@ -148,8 +151,8 @@ export function IconRail({ onNavigate }: IconRailProps) {
         </button>
 
         {accountOpen && (
-          <div className="absolute bottom-0 left-14 z-50 w-60 rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
-            <div className="flex items-center gap-3 pb-3">
+          <div className="absolute bottom-0 left-14 z-50 w-64 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
+            <div className="-mx-4 -mt-4 mb-3 flex items-center gap-3 bg-gradient-to-br from-indigo-50 to-violet-50 px-4 py-4">
               <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-slate-800">{currentUser.name}</p>
@@ -160,9 +163,9 @@ export function IconRail({ onNavigate }: IconRailProps) {
               <RoleBadge role={currentUser.role} />
             </div>
             <Link to="/settings/telegram" onClick={() => { setAccountOpen(false); onNavigate?.(); }}
-              className="mb-2 flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-slate-100">
+              className="mb-2 flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700">
               <Bell className="h-3.5 w-3.5" />
-              ตั้งค่าบัญชีและ Telegram
+              ตั้งค่าบัญชีและการแจ้งเตือน
             </Link>
             <button
               type="button"

@@ -69,7 +69,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
         }),
         signal: AbortSignal.timeout(23000),
       });
-      if (!response.ok) throw new Error('Gemini unavailable');
+      if (!response.ok) throw new Error('AI unavailable');
       const result = await response.json();
       if (typeof result.text !== 'string' || typeof result.model !== 'string') throw new Error('Invalid response');
       setMessages((previous) => [...previous, { question, reply: { text: result.text }, model: result.model }]);
@@ -87,29 +87,29 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
           id="task-assistant"
           aria-labelledby="task-assistant-title"
           onKeyDown={(event) => { if (event.key === 'Escape') close(); }}
-          className="absolute bottom-14 right-0 flex h-[32rem] max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-96"
+          className="absolute bottom-16 right-0 flex h-[32rem] max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] origin-bottom-right animate-scale-in flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 sm:w-96"
         >
-          <header className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <h2 id="task-assistant-title" className="text-sm font-semibold text-slate-900">ผู้ช่วยจัดการงาน</h2>
-            <button type="button" onClick={close} aria-label="ปิดแชต" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100">
+          <header className="relative flex items-center justify-between bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-500 px-4 py-3.5 text-white">
+            <h2 id="task-assistant-title" className="flex items-center gap-2 text-sm font-bold tracking-tight text-white before:h-2 before:w-2 before:rounded-full before:bg-emerald-300 before:shadow-[0_0_0_3px_rgb(255_255_255/0.25)] before:content-['']">ผู้ช่วยจัดการงาน</h2>
+            <button type="button" onClick={close} aria-label="ปิดแชต" className="rounded-xl p-2 text-white/80 transition hover:rotate-90 hover:bg-white/15 hover:text-white">
               <X className="h-4 w-4" />
             </button>
           </header>
-          <div ref={historyRef} role="log" aria-label="บทสนทนา" className="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
-            <p className="text-slate-600">ถามเรื่องกำหนดส่ง สถานะงาน หรือให้ช่วยจัดลำดับงานได้เลย</p>
+          <div ref={historyRef} role="log" aria-label="บทสนทนา" className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-slate-50/80 to-white p-4 text-sm">
+            <p className="rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2.5 text-slate-600 shadow-sm">ถามเรื่องกำหนดส่ง สถานะงาน หรือให้ช่วยจัดลำดับงานได้เลย</p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((question) => (
                 <button key={question} type="button" disabled={isLoading} onClick={() => ask(question)}
-                  className="rounded-full border border-indigo-100 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-50">
+                  className="rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50 disabled:opacity-50">
                   {question}
                 </button>
               ))}
             </div>
             {messages.map(({ question, reply, model }, index) => (
-              <div key={index} className="space-y-2">
-                <p className="ml-auto w-fit max-w-[90%] break-words rounded-xl bg-indigo-600 px-3 py-2 text-white">{question}</p>
-                <div className="rounded-xl bg-slate-50 p-3 text-slate-800">
-                  <p className="mb-1 text-xs text-slate-500">{model ?? 'Gemini ใช้งานไม่ได้ · คำตอบจากกฎในแอป'}</p>
+              <div key={index} className="animate-fade-up space-y-2">
+                <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-white shadow-md shadow-indigo-600/20">{question}</p>
+                <div className="mr-6 rounded-2xl rounded-tl-md border border-slate-100 bg-white p-3.5 text-slate-800 shadow-sm">
+                  <p className="mb-1.5 text-[11px] font-medium text-slate-400">{model ?? 'AI ใช้งานไม่ได้ · คำตอบจากกฎในแอป'}</p>
                   <p className="whitespace-pre-line break-words">{reply.text}</p>
                   {!!reply.tasks?.length && (
                     <ol className="mt-2 space-y-1">
@@ -119,7 +119,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
                         return (
                           <li key={id}>
                             <button type="button" onClick={() => { close(); onOpenTaskDetail(id); }}
-                              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-left hover:border-indigo-300">
+                              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-left transition hover:border-indigo-300 hover:bg-indigo-50/50 hover:shadow-sm">
                               <span className="block break-words font-medium text-indigo-800">{task.title}</span>
                               <span className="text-xs text-slate-600">
                                 {getThaiStatusName(task.status)} · {task.dueDate ? formatThaiDateShort(task.dueDate) : 'ยังไม่มีกำหนดส่ง'}
@@ -134,19 +134,19 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
               </div>
             ))}
             {pendingQuestion && (
-              <div className="space-y-2">
-                <p className="ml-auto w-fit max-w-[90%] break-words rounded-xl bg-indigo-600 px-3 py-2 text-white">{pendingQuestion}</p>
-                <p className="text-slate-500">Gemini กำลังตอบ…</p>
+              <div className="animate-fade-up space-y-2">
+                <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-white shadow-md shadow-indigo-600/20">{pendingQuestion}</p>
+                <p className="w-fit animate-pulse rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2 text-slate-500 shadow-sm">AI กำลังตอบ…</p>
               </div>
             )}
           </div>
-          <form className="flex gap-2 border-t border-slate-100 p-3" onSubmit={(event) => { event.preventDefault(); ask(draft); }}>
+          <form className="flex gap-2 border-t border-slate-100 bg-white p-3" onSubmit={(event) => { event.preventDefault(); ask(draft); }}>
             <input ref={inputRef} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={300}
               disabled={isLoading} placeholder={isLoading ? 'กำลังโหลดงาน…' : 'พิมพ์คำถามเกี่ยวกับงาน'}
               aria-label="คำถามเกี่ยวกับงาน"
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500" />
+              className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100" />
             <button type="submit" disabled={isLoading || !!pendingQuestion || !draft.trim()} aria-label="ส่งคำถาม"
-              className="rounded-lg bg-indigo-600 px-3 text-white hover:bg-indigo-700 disabled:opacity-40">
+              className="flex w-11 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-40 disabled:shadow-none">
               <Send className="h-4 w-4" />
             </button>
           </form>
@@ -154,7 +154,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
       )}
       <button ref={toggleRef} type="button" aria-expanded={open} aria-controls={open ? 'task-assistant' : undefined}
         onClick={() => open ? close() : setOpen(true)}
-        className="flex items-center gap-2 rounded-full bg-indigo-600 px-4 py-3 text-sm font-medium text-white shadow-lg hover:bg-indigo-700">
+        className="flex items-center gap-2 rounded-full bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-glow ring-4 ring-white/70 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/40">
         <MessageCircle className="h-5 w-5" />
         ผู้ช่วยงาน
       </button>

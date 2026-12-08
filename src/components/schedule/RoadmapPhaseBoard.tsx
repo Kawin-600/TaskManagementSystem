@@ -85,16 +85,16 @@ export function RoadmapPhaseBoard({
           setDragOverKey(null);
         }}
         onClick={() => manageable && onMilestoneClick(m)}
-        className={`rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm transition ${
+        className={`rounded-xl border border-slate-200/80 bg-white p-3 text-xs shadow-sm transition ${
           manageable
-            ? 'cursor-grab hover:border-indigo-300 hover:shadow active:cursor-grabbing'
+            ? 'cursor-grab hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-card-hover active:cursor-grabbing'
             : ''
-        } ${draggedId === m.id ? 'opacity-50' : ''}`}
+        } ${draggedId === m.id ? 'rotate-1 opacity-50' : ''}`}
       >
         <div className="flex items-start justify-between gap-2">
           <p className="font-bold leading-snug text-slate-800">{m.title}</p>
           <span
-            className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${styles.badge}`}
+            className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${styles.badge}`}
           >
             {MILESTONE_STATUS_LABELS[status]}
           </span>
@@ -104,7 +104,7 @@ export function RoadmapPhaseBoard({
           {formatThaiDateShort(m.startDate)} – {formatThaiDateShort(m.endDate)}
         </p>
         <div className="mt-2 flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100 shadow-inner">
             <div className={`h-full rounded-full ${styles.dot}`} style={{ width: `${m.progress}%` }} />
           </div>
           <span className="w-9 text-right font-bold text-slate-700">{m.progress}%</span>
@@ -117,7 +117,7 @@ export function RoadmapPhaseBoard({
   };
 
   return (
-    <div className="space-y-6 p-4">
+    <div className="space-y-8 p-4 md:p-5">
       {sections.map(({ project, projectMilestones, unassignedMilestones, phases, phaseCount }) => {
         const manageable = canManageProject(project.id);
         const dropProps = (phase: number | null, key: string) =>
@@ -134,31 +134,31 @@ export function RoadmapPhaseBoard({
 
         return (
           <section key={project.id} aria-label={project.name}>
-            <div className="mb-3 flex items-center gap-2 text-sm">
+            <div className="mb-3 flex items-center gap-2.5 text-sm">
               <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                className="h-3 w-3 shrink-0 rounded-full shadow-sm ring-2 ring-white"
                 style={{ backgroundColor: project.color }}
               />
               <h4 className="min-w-0 truncate font-bold text-slate-800">{project.name}</h4>
-              <span className="text-xs font-bold text-indigo-600">
+              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-bold text-indigo-600 ring-1 ring-indigo-100">
                 {getProjectProgress(projectMilestones)}%
               </span>
             </div>
 
-            <div className="flex items-stretch gap-4 overflow-x-auto pb-2">
+            <div className="flex items-stretch gap-4 overflow-x-auto pb-3">
               {(manageable || unassignedMilestones.length > 0) && (
                 <div
                   data-testid={`phase-col-${project.id}-unassigned`}
                   {...dropProps(null, `${project.id}-unassigned`)}
                   className={`flex w-72 shrink-0 flex-col rounded-2xl border p-3 transition ${
                     dragOverKey === `${project.id}-unassigned`
-                      ? 'border-indigo-400 bg-indigo-50'
-                      : 'border-dashed border-slate-300 bg-slate-50'
+                      ? 'border-indigo-400 bg-indigo-50/80 shadow-glow'
+                      : 'border-dashed border-slate-300 bg-slate-50/70'
                   }`}
                 >
-                  <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
+                  <div className="mb-3 flex items-center justify-between border-b border-slate-200/70 px-0.5 pb-2.5">
                     <span className="text-sm font-bold text-slate-700">ยังไม่จัด Phase</span>
-                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 shadow-sm ring-1 ring-slate-200">
                       {unassignedMilestones.length}
                     </span>
                   </div>
@@ -178,14 +178,14 @@ export function RoadmapPhaseBoard({
                     {...dropProps(phase, key)}
                     className={`flex w-72 shrink-0 flex-col rounded-2xl border p-3 transition ${
                       dragOverKey === key
-                        ? 'border-indigo-400 bg-indigo-50'
-                        : 'border-slate-200 bg-slate-50'
+                        ? 'border-indigo-400 bg-indigo-50/80 shadow-glow'
+                        : 'border-slate-200/70 bg-gradient-to-b from-slate-50 to-slate-100/50'
                     }`}
                   >
-                    <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2">
-                      <span className="text-sm font-bold text-slate-800">Phase {phase}</span>
+                    <div className="mb-3 flex items-center justify-between border-b border-slate-200/70 px-0.5 pb-2.5">
+                      <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-800"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 ring-4 ring-indigo-100" />Phase {phase}</span>
                       <div className="flex items-center gap-1.5">
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 shadow-sm ring-1 ring-slate-200">
                           {phaseMilestones.length}
                         </span>
                         {manageable && (
@@ -193,7 +193,7 @@ export function RoadmapPhaseBoard({
                             type="button"
                             aria-label={`เพิ่ม Milestone ใน Phase ${phase} ของ ${project.name}`}
                             onClick={() => onAddInPhase(project.id, phase)}
-                            className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-indigo-700"
+                            className="rounded-lg p-1 text-slate-500 transition hover:bg-white hover:text-indigo-700 hover:shadow-sm"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -203,9 +203,9 @@ export function RoadmapPhaseBoard({
 
                     <div
                       data-testid={`phase-group-${project.id}-${phase}`}
-                      className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                      className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-card"
                     >
-                      <div className="border-b border-slate-100 p-3">
+                      <div className="border-b border-slate-100 bg-gradient-to-r from-indigo-50/50 to-transparent p-3">
                         <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold">
                           <span className="text-slate-500">ความคืบหน้า Phase {phase}</span>
                           <span
@@ -215,9 +215,9 @@ export function RoadmapPhaseBoard({
                             {phaseProgress}%
                           </span>
                         </div>
-                        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-2 overflow-hidden rounded-full bg-slate-100 shadow-inner">
                           <div
-                            className="h-full rounded-full bg-indigo-500 transition-all"
+                            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-500"
                             style={{ width: `${phaseProgress}%` }}
                           />
                         </div>
@@ -248,14 +248,14 @@ export function RoadmapPhaseBoard({
                               onClick={() => manageable && onMilestoneClick(m)}
                               className={`p-3 text-xs transition ${
                                 manageable
-                                  ? 'cursor-grab hover:bg-indigo-50 active:cursor-grabbing'
+                                  ? 'cursor-grab hover:bg-indigo-50/60 active:cursor-grabbing'
                                   : ''
                               } ${draggedId === m.id ? 'opacity-50' : ''}`}
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <p className="font-bold leading-snug text-slate-800">{m.title}</p>
                                 <span
-                                  className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${styles.badge}`}
+                                  className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${styles.badge}`}
                                 >
                                   {MILESTONE_STATUS_LABELS[status]}
                                 </span>
@@ -280,16 +280,16 @@ export function RoadmapPhaseBoard({
                 <div
                   data-testid={`phase-col-${project.id}-new`}
                   {...dropProps(phaseCount + 1, `${project.id}-new`)}
-                  className={`flex w-56 shrink-0 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center text-xs transition ${
+                  className={`flex w-56 shrink-0 flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-4 text-center text-xs transition ${
                     dragOverKey === `${project.id}-new`
-                      ? 'border-indigo-400 bg-indigo-50 text-indigo-700'
-                      : 'border-slate-200 text-slate-500'
+                      ? 'border-indigo-400 bg-indigo-50/80 text-indigo-700 shadow-glow'
+                      : 'border-slate-200 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50/30'
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => onAddInPhase(project.id, phaseCount + 1)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 hover:text-indigo-700"
+                    className="btn-secondary px-3 text-xs hover:border-indigo-200 hover:text-indigo-700"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     เพิ่ม Phase {phaseCount + 1}

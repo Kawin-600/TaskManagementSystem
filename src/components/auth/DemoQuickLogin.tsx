@@ -60,7 +60,7 @@ export function DemoQuickLogin({ users, isSubmitting, onQuickLogin }: DemoQuickL
               type="button"
               disabled={isSubmitting}
               onClick={() => onQuickLogin(sample?.id ?? DEMO_EXECUTIVE_USER_ID)}
-              className={`flex flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-xs font-semibold transition-all disabled:opacity-50 ${style}`}
+              className={`flex flex-col items-center gap-1 rounded-2xl border px-2 py-3 text-xs font-semibold shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:opacity-50 ${style}`}
             >
               <Icon className="h-4 w-4" />
               <span>{label}</span>

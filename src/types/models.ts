@@ -20,6 +20,8 @@ export interface Project {
   color: string;
   supervisorId: string;
   memberIds: string[];
+  sourceSheetUrl?: string;
+  completedSince?: string;
 }
 
 export interface TaskComment {
@@ -47,6 +49,8 @@ export interface Task {
   createdAt: string;
   comments: TaskComment[];
   collaboratorDetails?: Record<string, string>;
+  /** The Owner cell as written in the source sheet, kept so people without a TaskFlow account still show. */
+  sheetOwner?: string;
 }
 
 export interface CreateTaskInput {
@@ -108,12 +112,14 @@ export interface ImportProjectTaskInput {
 export interface ImportProjectInput {
   name: string;
   tasks: ImportProjectTaskInput[];
+  sourceSheetUrl?: string;
 }
 
 export interface ImportProjectsInput {
   projects: ImportProjectInput[];
   supervisorId: string;
   sourceName: string;
+  syncSheets?: boolean;
 }
 
 export interface ImportProjectsResult {
