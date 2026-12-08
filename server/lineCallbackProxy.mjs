@@ -1,4 +1,5 @@
-// Expose only the LINE OAuth callback and signed LINE webhook through the tunnel.
+// Expose only the LINE OAuth callback and the signed LINE and Facebook webhooks through the tunnel.
+// Never add settings or admin paths: the proxy makes every request look local to the app.
 import http from 'node:http';
 
 const callback = '/api/task-notifications/line/callback';
@@ -8,7 +9,8 @@ const listenHost = process.env.LINE_PROXY_LISTEN_HOST || '127.0.0.1';
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const isCallback = req.method === 'GET' && url.pathname === callback;
-  const isWebhook = req.method === 'POST' && url.pathname === '/api/line/webhook';
+  const isWebhook = (req.method === 'POST' && url.pathname === '/api/line/webhook') ||
+    ((req.method === 'POST' || req.method === 'GET') && url.pathname === '/api/facebook/webhook');
   if (!isCallback && !isWebhook) {
     res.writeHead(404, { 'Cache-Control': 'no-store' });
     res.end();
