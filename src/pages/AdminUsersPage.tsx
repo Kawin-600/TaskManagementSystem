@@ -103,7 +103,14 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
                   <AvatarCircle avatar={u.avatar} color={u.color} size="md" />
                   <div>
                     <p className="text-sm font-semibold text-slate-800 transition-colors group-hover:text-indigo-700">{u.name}</p>
-                    <p className="text-xs text-slate-400">{u.email}</p>
+                    <p className="text-xs text-slate-400">
+                      {u.email}
+                      {u.inviteCode && (
+                        <span className="ml-2 font-mono text-slate-400" title="Invite ID ถาวรของผู้ใช้">
+                          · {u.inviteCode}
+                        </span>
+                      )}
+                    </p>
                   </div>
                 </div>
 

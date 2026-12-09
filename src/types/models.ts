@@ -7,6 +7,7 @@ export interface User {
   name: string;
   excelAlias?: string;
   email: string;
+  inviteCode?: string;
   password?: string;
   passwordHash?: string;
   role: UserRole;
@@ -134,6 +135,7 @@ export interface CreateUserInput {
   passwordHash?: string;
   name: string;
   email: string;
+  inviteCode?: string;
   role: UserRole;
   password?: string;
 }

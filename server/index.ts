@@ -60,18 +60,34 @@ app.get('/api/workspace-version', async (_req, res) => {
 });
 // Email self-registration, invite ID generator, and server-side login.
 const db = client.db(process.env.MONGODB_DB || 'taskflow');
-const emailService = createEmailService(emailConfigFromEnv(process.env));
-const inviteStore = new MongoInviteCodeStore(db);
-await inviteStore.initialize();
-const inviteService = createInviteCodeService({ store: inviteStore, emailService });
-const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
-
 const findUserByEmail = async (email: string): Promise<User | null> => {
   const loaded = await store.load();
   const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
   return users.find((u) => u.email?.toLowerCase() === email.toLowerCase()) ?? null;
 };
-app.use(inviteRouter({ inviteService }));
+const isInviteCodeUsedByUser = async (code: string): Promise<boolean> => {
+  const loaded = await store.load();
+  const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
+  const normalized = code.trim().toUpperCase();
+  return users.some((u) => u.inviteCode?.toUpperCase() === normalized);
+};
+const emailService = createEmailService(emailConfigFromEnv(process.env));
+const inviteStore = new MongoInviteCodeStore(db);
+await inviteStore.initialize();
+const inviteService = createInviteCodeService({
+  store: inviteStore,
+  emailService,
+  findUserByEmail,
+  isInviteCodeUsedByUser,
+});
+const requireInviteCode = String(process.env.REQUIRE_INVITE_CODE ?? '').trim().toLowerCase() === 'true';
+const requireAdmin = async (userId: string): Promise<boolean> => {
+  const loaded = await store.load();
+  const users = (loaded[STORAGE_KEYS.users] ?? []) as User[];
+  const user = users.find((u) => u.id === userId);
+  return user?.role === 'admin';
+};
+app.use(inviteRouter({ inviteService, requireAdmin }));
 app.use(authRouter({
   registration: createRegistration({
     findUserByEmail,

@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '../config/appConfig';
 import type { UserRole } from '../types/models';
 
 export type InviteStatus = 'pending' | 'used' | 'revoked' | 'expired';
@@ -42,6 +43,22 @@ async function parseJson<T>(res: Response): Promise<T> {
   return data;
 }
 
+function getAdminHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra ?? {}) };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.session);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { userId?: unknown };
+      if (typeof parsed.userId === 'string' && parsed.userId) {
+        headers['X-TaskFlow-User-Id'] = parsed.userId;
+      }
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return headers;
+}
+
 export const inviteService = {
   async listInvites(params?: { status?: string; search?: string }): Promise<{
     emailMode: EmailProviderMode;
@@ -51,7 +68,9 @@ export const inviteService = {
     if (params?.status && params.status !== 'all') query.set('status', params.status);
     if (params?.search?.trim()) query.set('search', params.search.trim());
     const qs = query.toString();
-    const res = await fetch(`/api/admin/invites${qs ? `?${qs}` : ''}`);
+    const res = await fetch(`/api/admin/invites${qs ? `?${qs}` : ''}`, {
+      headers: getAdminHeaders(),
+    });
     return parseJson(res);
   },
 
@@ -64,7 +83,7 @@ export const inviteService = {
   }): Promise<{ invite: InviteRecordView; emailError?: string }> {
     const res = await fetch('/api/admin/invites', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(input),
     });
     return parseJson(res);
@@ -73,6 +92,7 @@ export const inviteService = {
   async resendInvite(code: string): Promise<{ invite: InviteRecordView; emailError?: string }> {
     const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/resend`, {
       method: 'POST',
+      headers: getAdminHeaders(),
     });
     return parseJson(res);
   },
@@ -80,6 +100,7 @@ export const inviteService = {
   async revokeInvite(code: string): Promise<{ invite: InviteRecordView }> {
     const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}/revoke`, {
       method: 'POST',
+      headers: getAdminHeaders(),
     });
     return parseJson(res);
   },
@@ -87,6 +108,7 @@ export const inviteService = {
   async deleteInvite(code: string): Promise<{ deleted: boolean }> {
     const res = await fetch(`/api/admin/invites/${encodeURIComponent(code)}`, {
       method: 'DELETE',
+      headers: getAdminHeaders(),
     });
     return parseJson(res);
   },

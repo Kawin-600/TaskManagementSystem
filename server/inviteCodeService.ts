@@ -53,6 +53,8 @@ export function computeEffectiveStatus(record: InviteCodeRecord, nowMs = Date.no
 export function createInviteCodeService(deps: {
   store: InviteCodeStore;
   emailService: EmailService;
+  findUserByEmail?: (email: string) => Promise<{ id: string } | null>;
+  isInviteCodeUsedByUser?: (code: string) => Promise<boolean>;
   now?: () => Date;
 }) {
   const getNow = deps.now ?? (() => new Date());
@@ -78,6 +80,10 @@ export function createInviteCodeService(deps: {
       const email = String(input.email ?? '').trim().toLowerCase();
       if (!EMAIL_RE.test(email)) {
         throw new InviteError(400, 'รูปแบบอีเมลไม่ถูกต้อง');
+      }
+
+      if (deps.findUserByEmail && (await deps.findUserByEmail(email))) {
+        throw new InviteError(409, 'อีเมลนี้สมัครสมาชิกอยู่ในระบบแล้ว ไม่สามารถส่งคำเชิญซ้ำได้');
       }
 
       const roleRaw = String(input.role ?? 'staff').trim().toLowerCase() as UserRole;
@@ -109,7 +115,10 @@ export function createInviteCodeService(deps: {
       for (let attempt = 0; attempt < 5; attempt++) {
         const candidate = generateInviteCode('ID');
         const existing = await deps.store.findByCode(candidate);
-        if (!existing) {
+        const usedByUser = deps.isInviteCodeUsedByUser
+          ? await deps.isInviteCodeUsedByUser(candidate)
+          : false;
+        if (!existing && !usedByUser) {
           code = candidate;
           break;
         }
