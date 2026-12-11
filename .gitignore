@@ -10,3 +10,5 @@ dist/
 cloudflared.exe
 .line-tunnel.log
 .line-tunnel-status/
+.crewmux/
+.claude/
