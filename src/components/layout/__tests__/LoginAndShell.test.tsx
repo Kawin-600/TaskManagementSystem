@@ -287,4 +287,42 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
       expect(screen.getByTestId('location-display')).toHaveTextContent('/projects'),
     );
   });
+
+  it('exposes /register link, autocomplete hints, password visibility toggle, and error a11y attributes on /login', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'รหัสผ่านไม่ถูกต้อง' }), { status: 401 })),
+    );
+    const user = userEvent.setup();
+    renderApp(['/login']);
+
+    const emailInput = await screen.findByLabelText(/อีเมล/i);
+    const passInput = screen.getByLabelText(/^รหัสผ่าน/);
+    expect(emailInput).toHaveAttribute('autocomplete', 'email');
+    expect(passInput).toHaveAttribute('autocomplete', 'current-password');
+    expect(emailInput).toHaveAttribute('aria-invalid', 'false');
+    expect(passInput).toHaveAttribute('aria-invalid', 'false');
+
+    const registerLink = screen.getByRole('link', { name: /สมัครสมาชิก/ });
+    expect(registerLink).toHaveAttribute('href', '/register');
+
+    const toggleBtn = screen.getByRole('button', { name: 'แสดงรหัสผ่าน' });
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(passInput).toHaveAttribute('type', 'password');
+    await user.click(toggleBtn);
+    expect(screen.getByRole('button', { name: 'ซ่อนรหัสผ่าน' })).toHaveAttribute('aria-pressed', 'true');
+    expect(passInput).toHaveAttribute('type', 'text');
+
+    await user.type(emailInput, 'kittipong@taskflow.local');
+    await user.type(passInput, 'wrongpass');
+    await user.click(screen.getByRole('button', { name: /^เข้าสู่ระบบ$/ }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/รหัสผ่านไม่ถูกต้อง/);
+    expect(alert.id).toBeTruthy();
+    expect(passInput).toHaveAttribute('aria-invalid', 'true');
+    expect(passInput).toHaveAttribute('aria-describedby', alert.id);
+
+    vi.unstubAllGlobals();
+  });
 });
