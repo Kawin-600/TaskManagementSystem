@@ -22,7 +22,10 @@ import { runToolLoop, type ToolDef } from './aiToolLoop';
 import { aiConfigFromEnv, askAi, chatComplete } from './aiClient';
 import type { SheetTaskRow } from './sheetGrid';
 
-export function taskNotifications(env: Record<string, string>, options: { groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {}): Plugin {
+import { approvalPages } from './sheetApprovalInbox';
+import type { MongoChatStore } from './mongoChatStore';
+
+export function taskNotifications(env: Record<string, string | undefined>, options: { approvals?: import('./sheetApprovalInbox').ApprovalInbox; checklist?: import('./checklist').Checklist; groupAssistant?: boolean; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]>; chatStore?: MongoChatStore } = {}): Plugin {
   const { TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHAT_IDS, LINE_CHANNEL_ACCESS_TOKEN, LINE_LOGIN_CHANNEL_ID, LINE_LOGIN_CHANNEL_SECRET, LINE_LOGIN_CALLBACK_URL } = env;
   const personalChats = new Map<string, string>();
   /** The configured AI provider (null: AI off). */
@@ -36,6 +39,15 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   const envGroupIds = new Set((env.TELEGRAM_AI_GROUP_IDS ?? '').split(',').map((id) => id.trim()).filter((id) => /^-\d+$/.test(id)));
   /** Connected groups: name and linked TaskFlow project ids. Env groups are always present. */
   const groups = new Map<string, GroupConfig>([...envGroupIds].map((id) => [id, { name: '', projectIds: [] }]));
+  options.checklist?.register('telegram', async id => { await loadGroups(); return groups.has(id); }, linkedUser, id => ({
+    name: groups.get(id)?.name, projectIds: groups.get(id)?.projectIds ?? [],
+    members: groupMembers.list(id).filter(m=>!m.isBot).map(m=>({id:String(m.id),name:m.name,username:m.username})),
+  }), async (chat,id)=>{
+    const group=groups.get(chat);
+    if(!group)throw Error('group removed');
+    if(!group.projectIds.includes(id))group.projectIds=[...group.projectIds,id];
+    await saveGroups();
+  });
   const groupNamesRequested = new Set<string>();
   function refreshGroupNames() {
     if (!TELEGRAM_BOT_TOKEN) return;
@@ -88,7 +100,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
    * Telegram chat id → TaskFlow display name for every personally linked account (one directory scan).
    * A chat linked to more than one TaskFlow user is left out, like `linkedUser`.
    */
-  async function linkedTaskflowNames(snapshot?: Record<string, unknown>): Promise<Map<number, string>> {
+  async function telegramLinks() {
     const usersByChat = new Map<string, Set<string>>();
     const add = (chatId: string, userId: string) => usersByChat.set(chatId, (usersByChat.get(chatId) ?? new Set()).add(userId));
     for (const [userId, chatId] of personalChats) add(chatId, userId);
@@ -101,12 +113,16 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         } catch { /* Ignore an unavailable or invalid account file. */ }
       }
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const links=new Map<string,string>();
+    for(const [id,ids] of usersByChat) if(ids.size===1 && /^[1-9]\d{0,15}$/.test(id)) links.set(id,[...ids][0]);
+    return links;
+  }
+  async function linkedTaskflowNames(snapshot?: Record<string, unknown>): Promise<Map<number, string>> {
     const workspace = snapshot ?? (options.loadWorkspace ? await options.loadWorkspace() : {});
     const users = Array.isArray(workspace[STORAGE_KEYS.users]) ? workspace[STORAGE_KEYS.users] as User[] : [];
     const names = new Map<number, string>();
-    for (const [chatId, userIds] of usersByChat) {
-      if (userIds.size !== 1) continue;
-      const name = users.find((user) => user.id === [...userIds][0])?.name;
+    for (const [chatId, userId] of await telegramLinks()) {
+      const name = users.find((user) => user.id === userId)?.name;
       if (name && /^[1-9]\d{0,15}$/.test(chatId)) names.set(Number(chatId), name);
     }
     return names;
@@ -118,23 +134,32 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   }
   /** Sends sheet-update text as plain text (chat and sheet content must not be read as markup); the first chunk replies to the asker. */
   async function sendPlain(chatId: number, text: string, replyTo: number) {
+    const ids:string[]=[];
     for (const [index, chunk] of splitTelegramText(text).entries()) {
-      await api('sendMessage', { chat_id: chatId, text: chunk, ...(index === 0 ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) }).catch(() => {});
+      const sent=await api('sendMessage', { chat_id: chatId, text: chunk, ...(index === 0 ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}) }).catch(() => {});
+      if(sent?.message_id) ids.push(String(sent.message_id));
     }
+    return ids;
   }
   async function summarizeGroup(message: any, sender: number) {
     const chatId = String(message.chat.id);
     const config = groups.get(chatId);
-    const text = await options.sheetUpdates!.summarize({
+    const context = {
       key: `telegram:${chatId}`, groupName: config?.name ?? '', projectIds: [...(config?.projectIds ?? [])],
       requester: { platformUserId: String(sender), taskflowUserId: await linkedUser(String(sender)) },
-    });
-    if (groups.has(chatId)) await sendPlain(message.chat.id, text, message.message_id);
+    };
+    const text = await options.checklist?.summary('telegram',chatId,context,options.sheetUpdates!) ??
+      await options.sheetUpdates!.summarize(context);
+    if (groups.has(chatId)) {
+      const ids=await sendPlain(message.chat.id,text,message.message_id);
+      options.checklist?.bindSummary?.(context.key,text,ids,context.requester.taskflowUserId);
+    }
   }
   /** Bumped whenever a group's links or identity change; an answer started under an older epoch is dropped. */
   const groupEpochs = new Map<string, number>();
   /** Forgets a group's conversation and invalidates answers that are still being written. */
   function resetGroupConversation(chatId: string) {
+    options.checklist?.forget('telegram',chatId);
     groupHistory.clear(chatId);
     groupEpochs.set(chatId, (groupEpochs.get(chatId) ?? 0) + 1);
   }
@@ -328,17 +353,35 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
     }
     return botUsername;
   }
+  if(TELEGRAM_BOT_TOKEN) options.approvals?.register('telegram',{
+    links:telegramLinks,
+    async send(id,card) {
+      if(!/^[1-9]\d*$/.test(id)) throw Error('private Telegram chat required');
+      for(const page of approvalPages(card,3500)) {
+        const inline_keyboard=page.buttons.map(b=>[{text:b.label,...(b.url?{url:b.url}:{callback_data:b.data})}]);
+        await api('sendMessage',{chat_id:id,text:page.text,...(inline_keyboard.length?{reply_markup:{inline_keyboard}}:{})});
+      }
+    },
+  });
   async function answerMessage(message: any) {
     if (message?.from?.is_bot || typeof message?.text !== 'string') return;
     const isPrivate = message.chat?.type === 'private';
     if (!isPrivate && (!['group', 'supergroup'].includes(message.chat?.type) || !groups.has(String(message.chat.id)))) return;
+    if(isPrivate && message.from?.id===message.chat.id &&
+        await options.approvals?.handle('telegram',String(message.chat.id),message.text)) return;
+    const combinedPlan = !isPrivate && options.sheetUpdates && /^\/plan(?:@\w+)?$/i.test(message.text.trim());
+    if (!combinedPlan && options.checklist && Number.isSafeInteger(message.from?.id) && await options.checklist({
+      platform: 'telegram', messageId:String(message.message_id??''), quoted:String(message.reply_to_message?.message_id??''), sender: String(message.from.id), group: !isPrivate, chat: String(message.chat.id),
+      text: message.text, speaker: message.from.first_name || 'สมาชิก',
+      link: () => linkedUser(String(message.from.id)),
+    })) return;
     if (!isPrivate) {
-      const command = (options.sheetUpdates ? /^\/(clearai|members|summary)(?:@(\w+))?\s*$/i : /^\/(clearai|members)(?:@(\w+))?\s*$/i).exec(message.text.trim());
+      const command = (options.sheetUpdates ? /^\/(clearai|members|plan)(?:@(\w+))?\s*$/i : /^\/(clearai|members)(?:@(\w+))?\s*$/i).exec(message.text.trim());
       if (command) {
         // `/members@OtherBot` is meant for another bot in the group.
         if (command[2] && (await botIdentity()).toLowerCase() !== command[2].toLowerCase()) return;
         const chatId = String(message.chat.id);
-        if (command[1].toLowerCase() === 'summary') {
+        if (command[1].toLowerCase() === 'plan') {
           const sender = message.from?.id;
           if (!Number.isSafeInteger(sender) || sender <= 0) return;
           try { await summarizeGroup(message, sender); } catch {
@@ -449,11 +492,18 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
   async function receiveUpdates() {
     if (polling) return polling;
     polling = (async () => {
-      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'chat_member'] });
+      const updates = await api('getUpdates', { offset, timeout: 0, allowed_updates: ['message', 'chat_member', 'callback_query'] });
       await loadGroups();
       await loadMembers();
       for (const update of updates) {
         offset = Math.max(offset, update.update_id + 1);
+        const callback=update.callback_query;
+        if(callback && typeof callback.data==='string' && callback.data.startsWith('ap:')) {
+          await api('answerCallbackQuery',{callback_query_id:callback.id}).catch(()=>{});
+          if(callback.message?.chat?.type==='private' && callback.from?.id===callback.message.chat.id)
+            enqueueAnswer({chat:callback.message.chat,from:callback.from,text:callback.data});
+          continue;
+        }
         const message = update.message;
         if (options.groupAssistant && Number.isSafeInteger(message?.migrate_to_chat_id) && message.migrate_to_chat_id < 0) {
           await migrateGroup(String(message.chat?.id), String(message.migrate_to_chat_id));
@@ -551,7 +601,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
       const request = linePending.get(state);
       linePending.delete(state);
       const code = url.searchParams.get('code');
-      if (!request || request.expires < Date.now() || !code || !LINE_LOGIN_CALLBACK_URL) return reply(400);
+      if (!request || request.expires < Date.now() || !code || !LINE_LOGIN_CALLBACK_URL || !LINE_LOGIN_CHANNEL_ID || !LINE_LOGIN_CHANNEL_SECRET) return reply(400);
       try {
         const tokenResponse = await fetch('https://api.line.me/oauth2/v2.1/token', {
           method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -618,7 +668,7 @@ export function taskNotifications(env: Record<string, string>, options: { groupA
         pending: [...linePending.values()].some((value) => value.path === linePath && value.expires > Date.now()),
         qrReady: Boolean(LINE_LOGIN_CALLBACK_URL?.startsWith('https://')) });
       if (payload?.action === 'connect') {
-        if (!ready) return reply(503);
+        if (!ready || !LINE_LOGIN_CHANNEL_ID || !LINE_LOGIN_CALLBACK_URL) return reply(503);
         for (const [key, value] of linePending) if (value.expires < Date.now() || value.path === linePath) linePending.delete(key);
         const state = randomBytes(24).toString('base64url');
         const nonce = randomBytes(24).toString('base64url');

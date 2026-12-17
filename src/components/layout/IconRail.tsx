@@ -2,7 +2,7 @@ import { participatesInTask } from '../../domain/rbac';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Layers,
+  ListChecks, ClipboardList, Layers,
   LayoutDashboard,
   CheckSquare,
   FolderKanban,
@@ -48,6 +48,7 @@ export function IconRail({ onNavigate }: IconRailProps) {
 
   const navItems = [
     { to: '/', label: 'แดชบอร์ด', Icon: LayoutDashboard, match: (p: string) => p === '/' },
+    { to: '/checklist', label: 'Checklist', Icon: ListChecks, match: (p: string) => p === '/checklist' },
     {
       to: '/my-tasks',
       label: 'งานของฉัน',
@@ -75,6 +76,7 @@ export function IconRail({ onNavigate }: IconRailProps) {
     },
   ];
 
+  if (['admin','supervisor'].includes(currentUser.role)) navItems.splice(3,0,{to:'/drafts',label:'โครงการรอตรวจ',Icon:ClipboardList,match:p=>p==='/drafts'});
   if (canManageUsers(currentUser)) {
     navItems.push({
       to: '/admin/users',
@@ -111,6 +113,7 @@ export function IconRail({ onNavigate }: IconRailProps) {
             return (
               <Link
                 key={to}
+                reloadDocument={to==='/drafts'}
                 to={to}
                 onClick={onNavigate}
                 title={label}

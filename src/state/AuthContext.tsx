@@ -72,6 +72,7 @@ export function AuthProvider({
   );
 
   const logout = useCallback(async () => {
+    await fetch('/api/draft-editor',{method:'POST',headers:{'Content-Type':'application/json','X-TaskFlow':'draft'},body:JSON.stringify({op:'logout'})}).catch(()=>{});
     await authService.logout();
     setCurrentUser(null);
   }, [authService]);

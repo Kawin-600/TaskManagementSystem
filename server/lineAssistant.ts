@@ -1,3 +1,5 @@
+import { splitLineText } from './lineGroupChat';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -11,15 +13,25 @@ import type { SheetTaskRow } from './sheetGrid';
 import { runToolLoop, type ToolDef } from './aiToolLoop';
 import { aiConfigFromEnv, askAi, chatComplete } from './aiClient';
 import { personalTaskContext } from './personalContext';
+import { approvalPages } from './sheetApprovalInbox';
+import type { MongoChatStore } from './mongoChatStore';
 
-/** LINE user id → TaskFlow user id from the saved `*.line.json` files; a LINE id linked to more than one TaskFlow user is left out. */
-export async function readLineLinks(storageDir: string): Promise<Map<string, string>> {
-  let files: string[];
-  try { files = await readdir(storageDir); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
-    throw error;
-  }
+/** LINE user id → TaskFlow user id from MongoDB (if configured) and saved `*.line.json` files; a LINE id linked to more than one TaskFlow user is left out. */
+export async function readLineLinks(storageDir: string, chatStore?: MongoChatStore): Promise<Map<string, string>> {
   const matches = new Map<string, Set<string>>();
+  if (chatStore) {
+    const records = await chatStore.listChatLinks('line');
+    for (const r of records) {
+      if (!/^U[0-9a-f]{32}$/.test(r.externalId)) continue;
+      const users = matches.get(r.externalId) ?? new Set<string>();
+      users.add(r.userId);
+      matches.set(r.externalId, users);
+    }
+  }
+  let files: string[] = [];
+  try { files = await readdir(storageDir); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   for (const file of files) {
     if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.[a-f0-9]+\.line\.json$/.test(file)) continue;
     try {
@@ -37,7 +49,7 @@ export async function readLineLinks(storageDir: string): Promise<Map<string, str
 
 export function lineAssistant(
   env: Record<string, string | undefined>,
-  options: { loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]> } = {},
+  options: { lineTools?: import('./aimianLine').AimianLine; approvals?: import('./sheetApprovalInbox').ApprovalInbox; checklist?: import('./checklist').Checklist; loadWorkspace?: () => Promise<Record<string, unknown>>; storageDir?: string; sheetUpdates?: SheetUpdateService; readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]>; chatStore?: MongoChatStore } = {},
 ): Plugin {
   const storageDir = options.storageDir ?? resolve('.taskflow-notifications');
   /** The configured AI provider (null: AI off). Group answers run the tool loop; the 1:1 path below asks once. */
@@ -48,15 +60,41 @@ export function lineAssistant(
     if (!content.trim()) throw new Error('Empty AI response');
     return content;
   } : undefined;
+  const approvalReply = new AsyncLocalStorage<{id:string;replyToken?:string}>();
+  if (env.LINE_CHANNEL_ACCESS_TOKEN) options.approvals?.register('line',{
+    links:()=>readLineLinks(storageDir,options.chatStore),
+    async send(id,card) {
+      if (!/^U[0-9a-f]{32}$/.test(id)) throw Error('private LINE chat required');
+      const messages=approvalPages(card,4000).map(page=>{
+        const items=page.buttons.map(b=>({ type:'action',action:b.url
+          ? {type:'uri',label:b.label,uri:b.url} : {type:'postback',label:b.label,data:b.data} }));
+        return {type:'text',text:page.text,...(items.length?{quickReply:{items}}:{})};
+      });
+      const context=approvalReply.getStore();
+      for(let offset=0;offset<messages.length;offset+=5){
+        const replyToken=context?.id===id?context.replyToken:undefined;
+        if(context&&replyToken)context.replyToken=undefined;
+        const method=replyToken?'reply':'push';
+        const response=await fetch('https://api.line.me/v2/bot/message/'+method,{
+          method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+env.LINE_CHANNEL_ACCESS_TOKEN},
+          signal:AbortSignal.timeout(10000),body:JSON.stringify({
+            ...(replyToken?{replyToken}:{to:id}),messages:messages.slice(offset,offset+5),
+          }),
+        });
+        if(!response.ok)throw Error('LINE approval '+method+' failed '+response.status);
+      }
+    },
+  });
   const groups = createLineGroupService({
     api: env.LINE_CHANNEL_ACCESS_TOKEN ? createLineApi(env.LINE_CHANNEL_ACCESS_TOKEN) : null,
-    storageDir, loadWorkspace: options.loadWorkspace, ai: groupAi, lineLinks: () => readLineLinks(storageDir),
+    checklist: options.checklist, storageDir, loadWorkspace: options.loadWorkspace, ai: groupAi, lineLinks: () => readLineLinks(storageDir, options.chatStore),
     sheetUpdates: options.sheetUpdates, readSheetRows: options.readSheetRows,
+    chatStore: options.chatStore,
   });
 
   async function workspaceContext(lineId: string): Promise<string | null> {
     if (!/^U[0-9a-f]{32}$/.test(lineId) || !options.loadWorkspace) return null;
-    const taskflowUserId = (await readLineLinks(storageDir)).get(lineId);
+    const taskflowUserId = (await readLineLinks(storageDir, options.chatStore)).get(lineId);
     if (!taskflowUserId) return null;
     return personalTaskContext(await options.loadWorkspace(), taskflowUserId);
   }
@@ -162,7 +200,43 @@ export function lineAssistant(
     end(200);
     // Chats run concurrently so a slow group answer cannot let another chat's reply token expire.
     await Promise.all(events.map((event) => enqueue(sourceKey(event),
-      () => (groups.isGroupEvent(event) ? groups.handleEvent(event) : answerUser(event, token)))));
+      async () => {
+        if (groups.isGroupEvent(event)) return groups.handleEvent(event);
+        const id = event?.source?.userId;
+        const action = event?.type==='postback' ? event.postback?.data : event?.message?.text;
+        const postback=event?.type==='postback';
+        const tools=options.lineTools;
+        const privateText=tools && /^U[0-9a-f]{32}$/.test(id) && event.source.type==='user' &&
+          !event.deliveryContext?.isRedelivery && typeof event.replyToken==='string' &&
+          typeof action==='string' && (postback || (event.type==='message'&&event.message?.type==='text'));
+        const useTools=async(required:boolean)=>{
+          if(!tools)return false;
+          const uid=(await readLineLinks(storageDir,options.chatStore)).get(id);
+          if(!uid&&!required)return false;
+          const reply=uid?await tools.handle({uid,chat:id},action.trim(),postback):
+            {text:'กรุณาเชื่อมบัญชี LINE ในหน้าตั้งค่า TaskFlow ก่อนสั่งงาน'};
+          await createLineApi(token).reply(event.replyToken,[{type:'text',...reply,text:reply.text.slice(0,4900)}]);
+          return true;
+        };
+        if(privateText&&tools.priority(id,action.trim(),postback)&&await useTools(true))return;
+        if (id && event.source.type==='user' && !event.deliveryContext?.isRedelivery &&
+          typeof action==='string' && await approvalReply.run({id,replyToken:event.replyToken},()=>options.approvals?.handle('line',id,action))) return;
+        if (id && event.source.type === 'user' && event.type === 'message' && event.message?.type === 'text' &&
+            typeof event.message.text === 'string' && !event.deliveryContext?.isRedelivery && options.checklist) {
+          const pages:string[]=[];
+          const handled=await options.checklist({platform:'line',chat:id,group:false,text:event.message.text,speaker:'',
+            respond:async text=>{pages.push(text);return true},
+            link:async()=>(await readLineLinks(storageDir,options.chatStore)).get(id)??null});
+          if(pages.length){
+            const messages=splitLineText(pages.join('\n\n')).map(text=>({type:'text' as const,text}));
+            await createLineApi(token).reply(event.replyToken,messages);
+            return;
+          }
+          if(handled)return;
+        }
+        if(privateText&&!postback&&await useTools(false))return;
+        return answerUser(event, token);
+      })));
   };
   return { name: 'line-assistant', configureServer(server) { server.middlewares.use(middleware); } };
 }

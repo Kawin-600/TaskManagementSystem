@@ -14,8 +14,10 @@ import { LineMemberRegistry, SentMessageLog, isLineGroupId, isLineUserId, lineRo
 import type { LineApi, LineText } from './lineApi';
 import { createJsonWriter } from './jsonFileQueue';
 import type { SheetUpdateService, SheetUpdateRequester } from './groupSheetUpdates';
+import type { MongoChatStore } from './mongoChatStore';
 
 export type LineGroupDeps = {
+  checklist?: import('./checklist').Checklist;
   api: LineApi | null;
   storageDir: string;
   loadWorkspace?: () => Promise<Record<string, unknown>>;
@@ -25,8 +27,9 @@ export type LineGroupDeps = {
   lineLinks: () => Promise<Map<string, string>>;
   /** Live task rows of a linked Google Sheet for answers; absent or failing: database tasks are used. */
   readSheetRows?: (sheetUrl: string) => Promise<SheetTaskRow[]>;
-  /** Chat-to-Google-Sheet updates (`/summary`, "สรุป" requests, confirm words). Absent: the feature is off. */
+  /** Chat-to-Google-Sheet updates (`/plan`, "สรุป" requests, confirm words). Absent: the feature is off. */
   sheetUpdates?: SheetUpdateService;
+  chatStore?: MongoChatStore;
   now?: () => number;
 };
 
@@ -57,6 +60,12 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
 
   /** Connected groups: name and linked TaskFlow project ids. */
   const groups = new Map<string, GroupConfig>();
+  deps.checklist?.register('line', async id => { await ensureLoaded(); return groups.has(id); }, async id => (await deps.lineLinks()).get(id) ?? null, id => ({ name: groups.get(id)?.name, projectIds: groups.get(id)?.projectIds ?? [], members: members.list(id) }), async (chat,id)=>{
+    const group=groups.get(chat);
+    if(!group)throw Error('group removed');
+    if(!group.projectIds.includes(id))group.projectIds=[...group.projectIds,id];
+    await saveGroups();
+  });
   const members = new LineMemberRegistry();
   const history = new GroupChatHistory();
   const sent = new SentMessageLog();
@@ -69,6 +78,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
 
   /** Forgets a group's conversation and invalidates answers that are still being written. */
   function resetGroupConversation(groupId: string) {
+    deps.checklist?.forget('line',groupId);
     history.clear(groupId);
     groupEpochs.set(groupId, (groupEpochs.get(groupId) ?? 0) + 1);
   }
@@ -77,6 +87,21 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
   /** Loads both files once; concurrent callers share the same promise. A failed load is retried next time. */
   function ensureLoaded() {
     loading ??= (async () => {
+      if (deps.chatStore) {
+        const savedGroups = await deps.chatStore.listBotGroups('line');
+        for (const g of savedGroups) {
+          if (!isLineGroupId(g.groupId)) continue;
+          groups.set(g.groupId, { name: g.title ?? '', projectIds: g.projectIds ?? [] });
+        }
+        const savedMembers = await deps.chatStore.listBotGroupMembers('line');
+        const membersByGroup: Record<string, unknown[]> = {};
+        for (const m of savedMembers) {
+          membersByGroup[m.groupId] ??= [];
+          membersByGroup[m.groupId].push({ id: m.memberId, name: m.displayName, status: 'member', ...m.meta });
+        }
+        members.load(membersByGroup);
+        return;
+      }
       try {
         for (const [id, config] of parseGroupFile(JSON.parse(await readFile(groupPath, 'utf8')), isLineGroupId)) {
           groups.set(id, { name: config.name, projectIds: config.projectIds });
@@ -87,9 +112,45 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     })().catch((error) => { loading = undefined; throw error; });
     return loading;
   }
-  const saveGroups = () => writeJson(groupPath, () => serializeGroupFile(groups, new Set()));
-  const saveMembers = () => writeJson(membersPath, () => members.toJSON())
-    .catch(() => console.error('Saving LINE group members failed'));
+  const saveGroups = () => {
+    if (deps.chatStore) {
+      const store = deps.chatStore;
+      return Promise.all(
+        [...groups.entries()].map(([groupId, config]) =>
+          store.upsertBotGroup({
+            platform: 'line',
+            groupId,
+            title: config.name,
+            projectIds: [...config.projectIds],
+          }),
+        ),
+      ).then(() => undefined);
+    }
+    return writeJson(groupPath, () => serializeGroupFile(groups, new Set()));
+  };
+  const saveMembers = () => {
+    if (deps.chatStore) {
+      const store = deps.chatStore;
+      const serialized = members.toJSON();
+      const ops: Promise<void>[] = [];
+      for (const [groupId, groupMembers] of Object.entries(serialized)) {
+        for (const member of groupMembers) {
+          ops.push(
+            store.upsertBotGroupMember({
+              platform: 'line',
+              groupId,
+              memberId: member.id,
+              displayName: member.name,
+              meta: member,
+            }),
+          );
+        }
+      }
+      return Promise.all(ops).then(() => undefined).catch(() => console.error('Saving LINE group members failed'));
+    }
+    return writeJson(membersPath, () => members.toJSON())
+      .catch(() => console.error('Saving LINE group members failed'));
+  };
 
   /** Re-fetches the group name and member count at most every 30 minutes unless forced; a failure retries after 5 minutes. */
   async function refreshGroupInfo(groupId: string, force = false) {
@@ -127,7 +188,7 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const messages: LineText[] = splitLineText(text).map((chunk, index) => ({
       type: 'text', text: chunk, ...(index === 0 && typeof quoteToken === 'string' ? { quoteToken } : {}),
     }));
-    try { sent.add(groupId, await api.reply(replyToken, messages)); }
+    try { const ids=await api.reply(replyToken,messages); sent.add(groupId,ids); return ids; }
     catch { console.error('LINE group reply failed'); }
   }
 
@@ -234,10 +295,15 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
   /** Asks the sheet service for a proposal and replies with its text. */
   async function summarize(event: any, groupId: string, requester: SheetUpdateRequester) {
     const config = groups.get(groupId);
-    const text = await deps.sheetUpdates!.summarize({
+    const context = {
       key: `line:${groupId}`, groupName: config?.name ?? '', projectIds: [...(config?.projectIds ?? [])], requester,
-    });
-    if (groups.has(groupId)) await reply(groupId, event.replyToken, text, event.message?.quoteToken);
+    };
+    const text = await deps.checklist?.summary('line',groupId,context,deps.sheetUpdates!) ??
+      await deps.sheetUpdates!.summarize(context);
+    if (groups.has(groupId)) {
+      const ids=await reply(groupId,event.replyToken,text,event.message?.quoteToken);
+      if(ids) deps.checklist?.bindSummary?.(context.key,text,ids,requester.taskflowUserId);
+    }
   }
 
   /** Records the user turn and, when the message addresses the bot, answers it from the group's linked projects. */
@@ -319,13 +385,19 @@ export function createLineGroupService(deps: LineGroupDeps): LineGroupService {
     const message = event.message;
     if (message?.type !== 'text' || typeof message.text !== 'string') return;
     const text = message.text.trim();
-    const command = /^\/(clearai|members|summary)\s*$/i.exec(text);
+    const combinedPlan = deps.sheetUpdates && text.toLowerCase() === '/plan';
+    if (!combinedPlan && !event.deliveryContext?.isRedelivery && deps.checklist && await deps.checklist({
+      respond:async text=>(await reply(groupId,event.replyToken,text,message.quoteToken))??false,
+      platform: 'line', messageId:message.id, quoted:message.quotedMessageId, sender: userId, group: true, chat: groupId, text, speaker: 'สมาชิก ' + String(userId ?? '').slice(-5),
+      link: async () => (await deps.lineLinks()).get(userId) ?? null,
+    })) return;
+    const command = /^\/(clearai|members|plan)\s*$/i.exec(text);
     if (command?.[1].toLowerCase() === 'clearai') {
       history.clear(groupId);
       await reply(groupId, event.replyToken, CLEAR_TEXT, message.quoteToken);
       return;
     }
-    if (command?.[1].toLowerCase() === 'summary') {
+    if (command?.[1].toLowerCase() === 'plan') {
       if (!deps.sheetUpdates) return;
       const taskflowUserId = isLineUserId(userId) ? (await taskflowData()).links.get(userId) : undefined;
       try { await summarize(event, groupId, { platformUserId: String(userId ?? ''), taskflowUserId: taskflowUserId ?? null }); } catch (error) {

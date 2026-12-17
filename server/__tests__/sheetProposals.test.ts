@@ -239,12 +239,20 @@ describe('formatting', () => {
 
   it('formatProposal', () => {
     const t = formatProposal({ items: [upd, add, flagged], hidden: 2, coveredUntil: 9, remaining: 7, dropped: true, noSheet: ['Beta'] });
-    for (const s of ['1. [แก้]', '2. [เพิ่ม]', 'in_progress → completed', 'Ann', 'ยืนยัน 1,3', 'ยกเลิก', 'เหลืออีก 7 ข้อความ', 'Beta', 'owner ไม่รู้จัก', '2 รายการ']) {
+    for (const s of ['1. [แก้]', '2. [เพิ่ม]', 'in_progress → completed', 'Ann', 'ยืนยัน 1 — บันทึกเฉพาะข้อ 1', 'ยกเลิก', 'เหลืออีก 7 ข้อความ', 'Beta', 'owner ไม่รู้จัก', '2 รายการ']) {
       expect(t).toContain(s);
     }
     expect(t.indexOf('2. [เพิ่ม]')).toBeLessThan(t.indexOf('owner ไม่รู้จัก'));
     expect(t).toContain('ถูกลบ');
     expect(formatProposal({ items: [upd], hidden: 0, coveredUntil: 1, remaining: 0, dropped: false, noSheet: [] })).not.toContain('เหลืออีก');
+  });
+  it('shows only example numbers present in the sheet proposal', () => {
+    const show = (items: ProposalItem[]) => formatProposal({items,hidden:0,coveredUntil:1,remaining:0,dropped:false,noSheet:[]});
+    expect(show([upd])).toContain('แก้ข้อ 1');
+    expect(show([upd])).not.toContain('ยืนยัน 1');
+    expect(show([upd,add])).not.toContain('1,3');
+    expect(show([upd,add,{...upd,n:3}])).toContain('ยืนยัน 1,3');
+    expect(show([upd])).toContain('ไม่กระทบ Checklist');
   });
   const nu = { about: 'Alpha / Web: Build form', reason: 'สถานะเป็น "completed" อยู่แล้ว', evidence: { speaker: 'Ann', quote: 'เสร็จแล้ว' } };
   const ns = { about: 'Install เสร็จ', reason: 'ไม่แน่ใจว่าหมายถึงแถวไหน', evidence: { speaker: '', quote: '' } };

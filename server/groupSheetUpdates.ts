@@ -8,7 +8,7 @@ import { proposalCheckTool, sheetRowTask, taskTools } from './groupTools';
 import type { GroupChatLog } from './groupChatLog';
 import { buildSheetRequests, hasTask, parseTaskGrid, type SheetAdd, type SheetChange, type SheetTaskRow } from './sheetGrid';
 import {
-  buildSummaryMessages, formatNothing, formatProposal, formatResult, parseConfirm, validateProposal,
+  buildSummaryMessages, sheetReplyGuide, formatNothing, formatProposal, formatResult, parseConfirm, validateProposal,
   type ProposalItem, type ProposalSheet,
 } from './sheetProposals';
 
@@ -26,12 +26,12 @@ export const TEXT_NO_NEW_MESSAGES = 'ยังไม่มีข้อควา�
 export const TEXT_PROPOSAL_CHANGED = 'รายการเปลี่ยนแล้ว กรุณาดูรายการล่าสุดก่อนยืนยัน';
 export const TEXT_STILL_OPEN = 'รายการยังรอยืนยันอยู่ แก้ปัญหาแล้วตอบ "ยืนยัน" อีกครั้ง หรือ "ยกเลิก"';
 /** Nothing written and confirming again cannot help (the sheet changed): start over. */
-export const TEXT_RESUMMARY = 'ชีตเปลี่ยนไปจากตอนที่เสนอ ตอบ "ยกเลิก" แล้วสั่ง /summary อีกครั้งเพื่อสรุปใหม่';
+export const TEXT_RESUMMARY = 'ชีตเปลี่ยนไปจากตอนที่เสนอ ตอบ "ยกเลิก" แล้วสั่ง /plan อีกครั้งเพื่อสรุปใหม่';
 /** A confirm/cancel word that did not parse while a proposal is open. */
-export const TEXT_CONFIRM_USAGE = 'ตอบ "ยืนยัน" เพื่อเขียนทุกข้อ, "ยืนยัน 1,3" เพื่อเลือกบางข้อ, "แก้ข้อ 2 ..." เพื่อแก้ข้อเสนอ หรือ "ยกเลิก"';
+export const TEXT_CONFIRM_USAGE = sheetReplyGuide(3);
 export const TEXT_AMEND_EMPTY = 'แก้ตามที่ขอแล้วไม่เหลือรายการที่เขียนลงชีตได้ ข้อเสนอเดิมยังรอยืนยันอยู่ ตอบ "ยกเลิก" ถ้าไม่ต้องการแล้ว';
 /** After a confirm of a proposal that did not show every item. */
-export const TEXT_MORE_HIDDEN = 'ยังมีรายการที่ไม่ได้แสดง สั่ง /summary อีกครั้งเพื่อดูที่เหลือ';
+export const TEXT_MORE_HIDDEN = 'ยังมีรายการที่ไม่ได้แสดง สั่ง /plan อีกครั้งเพื่อดูที่เหลือ';
 /** Skip reason for a sheet write that failed unexpectedly after other items were written (the proposal is closed). */
 export const REASON_WRITE_FAILED = 'เขียนชีตไม่สำเร็จ กรุณาแก้ในชีตเอง';
 /** The same failure when nothing was written: the proposal stays open and confirming again retries it. */
@@ -44,6 +44,7 @@ const SUMMARY_ROLES = ['admin', 'supervisor'];
 
 export type SheetUpdateRequester = { platformUserId: string; taskflowUserId: string | null };
 export type SheetUpdateDeps = {
+  approvals?: import('./sheetApprovalInbox').ApprovalInbox;
   /** `tools`: read-only tools the AI may call before it answers. */
   sheets: GoogleSheets | null; ai?: (messages: ChatMessage[], tools?: ToolDef[]) => Promise<string>;
   loadWorkspace: () => Promise<Record<string, unknown>>;
@@ -54,12 +55,19 @@ export type SheetUpdateDeps = {
   /** Called after a confirmed write lands in a spreadsheet, so cached reads of it can be dropped. */
   onSheetWritten?: (spreadsheetId: string) => void;
 };
+export type SummaryContext = {
+  key: string; groupName: string; projectIds: string[]; requester: SheetUpdateRequester;
+  analyze?: (messages:ChatMessage[])=>Promise<string>;
+  reuse?: boolean;
+  deferNotice?:boolean;
+};
 export interface SheetUpdateService {
   record(key: string, entry: { speaker: string; text: string; bot?: true }): Promise<void>;
   /** Drops the group's chat log and any open proposal. */
   forget(key: string): Promise<void>;
   canSummarize(taskflowUserId: string | null): Promise<boolean>;
-  summarize(ctx: { key: string; groupName: string; projectIds: string[]; requester: SheetUpdateRequester }): Promise<string>;
+  notifyPlan?:(key:string,uid:string)=>Promise<void>;
+  summarize(ctx: SummaryContext): Promise<string>;
   /**
    * null when the text is not a confirm/cancel command — the caller then treats the message as normal Q&A.
    * A confirm/cancel with no open (or an expired) proposal gets TEXT_NOTHING_WAITING; while one is open, text that
@@ -75,7 +83,7 @@ type Proposal = {
   groupName: string;
   /** The text shown for this proposal, given back to the AI when someone asks to change it. */
   shown: string;
-  /** Confirmable items that were not shown; while > 0 a confirm keeps the log so /summary can show them. */
+  /** Confirmable items that were not shown; while > 0 a confirm keeps the log so /plan can show them. */
   hidden: number;
   /** Lower-cased trimmed project name → project as linked when the proposal was made. */
   projectsByName: Map<string, LinkedProject>;
@@ -127,17 +135,16 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     return proposal;
   }
 
-  async function summarize(ctx: {
-    key: string; groupName: string; projectIds: string[]; requester: SheetUpdateRequester;
+  async function summarize(ctx: SummaryContext & {
     correction?: { proposalId: string; speaker: string; request: string };
-  }): Promise<string> {
+  }, scheduled=false): Promise<string> {
     const { sheets, ai } = deps;
     if (!sheets || !ai) return TEXT_NOT_CONFIGURED;
-    if (!ctx.requester.taskflowUserId) return TEXT_LINK_FIRST;
+    if (!scheduled && !ctx.requester.taskflowUserId) return TEXT_LINK_FIRST;
     let snapshot: Record<string, unknown>;
     try { snapshot = await deps.loadWorkspace(); } catch { return TEXT_APOLOGY; }
     const role = str(list(snapshot, STORAGE_KEYS.users).find((u) => u.id === ctx.requester.taskflowUserId)?.role);
-    if (!SUMMARY_ROLES.includes(role)) return TEXT_SUMMARY_NOT_ALLOWED;
+    if (!scheduled && !SUMMARY_ROLES.includes(role)) return TEXT_SUMMARY_NOT_ALLOWED;
 
     const linked: LinkedProject[] = [];
     const noSheet: string[] = [];
@@ -148,6 +155,8 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       if (sheetUrl && spreadsheetIdFromUrl(sheetUrl)) linked.push({ id: project.id, name, sheetUrl });
       else noSheet.push(name);
     }
+    if (!scheduled && deps.approvals && role==='supervisor' && !linked.some(p=>list(snapshot,STORAGE_KEYS.projects)
+        .some(row=>row.id===p.id && row.supervisorId===ctx.requester.taskflowUserId))) return TEXT_NO_SHEET_PROJECTS;
     if (!linked.length) {
       return noSheet.length ? `${TEXT_NO_SHEET_PROJECTS}\nโปรเจคที่ยังไม่ได้ผูกชีต: ${noSheet.join(', ')}` : TEXT_NO_SHEET_PROJECTS;
     }
@@ -159,6 +168,10 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       const window = deps.log.window(ctx.key);
       if (!window.entries.length) return TEXT_NO_NEW_MESSAGES;
       const upToSeq = window.entries[window.entries.length - 1].seq;
+
+      if (ctx.reuse && before && before.upToSeq===upToSeq &&
+          before.requester.platformUserId===ctx.requester.platformUserId &&
+          [...before.projectsByName.values()].every(p=>linked.some(l=>l.id===p.id && l.sheetUrl===p.sheetUrl))) return before.shown;
 
       // One read per spreadsheet; only rows of this group's projects are shown to the AI.
       const bySpreadsheet = new Map<string, LinkedProject[]>();
@@ -186,7 +199,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       const accessNote = unreadable.length
         ? `บอทเปิดชีตของ ${unreadable.join(', ')} ไม่ได้ กรุณาแชร์ชีตให้ ${sheets.clientEmail} เป็นผู้แก้ไข`
         : '';
-      if (!proposalSheets.length) return accessNote;
+      if (!proposalSheets.length) return deps.approvals ? 'ยังอ่านชีตไม่ได้ โปรดตรวจสิทธิ์เชื่อมต่อ' : accessNote;
 
       const users = list(snapshot, STORAGE_KEYS.users);
       const people = users.flatMap((u) => (str(u.excelAlias).trim() ? [{ name: str(u.name), excelAlias: str(u.excelAlias).trim() }] : []));
@@ -196,10 +209,32 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
         const correction = ctx.correction && before ? { previousProposal: before.shown, speaker: ctx.correction.speaker, request: ctx.correction.request } : undefined;
         const checkInput = { sheets: proposalSheets, aliases: people.map((p) => p.excelAlias), today };
         const tools = [...taskTools(proposalSheets.flatMap((s) => s.rows.map((row) => sheetRowTask(row.project, row)))), proposalCheckTool(checkInput)];
-        const raw = await ai(buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people, correction }), tools);
+        const messages = buildSummaryMessages({ groupName: ctx.groupName, today, entries: window.entries, sheets: proposalSheets, people, correction });
+        const raw = ctx.analyze ? await ctx.analyze(messages) : await ai(messages, tools);
         validated = validateProposal(raw, checkInput);
       } catch { return TEXT_APOLOGY; }
       if (generation(ctx.key) !== startGeneration) return TEXT_APOLOGY; // the group was reset meanwhile
+
+      if (deps.approvals) {
+        // Only the private inbox receives the proposed changes and evidence.
+
+        const confirmable=validated.items.filter(i=>i.n>0);
+        for (const project of linked) {
+          const items=confirmable.filter(i=>nameKey(i.change.project)===nameKey(project.name) &&
+            i.spreadsheetId===spreadsheetIdFromUrl(project.sheetUrl));
+          if(!items.length) continue;
+          await deps.approvals.enqueue({key:ctx.key,group:ctx.groupName,projectId:project.id,
+            project:project.name,sheetId:items[0].spreadsheetId,items,checkpoint:upToSeq,
+            requester:ctx.requester.taskflowUserId ?? ''});
+        }
+
+        if(!validated.hidden && !unreadable.length && generation(ctx.key)===startGeneration)
+          await deps.log.trimThrough(ctx.key,upToSeq);
+        if(unreadable.length) return 'บางชีตอ่านไม่ได้ โปรดตรวจสิทธิ์เชื่อมต่อ';
+        if(validated.hidden) return TEXT_MORE_HIDDEN;
+        if(validated.items.some(i=>!i.n)) return 'บางข้อยังไม่พร้อมบันทึก กรุณาตรวจข้อมูลแล้วส่งใหม่';
+        return TEXT_NO_NEW_MESSAGES;
+      }
 
       const withNote = (text: string) => (accessNote ? `${text}\n${accessNote}` : text);
       const summary = { coveredUntil: upToSeq, remaining: window.remaining, noSheet };
@@ -223,7 +258,8 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     });
   }
 
-  async function apply(proposal: Proposal, selected: ProposalItem[], projectIds: string[], snapshot: Record<string, unknown>): Promise<string> {
+  async function apply(proposal: Proposal, selected: ProposalItem[], projectIds: string[], snapshot: Record<string, unknown>,
+    outcome?:{written:number[];refreshed:boolean}): Promise<string> {
     const sheets = deps.sheets!;
     const startGeneration = generation(proposal.key);
     const applied = new Set<ProposalItem>();
@@ -290,6 +326,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
     // Nothing written: keep the checkpoint and the proposal. Confirming again helps only after a fixable failure
     // (an unshared sheet, a failed write); when the sheet itself changed the advice is to cancel and summarise again.
     if (written.size === 0) {
+      if(outcome) return result();
       for (const entry of skipped.values()) if (entry.reason === REASON_WRITE_FAILED) entry.reason = REASON_WRITE_RETRY;
       const retry = [...skipped.values()].some((entry) => entry.reason === 'no_access' || entry.reason === REASON_WRITE_RETRY);
       return `${result()}\n\n${retry ? TEXT_STILL_OPEN : TEXT_RESUMMARY}`;
@@ -312,12 +349,35 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       }
     }
 
+    if(outcome) {
+      outcome.written=[...written].map(i=>i.n);
+      outcome.refreshed=refreshed;
+      return result();
+    }
     if (proposals.get(proposal.key) === proposal) proposals.delete(proposal.key);
     // After forget() the log's seq restarts, so trimming would drop new messages.
-    // With hidden items the log is kept, so the next /summary shows them (written items then drop out as done).
+    // With hidden items the log is kept, so the next /plan shows them (written items then drop out as done).
     if (generation(proposal.key) === startGeneration && proposal.hidden === 0) await deps.log.trimThrough(proposal.key, proposal.upToSeq);
     return proposal.hidden > 0 ? `${result()}\n\n${TEXT_MORE_HIDDEN}` : result();
   }
+
+  // Scheduled preparation can only queue proposals. The inbox separately authorizes every write.
+  deps.approvals?.prepareWith(() => deps.log.pendingKeys(), async (key,groupName,projectIds,uid) => {
+    return summarize({key,groupName,projectIds,requester:{platformUserId:'',taskflowUserId:uid??null}},!uid);
+  });
+
+  deps.approvals?.bind(async(batch,selected,snapshot)=>serial(batch.key,async()=>{
+    const project=list(snapshot,STORAGE_KEYS.projects).find(p=>p.id===batch.projectId);
+    if(!project || !deps.sheets) throw Error('missing sheet');
+    const proposal:Proposal={
+      id:batch._id,key:batch.key,groupName:batch.group,createdAt:batch.created,upToSeq:0,hidden:0,shown:'',
+      requester:{platformUserId:'',taskflowUserId:null},items:selected,
+      projectsByName:new Map([[nameKey(batch.project),{id:batch.projectId,name:batch.project,sheetUrl:str(project.sourceSheetUrl)}]]),
+    };
+    const outcome={written:[] as number[],refreshed:false};
+    const message=await apply(proposal,selected,[batch.projectId],snapshot,outcome);
+    return {...outcome,message};
+  }));
 
   return {
     record: (key, entry) => deps.log.append(key, entry),
@@ -332,10 +392,18 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       try { return SUMMARY_ROLES.includes((await roleOf(taskflowUserId)) ?? ''); } catch { return false; }
     },
 
-    summarize,
+    notifyPlan:deps.approvals?.notify,
+    async summarize(ctx) {
+      const result=await summarize(ctx);
+      if(deps.approvals && !ctx.deferNotice && result===TEXT_NO_NEW_MESSAGES && ctx.requester.taskflowUserId)
+        await deps.approvals.notify(ctx.key,ctx.requester.taskflowUserId);
+      return result;
+    },
 
     async confirm(ctx) {
       const command = parseConfirm(ctx.text.trim());
+      if(deps.approvals) return command || /^แก้ข้อ/.test(ctx.text.trim())
+        ? 'เปิดแชตส่วนตัวกับบอตแล้วพิมพ์ “ชีตรออนุมัติ” เพื่อจัดการ Google Sheets' : null;
       const open = openProposal(ctx.key);
       if (!command && open && /^แก้/.test(ctx.text.trim())) {
         // Same rule as confirming: the requester while still a supervisor or admin, anyone else only as an admin.
@@ -350,7 +418,7 @@ export function createSheetUpdateService(deps: SheetUpdateDeps): SheetUpdateServ
       }
       if (!command) {
         // A confirm/cancel word that did not parse gets the usage while a proposal is open; anything else is Q&A.
-        return /^(ยืนยัน|ยกเลิก)/.test(ctx.text.trim()) && openProposal(ctx.key) ? TEXT_CONFIRM_USAGE : null;
+        return /^(ยืนยัน|ยกเลิก)/.test(ctx.text.trim()) && open ? sheetReplyGuide(open.items.filter(item=>item.n>0).length) : null;
       }
       // The proposal the confirmer could have seen; a summary still running may replace it before our turn.
       const seenId = openProposal(ctx.key)?.id ?? null;

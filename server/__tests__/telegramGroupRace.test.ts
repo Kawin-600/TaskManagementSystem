@@ -21,17 +21,17 @@ it('drops an answer that was being written while the group project links changed
   await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-1': { name: 'G', projectIds: ['p1'] } }));
   const group = { id: -1, type: 'supergroup', title: 'G' };
   const batches: unknown[][] = [[{ update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'A' }, text: 'บอท งานมีอะไร' } }]];
-  const deepseekBodies: any[] = [];
+  const aimianBodies: any[] = [];
   const sent: any[] = [];
   let releaseFirst!: () => void;
   const firstAnswer = new Promise<void>((resolve) => { releaseFirst = resolve; });
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body ?? '{}'));
     const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
-    if (url.includes('deepseek')) {
-      deepseekBodies.push(body);
-      if (deepseekBodies.length === 1) await firstAnswer;
-      return { ok: true, json: async () => ({ choices: [{ message: { content: deepseekBodies.length === 1 ? 'OLD-ANSWER linked' : 'ใหม่' } }] }) };
+    if (url.includes('/run')) {
+      aimianBodies.push(body);
+      if (aimianBodies.length === 1) await firstAnswer;
+      return { ok: true, json: async () => ({ status:'completed', content: aimianBodies.length === 1 ? 'OLD-ANSWER linked' : 'ใหม่' }) };
     }
     const method = url.split('/').pop()!;
     if (method === 'getUpdates') return ok(batches.shift() ?? []);
@@ -39,12 +39,12 @@ it('drops an answer that was being written while the group project links changed
     if (method === 'sendMessage') { sent.push(body); return ok({}); }
     return ok({});
   }));
-  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   let handler: any;
   (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
 
   await vi.advanceTimersByTimeAsync(3000);
-  await vi.waitFor(() => expect(deepseekBodies).toHaveLength(1), { timeout: 2000, interval: 10 });
+  await vi.waitFor(() => expect(aimianBodies).toHaveLength(1), { timeout: 2000, interval: 10 });
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ userId: 'u1', action: 'group-projects', groupId: '-1', projectIds: [] }))]), {
     url: '/api/task-notifications/telegram', method: 'POST',
     headers: { host: 'localhost:5173', 'x-taskflow-workspace': '123e4567-e89b-42d3-a456-426614174000', 'content-type': 'application/json' },
@@ -60,7 +60,7 @@ it('drops an answer that was being written while the group project links changed
 
   batches.push([{ update_id: 2, message: { message_id: 2, chat: group, from: { id: 11, first_name: 'A' }, text: 'บอท แล้วตอนนี้ล่ะ' } }]);
   await vi.advanceTimersByTimeAsync(3000);
-  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(deepseekBodies).toHaveLength(2); }, { timeout: 8000, interval: 10 });
-  expect(JSON.stringify(deepseekBodies[1].messages)).not.toContain('OLD-ANSWER');
-  expect(JSON.stringify(deepseekBodies[1].messages)).not.toContain('linked');
+  await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(aimianBodies).toHaveLength(2); }, { timeout: 8000, interval: 10 });
+  expect(JSON.stringify(aimianBodies[1].messages)).not.toContain('OLD-ANSWER');
+  expect(JSON.stringify(aimianBodies[1].messages)).not.toContain('linked');
 });

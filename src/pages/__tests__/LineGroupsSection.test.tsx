@@ -53,7 +53,7 @@ describe('LineGroupsSection', () => {
     stubFetch();
     await mountWithUser('u1');
     expect(await screen.findByText('ทีมไลน์')).toBeInTheDocument();
-    expect(requests[0]).toMatchObject({ url: '/api/line/groups', action: 'group-status' });
+    expect(requests).toContainEqual(expect.objectContaining({ url: '/api/line/groups', action: 'group-status' }));
     expect(screen.getByRole('checkbox', { name: 'One' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Two' })).not.toBeChecked();
     expect(screen.getByText(lineUser(1))).toBeInTheDocument();

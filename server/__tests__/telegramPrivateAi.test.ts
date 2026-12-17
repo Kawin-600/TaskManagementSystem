@@ -19,9 +19,9 @@ async function askPrivately(env: Record<string, string>) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body ?? '{}'));
     const ok = (result: unknown) => ({ ok: true, status: 200, json: async () => ({ ok: true, result }) });
-    if (url.includes('/chat/completions')) {
+    if (url.includes('/run')) {
       aiCalls.push({ url, body });
-      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'คำตอบส่วนตัว' } }] }) };
+      return { ok: true, status: 200, json: async () => ({ status:'completed', content: 'คำตอบส่วนตัว' }) };
     }
     if (url.endsWith('/getUpdates')) return ok(batches.shift() ?? []);
     if (url.endsWith('/getMe')) return ok({ username: 'taskbot' });
@@ -42,24 +42,24 @@ async function askPrivately(env: Record<string, string>) {
 }
 
 it('answers a private chat through the configured provider', async () => {
-  const { aiCalls, sent } = await askPrivately({ AI_PROVIDER: 'openai', AI_API_KEY: 'o-key' });
+  const { aiCalls, sent } = await askPrivately({ AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'o-key' });
   expect(aiCalls).toHaveLength(1);
-  expect(aiCalls[0].url).toBe('https://api.openai.com/v1/chat/completions');
-  expect(aiCalls[0].body.model).toBe('gpt-4.1-mini');
-  expect(aiCalls[0].body).not.toHaveProperty('thinking');
+  expect(aiCalls[0].url).toBe('http://127.0.0.1:4000/v1/assistants/bot/run');
+  expect(aiCalls[0].body.jsonMode).toBe(false);
+  expect(aiCalls[0].body).not.toHaveProperty('model');
   expect(aiCalls[0].body.messages[1].content).toContain('visible task');
   expect(sent[0]).toMatchObject({ chat_id: 555, text: 'คำตอบส่วนตัว' });
 });
 
-it('answers through DeepSeek like any other provider', async () => {
-  const { aiCalls } = await askPrivately({ AI_PROVIDER: 'deepseek', AI_API_KEY: 'd' });
-  expect(aiCalls[0].url).toBe('https://api.deepseek.com/chat/completions');
-  expect(aiCalls[0].body).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' }, max_tokens: 1000 });
+it('limits private replies to 1000 tokens', async () => {
+  const { aiCalls } = await askPrivately({ AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'd' });
+  expect(aiCalls[0].url).toBe('http://127.0.0.1:4000/v1/assistants/bot/run');
+  expect(aiCalls[0].body).toMatchObject({ maxTokens: 1000 });
 });
 
 it('says AI is not set up without naming a provider', async () => {
   const { aiCalls, sent } = await askPrivately({});
   expect(aiCalls).toHaveLength(0);
   expect(sent[0].text).toContain('AI');
-  expect(sent[0].text).not.toContain('DeepSeek');
+  expect(sent[0].text).not.toContain('Aimian');
 });

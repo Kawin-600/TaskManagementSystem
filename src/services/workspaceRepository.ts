@@ -437,7 +437,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
           module: importedTask.module?.trim() ?? '',
           feature: importedTask.feature.trim(),
           description: importedTask.description.trim(),
-          assigneeId: project.memberIds.includes(importedTask.assigneeId ?? '') ? importedTask.assigneeId! : input.supervisorId,
+          assigneeId: importedTask.ownerName?.trim()==='รอหัวหน้าตรวจ' ? '' : project.memberIds.includes(importedTask.assigneeId ?? '') ? importedTask.assigneeId! : input.supervisorId,
           collaboratorIds: dedupe(importedTask.collaboratorIds ?? []).filter((id) => project.memberIds.includes(id) && id !== (project.memberIds.includes(importedTask.assigneeId ?? '') ? importedTask.assigneeId : input.supervisorId)),
           status: importedTask.status,
           priority: 'medium',

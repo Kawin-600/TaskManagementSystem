@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { UserPlus, Trash2, RotateCcw, AlertTriangle } from 'lucide-react';
-import { ENABLE_DEMO_AUTH } from '../config/appConfig';
-import { canAccessAdmin, canDeleteUser, canModifyUserRole } from '../domain/rbac';
+import { UserPlus, Trash2, AlertTriangle } from 'lucide-react';
+import { canDeleteUser, canModifyUserRole } from '../domain/rbac';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { User, UserRole } from '../types/models';
@@ -144,26 +143,6 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
           })}
         </div>
       </div>
-
-      {/* Discreet Demo Maintenance Panel */}
-      {ENABLE_DEMO_AUTH && canAccessAdmin(currentUser) && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-slate-300 bg-white/60 p-4 text-xs backdrop-blur">
-          <div>
-            <p className="font-semibold text-slate-700">โหมดข้อมูลตัวอย่าง (Local Demo Storage)</p>
-            <p className="text-slate-500">
-              รีเซ็ตผู้ใช้งาน โปรเจค และงานทั้งหมดกลับเป็นชุดข้อมูลตัวอย่างเริ่มต้นอิงวันที่ปัจจุบัน
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setConfirmingReset(true)}
-            className="btn-secondary text-xs hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span>รีเซ็ตข้อมูลตัวอย่าง</span>
-          </button>
-        </div>
-      )}
 
       {/* Demotion Confirmation Modal */}
       <Modal

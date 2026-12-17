@@ -19,6 +19,7 @@ export class SheetAccessError extends Error {
 
 export interface GoogleSheets {
   readonly clientEmail: string;
+  taskTemplate?(grid:SheetGrid):Promise<import('./projectRows').Template>;
   /** Reads the first worksheet whose row 1 has ประเภท, Module and Task. */
   readTaskSheet(spreadsheetId: string): Promise<SheetGrid>;
   batchUpdate(spreadsheetId: string, requests: object[]): Promise<void>;
@@ -61,7 +62,7 @@ export function createGoogleSheets(
     if (token && now() < token.expiresAt - REFRESH_MARGIN_MS) return token.value;
     const iat = Math.floor(now() / 1000);
     const signingInput = `${b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64url(
-      JSON.stringify({ iss: clientEmail, scope: SCOPE, aud: TOKEN_URL, iat, exp: iat + 3600 }),
+      JSON.stringify({ iss: clientEmail, scope:SCOPE, aud: TOKEN_URL, iat, exp: iat + 3600 }),
     )}`;
     let assertion: string;
     try {
@@ -101,6 +102,16 @@ export function createGoogleSheets(
 
   return {
     clientEmail,
+    async taskTemplate(grid){
+      const id=encodeURIComponent(grid.spreadsheetId);
+      const last=grid.values.length;
+      const range=encodeURIComponent(quote(grid.title)+'!A'+Math.max(2,last-40)+':Z'+last);
+      const fields='sheets(data(rowData(values(userEnteredFormat))))';
+      type Format=import('./projectRows').Template[number];
+      const info=await api<{sheets:{data:{rowData?:{values?:{userEnteredFormat?:Format}[]}[]}[]}[]}>(id,id+'?ranges='+range+'&fields='+fields);
+      const rows=info.sheets[0]?.data[0]?.rowData?.reverse()??[];
+      return Array.from({length:26},(_,i)=>rows.find(row=>row.values?.[i]?.userEnteredFormat?.textFormat?.fontSize)?.values?.[i].userEnteredFormat??{});
+    },
     async readTaskSheet(spreadsheetId) {
       const id = encodeURIComponent(spreadsheetId);
       const meta = await api<{

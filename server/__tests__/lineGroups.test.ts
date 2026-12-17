@@ -617,9 +617,9 @@ describe('LINE group sheet updates', () => {
     expect(sheetUpdates.record).toHaveBeenCalledTimes(1);
   });
 
-  it('/summary calls summarize with the linked user and quotes the asker', async () => {
+  it('/plan calls summarize with the linked user and quotes the asker', async () => {
     const { api, service, sheetUpdates } = await sheetSetup();
-    await service.handleEvent(text('/summary'));
+    await service.handleEvent(text('/plan'));
     expect(sheetUpdates.summarize).toHaveBeenCalledWith({
       key: `line:${G}`, groupName: 'ทีมงาน', projectIds: ['p1'], requester: { platformUserId: U(1), taskflowUserId: 'u1' },
     });
@@ -628,13 +628,13 @@ describe('LINE group sheet updates', () => {
     expect(sheetUpdates.record).not.toHaveBeenCalled();
   });
 
-  it('/summary is ignored without a sheet update service', async () => {
+  it('/plan is ignored without a sheet update service', async () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'line-groups-'));
     const api = fakeApi();
     const service = createLineGroupService({ api, storageDir, lineLinks: async () => new Map() });
     await service.handleEvent(text(`/connectgroup ${service.connectCode()}`));
     api.replies.length = 0;
-    await service.handleEvent(text('/summary'));
+    await service.handleEvent(text('/plan'));
     expect(api.replies).toHaveLength(0);
   });
 

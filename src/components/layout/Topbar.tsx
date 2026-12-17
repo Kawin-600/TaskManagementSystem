@@ -67,6 +67,7 @@ export function Topbar({
         subtitle: 'สรุปสถิติงาน ความคืบหน้าโปรเจค และรายการเร่งด่วน',
       };
     }
+    if (path === '/checklist') return {title:'Checklist',subtitle:'กิจกรรมส่วนตัวและงานจาก Google Sheets'};
     if (path.startsWith('/my-tasks')) {
       return {
         title: 'งานของฉัน',

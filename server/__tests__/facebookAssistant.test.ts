@@ -10,7 +10,7 @@ import { facebookAssistant } from '../facebookAssistant';
 
 const env = {
   FACEBOOK_PAGE_ACCESS_TOKEN: 'page-token-xyz', FACEBOOK_APP_SECRET: 'app-secret', FACEBOOK_VERIFY_TOKEN: 'verify-me',
-  AI_PROVIDER: 'deepseek', AI_API_KEY: 'ai-key',
+  AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'ai-key',
 };
 const workspace = '12345678-1234-1234-1234-123456789abc';
 const snapshot = {
@@ -28,9 +28,9 @@ async function setup(options: { aiAnswer?: string; envOverride?: Record<string, 
   const aiBodies: any[] = [];
   const graph: { url: string; init: RequestInit }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
-    if (url.includes('/chat/completions')) {
+    if (url.includes('/run')) {
       aiBodies.push(JSON.parse(String(init.body)));
-      return new Response(JSON.stringify({ choices: [{ message: { content: options.aiAnswer ?? 'คำตอบ' } }] }));
+      return new Response(JSON.stringify({ status:'completed', content: options.aiAnswer ?? 'คำตอบ' }));
     }
     graph.push({ url, init });
     if (url.includes('/me/messages')) {

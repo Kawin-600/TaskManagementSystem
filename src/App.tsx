@@ -15,6 +15,7 @@ import { CreateUserModal } from './components/modals/CreateUserModal';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { ChecklistPage } from './pages/ChecklistPage';
 import { MyTasksPage } from './pages/MyTasksPage';
 import { ProjectsOverviewPage } from './pages/ProjectsOverviewPage';
 import { ProjectWorkspacePage } from './pages/ProjectWorkspacePage';
@@ -147,9 +148,19 @@ export function AppRoutes({
             </ProtectedRoute>
           }
         >
-          <Route path="/" element={<DashboardPage onOpenTaskDetail={handleOpenTaskDetail} />} />
           <Route
-            path="/my-tasks"
+            path="/"
+            element={
+              <DashboardPage
+                onOpenTaskDetail={handleOpenTaskDetail}
+                onOpenCreateTask={handleOpenCreateTask}
+                onOpenCreateProject={handleOpenCreateProject}
+              />
+            }
+          />
+          <Route
+            path="/checklist" element={<ChecklistPage />} />
+          <Route path="/my-tasks"
             element={
               <MyTasksPage
                 onOpenTaskDetail={handleOpenTaskDetail}

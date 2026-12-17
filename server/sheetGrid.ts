@@ -32,7 +32,7 @@ export type SheetUpdate = {
 };
 export type SheetAdd = {
   kind: 'add'; project: string; module: string; feature: string; title: string; owner: string;
-  status: TaskStatus; start: string; end: string; note: string;
+  status: TaskStatus; start: string; end: string; note: string; detail?:string;
 };
 /** Removes a task row; like an update it only touches a row that still matches the whole snapshot. */
 export type SheetDelete = {
@@ -295,7 +295,7 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
       skippedBy.set(change, 'already_exists');
       continue;
     }
-    if (columns.title < 0 || columns.module < 0 || missingColumn({
+    if ((change.detail&&!grid.values[0].includes('แผนงานละเอียด')) || columns.title < 0 || columns.module < 0 || missingColumn({
       feature: change.feature || undefined, owner: change.owner || undefined, status: change.status === 'todo' ? undefined : change.status,
       start: change.start || undefined, end: change.end || undefined, note: change.note || undefined,
     })) {
@@ -340,6 +340,7 @@ export function buildSheetRequests(grid: SheetGrid, changes: SheetChange[]): {
     // Existing-module rows first (blank Module carries down), then each new module with its name on its first row.
     let row = index;
     const fill = (add: SheetAdd, module?: string) => {
+      if(add.detail)writeCell(row,grid.values[0].indexOf('แผนงานละเอียด'),{userEnteredValue:{stringValue:add.detail}});
       if (module) writeCell(row, columns.module, { userEnteredValue: { stringValue: module } });
       writeFields(row, {
         feature: add.feature || undefined, title: add.title, owner: add.owner || undefined, status: add.status,

@@ -1,0 +1,961 @@
+openapi: 3.0.3
+info:
+  title: TaskFlow Tools for Aimian
+  version: 1.0.0
+  description: เครื่องมือสำหรับบัญชี LINE ที่เชื่อม TaskFlow ต้องใช้ bearer ชั่วคราวจาก TaskFlow และยืนยันการเขียนใน LINE
+    เวลาท้องถิ่น Asia/Bangkok
+servers:
+  - url: http://127.0.0.1:3000/api/aimian
+    description: Aimian และ TaskFlow บนโฮสต์เดียวกัน ปรับ URL ให้เข้าถึงได้จาก Aimian
+security:
+  - userToken: []
+components:
+  securitySchemes:
+    userToken:
+      type: http
+      scheme: bearer
+      description: โทเคน TaskFlow อายุสั้นจาก upstreamAuth.Taskflow.bearerToken
+paths:
+  /projects:
+    get:
+      operationId: list_projects
+      summary: แสดงโครงการที่มองเห็น
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters: []
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        projectId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสโครงการจาก list_projects
+                        name:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: ชื่อโครงการ
+                        members:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                              name:
+                                type: string
+                  total:
+                    type: integer
+                    minimum: 0
+                required:
+                  - projects
+                  - total
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+  /tasks:
+    get:
+      operationId: search_tasks
+      summary: ค้นหางานพร้อมจำนวนทั้งหมด คืนไม่เกิน 30 งาน
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters:
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสโครงการจาก list_projects
+        - name: query
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: ค้นหาชื่องาน ฟีเจอร์ หรือหมายเหตุ
+        - name: owner
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: ชื่อผู้รับผิดชอบ
+        - name: module
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: ชื่อโมดูล
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - todo
+              - in_progress
+              - review
+              - completed
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        taskId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสงานจากผลค้นหา
+                        projectId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสโครงการจาก list_projects
+                        title:
+                          type: string
+                          minLength: 1
+                          maxLength: 300
+                          description: ชื่อเรื่อง
+                        status:
+                          type: string
+                          enum:
+                            - todo
+                            - in_progress
+                            - review
+                            - completed
+                        priority:
+                          type: string
+                          enum:
+                            - low
+                            - medium
+                            - high
+                            - urgent
+                        dueDate:
+                          type: string
+                          format: date
+                          description: วันครบกำหนด YYYY-MM-DD
+                        description:
+                          type: string
+                          minLength: 1
+                          maxLength: 4000
+                          description: รายละเอียดงาน
+                        assigneeId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสผู้รับผิดชอบ
+                  total:
+                    type: integer
+                    minimum: 0
+                required:
+                  - tasks
+                  - total
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+    post:
+      operationId: create_task
+      summary: สร้างงานในโครงการ
+      description: ต้องได้รับการยืนยันและตรวจสิทธิ์อีกครั้งก่อนบันทึก
+      tags:
+        - Write
+      parameters: []
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสงานจากผลค้นหา
+                  projectId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสโครงการจาก list_projects
+                  title:
+                    type: string
+                    minLength: 1
+                    maxLength: 300
+                    description: ชื่อเรื่อง
+                  status:
+                    type: string
+                    enum:
+                      - todo
+                      - in_progress
+                      - review
+                      - completed
+                  priority:
+                    type: string
+                    enum:
+                      - low
+                      - medium
+                      - high
+                      - urgent
+                  dueDate:
+                    type: string
+                    format: date
+                    description: วันครบกำหนด YYYY-MM-DD
+                  description:
+                    type: string
+                    minLength: 1
+                    maxLength: 4000
+                    description: รายละเอียดงาน
+                  assigneeId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสผู้รับผิดชอบ
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                projectId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: รหัสโครงการจาก list_projects
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+                  description: ชื่อเรื่อง
+                priority:
+                  type: string
+                  enum:
+                    - low
+                    - medium
+                    - high
+                    - urgent
+                dueDate:
+                  type: string
+                  format: date
+                  description: วันครบกำหนด YYYY-MM-DD
+                description:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: รายละเอียดงาน
+                assigneeId:
+                  type: string
+                  maxLength: 128
+                  description: รหัสสมาชิกจาก list_projects หากไม่ระบุใช้หัวหน้าโครงการ
+              required:
+                - projectId
+                - title
+                - dueDate
+  /tasks/{taskId}:
+    get:
+      operationId: get_task
+      summary: ดูรายละเอียดงาน
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสงานจากผลค้นหา
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสงานจากผลค้นหา
+                  projectId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสโครงการจาก list_projects
+                  title:
+                    type: string
+                    minLength: 1
+                    maxLength: 300
+                    description: ชื่อเรื่อง
+                  status:
+                    type: string
+                    enum:
+                      - todo
+                      - in_progress
+                      - review
+                      - completed
+                  priority:
+                    type: string
+                    enum:
+                      - low
+                      - medium
+                      - high
+                      - urgent
+                  dueDate:
+                    type: string
+                    format: date
+                    description: วันครบกำหนด YYYY-MM-DD
+                  description:
+                    type: string
+                    minLength: 1
+                    maxLength: 4000
+                    description: รายละเอียดงาน
+                  assigneeId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสผู้รับผิดชอบ
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+    patch:
+      operationId: update_task
+      summary: แก้เฉพาะรายละเอียดงานที่ระบุ
+      description: ต้องได้รับการยืนยันและตรวจสิทธิ์อีกครั้งก่อนบันทึก
+      tags:
+        - Write
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสงานจากผลค้นหา
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสงานจากผลค้นหา
+                  projectId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสโครงการจาก list_projects
+                  title:
+                    type: string
+                    minLength: 1
+                    maxLength: 300
+                    description: ชื่อเรื่อง
+                  status:
+                    type: string
+                    enum:
+                      - todo
+                      - in_progress
+                      - review
+                      - completed
+                  priority:
+                    type: string
+                    enum:
+                      - low
+                      - medium
+                      - high
+                      - urgent
+                  dueDate:
+                    type: string
+                    format: date
+                    description: วันครบกำหนด YYYY-MM-DD
+                  description:
+                    type: string
+                    minLength: 1
+                    maxLength: 4000
+                    description: รายละเอียดงาน
+                  assigneeId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสผู้รับผิดชอบ
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 300
+                  description: ชื่อเรื่อง
+                status:
+                  type: string
+                  enum:
+                    - todo
+                    - in_progress
+                    - review
+                    - completed
+                priority:
+                  type: string
+                  enum:
+                    - low
+                    - medium
+                    - high
+                    - urgent
+                dueDate:
+                  type: string
+                  format: date
+                  description: วันครบกำหนด YYYY-MM-DD
+                description:
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
+                  description: รายละเอียดงาน
+              minProperties: 1
+  /me/tasks:
+    get:
+      operationId: get_my_tasks
+      summary: ดูงานที่ได้รับมอบหมายของผู้ใช้ปัจจุบัน
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters:
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสโครงการจาก list_projects
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - todo
+              - in_progress
+              - review
+              - completed
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        taskId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสงานจากผลค้นหา
+                        projectId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสโครงการจาก list_projects
+                        title:
+                          type: string
+                          minLength: 1
+                          maxLength: 300
+                          description: ชื่อเรื่อง
+                        status:
+                          type: string
+                          enum:
+                            - todo
+                            - in_progress
+                            - review
+                            - completed
+                        priority:
+                          type: string
+                          enum:
+                            - low
+                            - medium
+                            - high
+                            - urgent
+                        dueDate:
+                          type: string
+                          format: date
+                          description: วันครบกำหนด YYYY-MM-DD
+                        description:
+                          type: string
+                          minLength: 1
+                          maxLength: 4000
+                          description: รายละเอียดงาน
+                        assigneeId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสผู้รับผิดชอบ
+                  total:
+                    type: integer
+                    minimum: 0
+                required:
+                  - tasks
+                  - total
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+  /reports/overdue:
+    get:
+      operationId: get_overdue_tasks
+      summary: ดูงานที่ยังไม่เสร็จและเลยกำหนดส่ง
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters:
+        - name: projectId
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสโครงการจาก list_projects
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tasks:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        taskId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสงานจากผลค้นหา
+                        projectId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสโครงการจาก list_projects
+                        title:
+                          type: string
+                          minLength: 1
+                          maxLength: 300
+                          description: ชื่อเรื่อง
+                        status:
+                          type: string
+                          enum:
+                            - todo
+                            - in_progress
+                            - review
+                            - completed
+                        priority:
+                          type: string
+                          enum:
+                            - low
+                            - medium
+                            - high
+                            - urgent
+                        dueDate:
+                          type: string
+                          format: date
+                          description: วันครบกำหนด YYYY-MM-DD
+                        description:
+                          type: string
+                          minLength: 1
+                          maxLength: 4000
+                          description: รายละเอียดงาน
+                        assigneeId:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสผู้รับผิดชอบ
+                  total:
+                    type: integer
+                    minimum: 0
+                required:
+                  - tasks
+                  - total
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+  /me/checklist:
+    get:
+      operationId: get_checklist
+      summary: ดูรายการตรวจสอบของผู้ใช้ปัจจุบัน
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters: []
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          minLength: 1
+                          maxLength: 128
+                          description: รหัสรายการ
+                        title:
+                          type: string
+                          minLength: 1
+                          maxLength: 300
+                          description: ชื่อเรื่อง
+                        completed:
+                          type: boolean
+                  total:
+                    type: integer
+                    minimum: 0
+                required:
+                  - items
+                  - total
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+  /projects/{projectId}/summary:
+    get:
+      operationId: summarize_project
+      summary: สรุปความคืบหน้าและงานค้างของโครงการ
+      description: อ่านเฉพาะข้อมูลที่บัญชีและห้องสนทนานี้มีสิทธิ์เข้าถึง
+      tags:
+        - Read
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสโครงการจาก list_projects
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  projectId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสโครงการจาก list_projects
+                  summary:
+                    type: string
+                    minLength: 1
+                    maxLength: 8000
+                    description: สรุปโครงการ
+                  proposals:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        proposalId:
+                          type: string
+                        items:
+                          type: array
+                          items:
+                            type: string
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+  /tasks/{taskId}/assignment:
+    post:
+      operationId: assign_task
+      summary: มอบหมายงานให้สมาชิกในโครงการ ใช้รหัสที่ตรวจสอบแล้วเท่านั้น
+      description: ต้องได้รับการยืนยันและตรวจสิทธิ์อีกครั้งก่อนบันทึก
+      tags:
+        - Write
+      parameters:
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสงานจากผลค้นหา
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  taskId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสงานจากผลค้นหา
+                  projectId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสโครงการจาก list_projects
+                  title:
+                    type: string
+                    minLength: 1
+                    maxLength: 300
+                    description: ชื่อเรื่อง
+                  status:
+                    type: string
+                    enum:
+                      - todo
+                      - in_progress
+                      - review
+                      - completed
+                  priority:
+                    type: string
+                    enum:
+                      - low
+                      - medium
+                      - high
+                      - urgent
+                  dueDate:
+                    type: string
+                    format: date
+                    description: วันครบกำหนด YYYY-MM-DD
+                  description:
+                    type: string
+                    minLength: 1
+                    maxLength: 4000
+                    description: รายละเอียดงาน
+                  assigneeId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสผู้รับผิดชอบ
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assigneeId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: รหัสผู้รับผิดชอบ
+              required:
+                - assigneeId
+  /me/reminders:
+    post:
+      operationId: create_reminder
+      summary: ตั้งเตือนส่วนตัว
+      description: ต้องได้รับการยืนยันและตรวจสิทธิ์อีกครั้งก่อนบันทึก
+      tags:
+        - Write
+      parameters: []
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reminderId:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                    description: รหัสการเตือน
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 160
+                  description: ชื่อเรื่อง
+                remindAt:
+                  type: string
+                  format: date-time
+                  description: วันเวลาพร้อมเขตเวลา เช่น 2026-12-20T09:00:00+07:00
+              required:
+                - title
+                - remindAt
+  /projects/{projectId}/sheet-updates:
+    post:
+      operationId: update_sheet
+      summary: ยืนยันข้อเสนอแก้ชีตจาก summarize_project ไม่รองรับรายการลบ
+      description: ต้องได้รับการยืนยันและตรวจสิทธิ์อีกครั้งก่อนบันทึก
+      tags:
+        - Write
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: รหัสโครงการจาก list_projects
+      responses:
+        "200":
+          description: สำเร็จ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updatedRows:
+                    type: integer
+                    minimum: 0
+        "400":
+          description: ข้อมูลไม่ถูกต้อง
+        "401":
+          description: โทเคนไม่ถูกต้องหรือหมดอายุ
+        "403":
+          description: ไม่มีสิทธิ์
+        "404":
+          description: ไม่พบรายการ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                proposalId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: รหัสข้อเสนอที่อนุมัติใน TaskFlow
+              required:
+                - proposalId

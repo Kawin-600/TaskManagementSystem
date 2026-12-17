@@ -6,7 +6,7 @@ import { aiConfigFromEnv } from '../aiClient';
 
 function setup(key?: string, options: { dockerLocal?: boolean; address?: string; host?: string; site?: string } = {}) {
   let handler: any;
-  const plugin = aiAssistant(key ? aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: key }) : null, { dockerLocal: options.dockerLocal });
+  const plugin = aiAssistant(key ? aiConfigFromEnv({ AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: key }) : null, { dockerLocal: options.dockerLocal });
   const configure = plugin.configureServer as (server: unknown) => void;
   configure({ middlewares: { use: (value: unknown) => { handler = value; } } });
   return async (body: unknown) => {
@@ -25,15 +25,15 @@ function setup(key?: string, options: { dockerLocal?: boolean; address?: string;
 describe('AI assistant endpoint', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('sends a system instruction and conversation to DeepSeek without exposing the key in its response', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ model: 'deepseek-flash', choices: [{ message: { content: ' ตอบแล้ว ' } }] }) });
+  it('sends a system instruction and conversation to Aimian without exposing the key in its response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status:'completed', content: ' ตอบแล้ว ' }) });
     vi.stubGlobal('fetch', fetchMock);
     const response = await setup('test-key')({ prompt: 'งานวันนี้', history: [{ role: 'user', text: 'สวัสดี' }, { role: 'model', text: 'สวัสดีครับ' }] });
-    expect(response).toEqual({ status: 200, result: { text: 'ตอบแล้ว', model: 'DeepSeek · deepseek-flash' } });
+    expect(response).toEqual({ status: 200, result: { text: 'ตอบแล้ว', model: 'Aimian' } });
     const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://api.deepseek.com/chat/completions');
-    expect(options.headers.Authorization).toBe('Bearer test-key');
-    expect(JSON.parse(options.body)).toMatchObject({ model: 'deepseek-flash', thinking: { type: 'disabled' }, max_tokens: 2048, messages: [
+    expect(url).toBe('http://127.0.0.1:4000/v1/assistants/bot/run');
+    expect(options.headers['X-Aimian-Api-Key']).toBe('test-key');
+    expect(JSON.parse(options.body)).toMatchObject({ maxTokens: 2048, messages: [
       { role: 'system' }, { role: 'user', content: 'สวัสดี' }, { role: 'assistant', content: 'สวัสดีครับ' }, { role: 'user', content: 'งานวันนี้' },
     ] });
   });
@@ -44,19 +44,19 @@ describe('AI assistant endpoint', () => {
     expect(await setup('bad-key')({ prompt: 'งาน' })).toEqual({ status: 502, result: { error: 'ai_unavailable' } });
   });
 
-  it('answers through another configured provider and names it', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }) });
+  it('identifies Aimian in the web response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ status:'completed', content: 'ok' }) });
     vi.stubGlobal('fetch', fetchMock);
     let handler: any;
-    const plugin = aiAssistant(aiConfigFromEnv({ AI_PROVIDER: 'openai', AI_API_KEY: 'o-key' }));
+    const plugin = aiAssistant(aiConfigFromEnv({ AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'o-key' }));
     (plugin.configureServer as (server: unknown) => void)({ middlewares: { use: (value: unknown) => { handler = value; } } });
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ prompt: 'q' }))]), {
       url: '/api/task-assistant', method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:3000' }, socket: { remoteAddress: '127.0.0.1' },
     });
     let result: any;
     await handler(req, { writeHead: () => {}, end: (value: string) => { result = JSON.parse(value); } }, vi.fn());
-    expect(result).toEqual({ text: 'ok', model: 'OpenAI · gpt-4.1-mini' });
-    expect(fetchMock.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
+    expect(result).toEqual({ text: 'ok', model: 'Aimian' });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:4000/v1/assistants/bot/run');
     expect(JSON.stringify(result)).not.toContain('o-key');
   });
 

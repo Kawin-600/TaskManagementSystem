@@ -70,7 +70,7 @@ export function applySheetRequests(grid: SheetGrid, requests: object[]): SheetGr
     } else if (kind === 'updateCells') {
       const { range, rows, fields } = body;
       checkSheet(range);
-      if (fields !== 'userEnteredValue' && fields !== 'userEnteredValue,userEnteredFormat.numberFormat') throw new Error(`unexpected fields ${fields}`);
+      if (fields !== 'userEnteredValue,userEnteredFormat' && fields !== 'userEnteredValue' && fields !== 'userEnteredValue,userEnteredFormat.numberFormat') throw new Error(`unexpected fields ${fields}`);
       (rows as { values?: { userEnteredValue?: Record<string, unknown> }[] }[]).forEach((row, i) => {
         (row.values ?? []).forEach((cell, j) => {
           const v = cell.userEnteredValue;
@@ -78,6 +78,8 @@ export function applySheetRequests(grid: SheetGrid, requests: object[]): SheetGr
           setCell(range.startRowIndex + i, range.startColumnIndex + j, value);
         });
       });
+    } else if (kind === 'setDataValidation') {
+      checkSheet(body.range);
     } else if (kind === 'mergeCells') {
       const range = body.range as GridRange;
       checkSheet(range);

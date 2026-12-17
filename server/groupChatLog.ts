@@ -44,6 +44,10 @@ export class GroupChatLog {
     }
   }
 
+  pendingKeys() {
+    return [...this.logs.keys()].filter(key=>this.window(key).entries.some(e=>!e.bot));
+  }
+
   async append(key: string, entry: { speaker: string; text: string; bot?: true }): Promise<void> {
     let log = this.logs.get(key);
     if (!log) { log = { nextSeq: 1, dropped: false, entries: [] }; this.logs.set(key, log); }

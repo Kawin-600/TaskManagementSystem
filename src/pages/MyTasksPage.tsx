@@ -1,8 +1,8 @@
-import { participatesInTask } from '../domain/rbac';
-import { canCreateTask } from '../domain/rbac';
-import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Calendar, Plus, Filter } from 'lucide-react';
+import { canCreateProject, canCreateTask, participatesInTask } from '../domain/rbac';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Calendar, Plus, Filter, CheckSquare, FolderOpen, RotateCcw } from 'lucide-react';
+import { readOnboardingState, updateOnboardingState } from '../domain/onboarding';
 import {
   calculateDaysBetween,
   formatThaiDateShort,
@@ -48,6 +48,13 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
 
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'dueDate' | 'priority'>('dueDate');
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (!readOnboardingState(currentUser.id).visitedMyTasks) {
+      updateOnboardingState(currentUser.id, { visitedMyTasks: true });
+    }
+  }, [currentUser]);
 
   const todayStr = getTodayStr();
   const myTasks = useMemo(
@@ -187,7 +194,67 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
       <div className="surface overflow-hidden">
         {filteredTasks.length === 0 ? (
           <div className="empty-state m-4">
-            ไม่มีงานที่ตรงกับตัวกรองที่เลือก
+            <CheckSquare className="h-9 w-9 text-slate-300" />
+            {myTasks.length > 0 ? (
+              <>
+                <p className="font-semibold text-slate-600">ไม่มีงานที่ตรงกับตัวกรองที่เลือก</p>
+                <p className="max-w-md text-xs text-slate-500">
+                  ลองเปลี่ยนสถานะหรือโปรเจคที่กรอง หรือล้างตัวกรองเพื่อดูงานทั้งหมดของคุณ
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectFilter('all');
+                    handleFilterClick('all');
+                  }}
+                  className="btn-secondary mt-1 text-xs"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>ล้างตัวกรอง</span>
+                </button>
+              </>
+            ) : canCreateTask(currentUser) && visibleProjects.length > 0 ? (
+              <>
+                <p className="font-semibold text-slate-600">ยังไม่มีงานที่ได้รับมอบหมาย</p>
+                <p className="max-w-md text-xs text-slate-500">
+                  เริ่มต้นสร้างงานแรกเพื่อวางแผนกำหนดส่งและติดตามความคืบหน้า
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onOpenCreateTask()}
+                  className="btn-primary mt-1 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>สร้างงานแรก</span>
+                </button>
+              </>
+            ) : canCreateProject(currentUser) && visibleProjects.length === 0 ? (
+              <>
+                <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคและงานในระบบ</p>
+                <p className="max-w-md text-xs text-slate-500">
+                  สร้างโปรเจคแรกก่อน จึงจะสามารถสร้างและมอบหมายงานได้
+                </p>
+                <Link to="/projects" className="btn-primary mt-1 text-xs">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>สร้างโปรเจคแรก</span>
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold text-slate-600">ยังไม่มีงานที่ได้รับมอบหมายในขณะนี้</p>
+                <p className="max-w-md text-xs text-slate-500">
+                  {visibleProjects.length === 0
+                    ? 'คุณยังไม่ได้รับเพิ่มเข้าโปรเจคใด กรุณารอหัวหน้างาน (Supervisor) หรือ Admin เพิ่มคุณเข้าโปรเจคและมอบหมายงาน'
+                    : 'เมื่อหัวหน้างาน (Supervisor) หรือ Admin มอบหมายงานให้คุณ รายการงานจะแสดงที่นี่'}
+                </p>
+                {visibleProjects.length > 0 && (
+                  <Link to="/projects" className="btn-secondary mt-1 text-xs">
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    <span>ดูโปรเจคที่เข้าร่วม</span>
+                  </Link>
+                )}
+              </>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-100">

@@ -90,16 +90,21 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
           className="absolute bottom-16 right-0 flex h-[32rem] max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] origin-bottom-right animate-scale-in flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 sm:w-96"
         >
           <header className="relative flex items-center justify-between bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-500 px-4 py-3.5 text-white">
-            <h2 id="task-assistant-title" className="flex items-center gap-2 text-sm font-bold tracking-tight text-white before:h-2 before:w-2 before:rounded-full before:bg-emerald-300 before:shadow-[0_0_0_3px_rgb(255_255_255/0.25)] before:content-['']">ผู้ช่วยจัดการงาน</h2>
+            <h2 id="task-assistant-title" className="flex items-center gap-2 text-sm font-bold tracking-tight text-white">Aimian · ผู้ช่วยจัดการงาน</h2>
+            {messages.length > 0 && <button type="button" disabled={!!pendingQuestion}
+              onClick={() => { setMessages([]); setDraft(''); inputRef.current?.focus(); }}
+              className="ml-auto rounded-lg px-2 py-1 text-xs text-white hover:bg-white/15 disabled:opacity-50">
+              เริ่มแชตใหม่
+            </button>}
             <button type="button" onClick={close} aria-label="ปิดแชต" className="rounded-xl p-2 text-white/80 transition hover:rotate-90 hover:bg-white/15 hover:text-white">
               <X className="h-4 w-4" />
             </button>
           </header>
           <div ref={historyRef} role="log" aria-label="บทสนทนา" className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-slate-50/80 to-white p-4 text-sm">
-            <p className="rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2.5 text-slate-600 shadow-sm">ถามเรื่องกำหนดส่ง สถานะงาน หรือให้ช่วยจัดลำดับงานได้เลย</p>
+            <p className="rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2.5 text-slate-600 shadow-sm">ถามเรื่องกำหนดส่ง สถานะ หรือให้ช่วยจัดลำดับงานได้เลย{visibleTasks.length > 60 && ` · ส่งข้อมูลให้ Aimian สูงสุด 60 จาก ${visibleTasks.length} งาน`}</p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((question) => (
-                <button key={question} type="button" disabled={isLoading} onClick={() => ask(question)}
+                <button key={question} type="button" disabled={isLoading || !!pendingQuestion} onClick={() => ask(question)}
                   className="rounded-full border border-indigo-100 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-indigo-50 disabled:opacity-50">
                   {question}
                 </button>
@@ -109,7 +114,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
               <div key={index} className="animate-fade-up space-y-2">
                 <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-white shadow-md shadow-indigo-600/20">{question}</p>
                 <div className="mr-6 rounded-2xl rounded-tl-md border border-slate-100 bg-white p-3.5 text-slate-800 shadow-sm">
-                  <p className="mb-1.5 text-[11px] font-medium text-slate-400">{model ?? 'AI ใช้งานไม่ได้ · คำตอบจากกฎในแอป'}</p>
+                  <p className="mb-1.5 text-[11px] font-medium text-slate-400">{model ?? 'คำตอบจาก TaskFlow · เชื่อมต่อ Aimian ไม่ได้'}</p>
                   <p className="whitespace-pre-line break-words">{reply.text}</p>
                   {!!reply.tasks?.length && (
                     <ol className="mt-2 space-y-1">
@@ -136,7 +141,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
             {pendingQuestion && (
               <div className="animate-fade-up space-y-2">
                 <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-white shadow-md shadow-indigo-600/20">{pendingQuestion}</p>
-                <p className="w-fit animate-pulse rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2 text-slate-500 shadow-sm">AI กำลังตอบ…</p>
+                <p className="w-fit animate-pulse rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2 text-slate-500 shadow-sm">Aimian กำลังตอบ…</p>
               </div>
             )}
           </div>

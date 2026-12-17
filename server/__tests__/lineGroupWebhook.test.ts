@@ -10,7 +10,7 @@ import { lineAssistant } from '../lineAssistant';
 const G = `C${'a'.repeat(32)}`;
 const U1 = `U${'1'.repeat(32)}`;
 const U2 = `U${'2'.repeat(32)}`;
-const env = { LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', AI_PROVIDER: 'deepseek', AI_API_KEY: 'key' };
+const env = { LINE_CHANNEL_SECRET: 'secret', LINE_CHANNEL_ACCESS_TOKEN: 'token', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'key' };
 const workspace = {
   taskflow_v2_users: [{ id: 'admin', name: 'Admin', role: 'admin' }],
   taskflow_v2_projects: [],
@@ -40,7 +40,7 @@ it('mixed webhook body', async () => {
   const log: string[] = [];
   const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
     log.push(String(url));
-    if (url.includes('deepseek')) return { ok: true, json: async () => ({ choices: [{ message: { content: 'one-to-one answer' } }] }) };
+    if (url.includes('/run')) return { ok: true, json: async () => ({ status:'completed', content: 'one-to-one answer' }) };
     if (url.includes('/member/')) throw new Error('profile lookup failed');
     if (url.endsWith('/summary')) return { ok: true, json: async () => ({ groupName: 'ทีมงาน' }) };
     if (url.endsWith('/members/count')) return { ok: true, json: async () => ({ count: 2 }) };
@@ -76,14 +76,14 @@ it('mixed webhook body', async () => {
   expect(console.error).toHaveBeenCalledWith('LINE webhook event failed', expect.any(Error));
 });
 
-/** Connects G through the admin API and a webhook body; `deepseek` answers group (2500-token) and 1:1 AI calls. */
+/** Connects G through the admin API and a webhook body; `aimian` answers group (2500-token) and 1:1 AI calls. */
 async function connectedGroup(groupAi: () => Promise<string>) {
   const { handler } = await setup();
   const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
-    if (url.includes('deepseek')) {
-      const content = body.max_tokens === 2500 ? await groupAi() : 'one-to-one answer';
-      return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
+    if (url.includes('/run')) {
+      const content = body.maxTokens === 2500 ? await groupAi() : 'one-to-one answer';
+      return { ok: true, json: async () => ({ status:'completed', content }) };
     }
     if (url.includes('/member/')) return { ok: true, json: async () => ({ displayName: 'Somchai' }) };
     if (url.endsWith('/summary')) return { ok: true, json: async () => ({ groupName: 'ทีมงาน' }) };

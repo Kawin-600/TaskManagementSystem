@@ -15,7 +15,7 @@ import { applySheetRequests } from './helpers/applySheetRequests';
 import type { ChatMessage } from '../groupChat';
 import { aiConfigFromEnv } from '../aiClient';
 
-const deepseek = (key: string) => aiConfigFromEnv({ AI_PROVIDER: 'deepseek', AI_API_KEY: key });
+const aimian = (key: string) => aiConfigFromEnv({ AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: key });
 import {
   createSheetUpdateService, createSummaryAi, TEXT_APOLOGY, TEXT_CANCELLED, TEXT_CONFIRM_NOT_ALLOWED, TEXT_LINK_FIRST,
   TEXT_NO_NEW_MESSAGES, TEXT_NO_SHEET_PROJECTS, TEXT_NOTHING_CONFIRMABLE, TEXT_NOT_CONFIGURED, TEXT_NOTHING_WAITING, TEXT_OUT_OF_RANGE,
@@ -475,11 +475,11 @@ describe('confirm', () => {
     expect(await t.confirm('ยืนยัน 2')).toBe(formatResult({ applied: [expectedItems().items[1]], skipped: [], refreshed: true }));
   });
 
-  it('does not trim the log when some items were not shown, so /summary again can show them', async () => {
+  it('does not trim the log when some items were not shown, so /plan again can show them', async () => {
     const adds = Array.from({ length: 21 }, (_, i) => ({ kind: 'add', project: 'Alpha', module: 'Login', title: `T${i}`, owner: 'Bob', evidence: ev(`T${i}`) }));
     const t = await setup({ aiReply: JSON.stringify({ items: adds }) });
     const proposal = await t.summarize();
-    expect(proposal).toContain('ยืนยันชุดนี้แล้วสั่ง /summary อีกครั้งเพื่อดูที่เหลือ');
+    expect(proposal).toContain('ยืนยันชุดนี้แล้วสั่ง /plan อีกครั้งเพื่อดูที่เหลือ');
     const reply = await t.confirm('ยืนยัน');
     expect(reply).toContain('เขียนลงชีตแล้ว 20 รายการ');
     expect(reply).toContain(TEXT_MORE_HIDDEN);
@@ -708,35 +708,35 @@ describe('createSummaryAi', () => {
     expect(createSummaryAi(null)).toBeUndefined();
   });
 
-  it('calls DeepSeek in JSON mode and returns the content', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] })));
+  it('calls Aimian in JSON mode and returns the content', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status:'completed', content: '{"items":[]}' })));
     vi.stubGlobal('fetch', fetchMock);
-    const ai = createSummaryAi(deepseek('k-123'))!;
+    const ai = createSummaryAi(aimian('k-123'))!;
     const messages = [{ role: 'system' as const, content: 'json please' }];
     expect(await ai(messages)).toBe('{"items":[]}');
     const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(target).toBe('https://api.deepseek.com/chat/completions');
-    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer k-123');
+    expect(target).toBe('http://127.0.0.1:4000/v1/assistants/bot/run');
+    expect((init.headers as Record<string, string>)['X-Aimian-Api-Key']).toBe('k-123');
     expect(JSON.parse(String(init.body))).toMatchObject({
-      model: 'deepseek-flash', messages: [{ role: 'system', content: expect.stringMatching(/^json please\n.*ห้ามใช้อักษรจีน/s) }], response_format: { type: 'json_object' }, temperature: 0.2, max_tokens: 4000,
+      messages: [{ role: 'system', content: expect.stringMatching(/^json please\n.*ห้ามใช้อักษรจีน/s) }], jsonMode: true, temperature: 0.2, maxTokens: 4000,
     });
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('calls the configured provider instead of DeepSeek', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"items":[]}' } }] })));
+  it('leaves model selection to Aimian', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status:'completed', content: '{"items":[]}' })));
     vi.stubGlobal('fetch', fetchMock);
-    await createSummaryAi(aiConfigFromEnv({ AI_PROVIDER: 'openai', AI_API_KEY: 'o-1' }))!([{ role: 'user', content: 'q' }]);
+    await createSummaryAi(aiConfigFromEnv({ AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'o-1' }))!([{ role: 'user', content: 'q' }]);
     const [target, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(target).toBe('https://api.openai.com/v1/chat/completions');
-    expect(JSON.parse(String(init.body))).not.toHaveProperty('thinking');
+    expect(target).toBe('http://127.0.0.1:4000/v1/assistants/bot/run');
+    expect(JSON.parse(String(init.body))).not.toHaveProperty('model');
   });
 
   it('throws on an error status or empty content', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 500 })));
-    await expect(createSummaryAi(deepseek('k'))!([])).rejects.toThrow();
+    await expect(createSummaryAi(aimian('k'))!([])).rejects.toThrow();
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [] }))));
-    await expect(createSummaryAi(deepseek('k'))!([])).rejects.toThrow();
+    await expect(createSummaryAi(aimian('k'))!([])).rejects.toThrow();
   });
 });
 
@@ -747,15 +747,80 @@ describe('createSummaryAi', () => {
     vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body));
       bodies.push(body);
-      const message = body.tools
+      const message = bodies.length <= 20
         ? { role: 'assistant', content: '', tool_calls: [{ id: 'c', type: 'function', function: { name: 't', arguments: '{}' } }] }
         : { role: 'assistant', content: '{"items":[],"skipped":[]}' };
-      return new Response(JSON.stringify({ choices: [{ message }] }));
+      return new Response(JSON.stringify({ status: 'completed', content: message.tool_calls ? JSON.stringify({read:'t',args:{}}) : message.content }));
     }));
-    const ai = createSummaryAi(deepseek('k'))!;
+    const ai = createSummaryAi(aimian('k'))!;
     const tool = { name: 't', description: 't', parameters: { type: 'object' }, run: () => 'r' };
     expect(await ai([{ role: 'user', content: 'q' }], [tool])).toBe('{"items":[],"skipped":[]}');
     expect(bodies.at(-1).messages.at(-1).content).toContain('ตอบเป็น JSON ตามรูปแบบในกฎข้อ 10');
-    expect(bodies.at(-1).response_format).toEqual({ type: 'json_object' });
+    expect(bodies.at(-1).jsonMode).toBe(true);
   });
+});
+
+it('validates joint analysis and reuses a waiting proposal until a permitted confirmation', async () => {
+  const t = await setup();
+  const analyze = vi.fn(async () => AI_JSON);
+  const ctx = {key:KEY,groupName:'Team',projectIds:LINKED,requester:supervisor,reuse:true,analyze};
+  expect(await t.service.summarize({...ctx,requester:staff})).toBe(TEXT_SUMMARY_NOT_ALLOWED);
+  expect(analyze).not.toHaveBeenCalled();
+  const result = await t.service.summarize(ctx);
+  expect(await t.service.summarize(ctx)).toBe(result);
+  expect(analyze).toHaveBeenCalledTimes(1);
+  expect(t.ai).not.toHaveBeenCalled();
+  expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  expect(await t.confirm('ยืนยัน',staff)).toBe(TEXT_CONFIRM_NOT_ALLOWED);
+  expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  await t.confirm('ยืนยัน');
+  expect(t.sheets.batchUpdate).toHaveBeenCalled();
+});
+
+it('queues private batches per project and writes only the selected rows after review',async()=>{
+  const enqueue=vi.fn(async (_b:any)=>true),bind=vi.fn(),notify=vi.fn();
+  const t=await setup({approvals:{enqueue,bind,notify,prepareWith:vi.fn()} as unknown as SheetUpdateDeps['approvals']});
+  expect(await t.summarize(admin)).toBe(TEXT_NO_NEW_MESSAGES);
+  expect(enqueue).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenCalledTimes(1);
+  await t.confirm('ยืนยัน',admin);
+  expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  const batch=enqueue.mock.calls.map(([b])=>b).find(b=>b.project==='Alpha');
+  const result=await bind.mock.calls[0][0]({...batch,_id:'test',created:t.clock.t},[batch.items[0]],t.ws);
+  expect(result.written).toEqual([batch.items[0].n]);
+  expect(t.sheets.batchUpdate).toHaveBeenCalledTimes(1);
+  expect(t.refresh).toHaveBeenCalledTimes(1);
+});
+
+it('automatically proposes from unread group messages without a user or group reply',async()=>{
+  const enqueue=vi.fn(),notify=vi.fn(),prepareWith=vi.fn();
+  const t=await setup({approvals:{enqueue,bind:vi.fn(),notify,prepareWith} as unknown as SheetUpdateDeps['approvals']});
+  const [keys,prepare]=prepareWith.mock.calls[0];
+  expect(keys()).toEqual([KEY]);
+  await prepare(KEY,'Team',LINKED);
+  expect(enqueue).toHaveBeenCalledTimes(2);
+  expect(keys()).toEqual([]);
+  expect(notify).not.toHaveBeenCalled();
+  expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  await t.summarize(admin);
+  expect(t.ai).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+it('private /plan approval inserts only the selected add under its module and prevents replay',async()=>{
+  const enqueue=vi.fn(async (_b:any)=>true),bind=vi.fn();
+  const t=await setup({approvals:{enqueue,bind,notify:vi.fn(),prepareWith:vi.fn()} as unknown as SheetUpdateDeps['approvals']});
+  await t.summarize(admin);
+  expect(t.sheets.batchUpdate).not.toHaveBeenCalled();
+  const batch=enqueue.mock.calls.map(([b])=>b).find(b=>b.project==='Alpha');
+  const add=batch.items.find((item:ProposalItem)=>item.change.kind==='add');
+  const write=()=>bind.mock.calls[0][0]({...batch,_id:'private-insert',created:t.clock.t},[add],t.ws);
+  expect((await write()).written).toEqual([add.n]);
+  const rows=parseTaskGrid(t.state['sheet-a']).rows;
+  expect(rows.map(r=>r.title)).toEqual(['Login page','Logout','Remember me','Secret task']);
+  expect(rows[2]).toMatchObject({project:'Alpha',module:'Login',owner:'Bob'});
+  expect(rows[3].project).toBe('Gamma');
+  expect(t.refresh).toHaveBeenCalledTimes(1);
+  expect((await write()).written).toEqual([]);
+  expect(t.sheets.batchUpdate).toHaveBeenCalledTimes(1);
 });

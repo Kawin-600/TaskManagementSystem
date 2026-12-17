@@ -1,3 +1,4 @@
+import { draftLogin } from './draftWeb';
 import express from 'express';
 import type { User } from '../src/types/models';
 import { RegistrationError, type createRegistration } from './registration';
@@ -45,6 +46,7 @@ export function authRouter(deps: AuthDeps): express.Router {
       password: String(b.password ?? ''),
       inviteCode: b.inviteCode != null ? String(b.inviteCode) : undefined,
     });
+    draftLogin(res,user.id);
     res.json({ userId: user.id });
   }));
 
@@ -70,6 +72,7 @@ export function authRouter(deps: AuthDeps): express.Router {
       if (trimmedPassword !== storedPassword) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
       await deps.updateUserPassword(user.id, await hashPassword(trimmedPassword));
     }
+    draftLogin(res,user.id);
     res.json({ userId: user.id });
   }));
 

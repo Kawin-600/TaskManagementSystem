@@ -7,6 +7,7 @@ import { IconRail } from './IconRail';
 import { ContextualSubPanel } from './ContextualSubPanel';
 import { Topbar } from './Topbar';
 import { TaskAssistant } from './TaskAssistant';
+import { WelcomeModal } from '../onboarding/WelcomeModal';
 
 interface AppShellProps {
   onOpenCreateTask: (opts?: { projectId?: string; startDate?: string }) => void;
@@ -95,7 +96,10 @@ export function AppShell({
         </main>
       </div>
       {currentUser && (
-        <TaskAssistant key={currentUser.id} userId={currentUser.id} onOpenTaskDetail={onOpenTaskDetail} />
+        <>
+          <TaskAssistant key={currentUser.id} userId={currentUser.id} onOpenTaskDetail={onOpenTaskDetail} />
+          <WelcomeModal key={`welcome-${currentUser.id}`} user={currentUser} />
+        </>
       )}
     </div>
   );

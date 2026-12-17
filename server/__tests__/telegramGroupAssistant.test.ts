@@ -19,16 +19,16 @@ const workspace = {
   ],
 };
 
-/** Starts the plugin with a fake Telegram/DeepSeek backend that serves `batches` from getUpdates. */
+/** Starts the plugin with a fake Telegram/Aimian backend that serves `batches` from getUpdates. */
 function fakeTelegram(batches: unknown[][], extra: Record<string, unknown> = {}) {
-  const deepseekBodies: any[] = [];
+  const aimianBodies: any[] = [];
   const sent: any[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body ?? '{}'));
     const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
-    if (url.includes('deepseek')) {
-      deepseekBodies.push(body);
-      return { ok: true, json: async () => ({ choices: [{ message: { content: 'คำตอบ' } }] }) };
+    if (url.includes('/run')) {
+      aimianBodies.push(body);
+      return { ok: true, json: async () => ({ status:'completed', content: 'คำตอบ' }) };
     }
     const method = url.split('/').pop()!;
     if (method === 'getUpdates') return ok(batches.shift() ?? []);
@@ -37,7 +37,7 @@ function fakeTelegram(batches: unknown[][], extra: Record<string, unknown> = {})
     if (method in extra) return ok(extra[method]);
     return ok({});
   }));
-  return { deepseekBodies, sent };
+  return { aimianBodies, sent };
 }
 
 it('remembers group conversation, tells speakers apart and replies with Telegram HTML', async () => {
@@ -48,26 +48,26 @@ it('remembers group conversation, tells speakers apart and replies with Telegram
     { update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'Alice', username: 'alice' }, text: 'พรุ่งนี้ประชุม 10 โมงนะ' } },
     { update_id: 2, message: { message_id: 2, chat: group, from: { id: 22, first_name: 'Bob' }, text: '@taskbot ใครนัดประชุม' } },
   ]];
-  const deepseekBodies: any[] = [];
+  const aimianBodies: any[] = [];
   const sent: any[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body ?? '{}'));
     const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
-    if (url.includes('deepseek')) {
-      deepseekBodies.push(body);
-      return { ok: true, json: async () => ({ choices: [{ message: { content: '[Bot]: **Alice** เป็นคนนัดครับ' } }] }) };
+    if (url.includes('/run')) {
+      aimianBodies.push(body);
+      return { ok: true, json: async () => ({ status:'completed', content: '[Bot]: **Alice** เป็นคนนัดครับ' }) };
     }
     if (url.endsWith('/getUpdates')) return ok(batches.shift() ?? []);
     if (url.endsWith('/getMe')) return ok({ username: 'taskbot' });
     if (url.endsWith('/sendMessage')) { sent.push(body); return ok({}); }
     return ok({});
   }));
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
-  expect(deepseekBodies).toHaveLength(1);
-  const messages = deepseekBodies[0].messages;
+  expect(aimianBodies).toHaveLength(1);
+  const messages = aimianBodies[0].messages;
   expect(messages[0].role).toBe('system');
   expect(messages[1].role).toBe('user');
   expect(messages[1].content).toContain('[Alice @alice id:11]: พรุ่งนี้ประชุม 10 โมงนะ');
@@ -104,19 +104,19 @@ it('answers a name call with tasks of linked projects only', async () => {
   const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
   await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
   const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-  const { sent, deepseekBodies } = fakeTelegram([[
+  const { sent, aimianBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานค้างมีอะไร' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
-  const data = deepseekBodies[0].messages[1].content as string;
+  const data = aimianBodies[0].messages[1].content as string;
   expect(data).toContain('linked');
   expect(data).not.toContain('secret');
   expect(data).toContain('"chatId":11');
-  expect(deepseekBodies[0].messages[0].content).not.toContain('linked');
-  expect(deepseekBodies[0].messages.at(-1).content).toContain('งานค้างมีอะไร');
+  expect(aimianBodies[0].messages[0].content).not.toContain('linked');
+  expect(aimianBodies[0].messages.at(-1).content).toContain('งานค้างมีอะไร');
   expect(sent[0].reply_parameters.message_id).toBe(5);
 });
 
@@ -124,12 +124,12 @@ it('ignores name words mid-sentence', async () => {
   vi.useFakeTimers();
   const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
   const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-  const { sent, deepseekBodies } = fakeTelegram([[
+  const { sent, aimianBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'ขอบคุณบอท' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', TELEGRAM_AI_GROUP_IDS: String(group.id), AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir });
   await vi.advanceTimersByTimeAsync(6000);
-  expect(deepseekBodies).toHaveLength(0);
+  expect(aimianBodies).toHaveLength(0);
   expect(sent).toHaveLength(0);
 });
 
@@ -137,15 +137,15 @@ it('moves a migrated group with its project links', async () => {
   vi.useFakeTimers();
   const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
   await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-1': { name: 'G', projectIds: ['p1'] } }));
-  const { sent, deepseekBodies } = fakeTelegram([[
+  const { sent, aimianBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 1, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'Alice' }, migrate_to_chat_id: -1007 } },
     { update_id: 2, message: { message_id: 2, chat: { id: -1007, type: 'supergroup', title: 'G' }, from: { id: 11, first_name: 'Alice' }, text: 'บอท มีงานอะไร' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
 
-  expect(deepseekBodies[0].messages[1].content).toContain('linked');
+  expect(aimianBodies[0].messages[1].content).toContain('linked');
   const saved = JSON.parse(await readFile(join(storageDir, 'ai-groups.json'), 'utf8'));
   expect(Object.keys(saved)).toEqual(['-1007']);
   expect(saved['-1007'].projectIds).toEqual(['p1']);
@@ -159,17 +159,17 @@ it('maps group members to their linked TaskFlow users and keeps that data out of
   await writeFile(join(storageDir, `${ws}.${Buffer.from('u2').toString('hex')}.json`), JSON.stringify({ chatId: '8122652295' }));
   await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1', 'p2'] } }));
   const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-  const { sent, deepseekBodies } = fakeTelegram([[
+  const { sent, aimianBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 1, chat: group, from: { id: 9176079538, first_name: 'Pertuch', last_name: 'Kogbang' }, text: 'สวัสดี' } },
     { update_id: 2, message: { message_id: 2, chat: group, from: { id: 5, first_name: 'Guest' }, text: 'hi' } },
     { update_id: 3, message: { message_id: 3, chat: group, from: { id: 8122652295, first_name: 'Robin', last_name: 'Bird' }, text: 'บอท งานของ Pertuch มีอะไร' } },
     { update_id: 4, message: { message_id: 4, chat: group, from: { id: 8122652295, first_name: 'Robin', last_name: 'Bird' }, text: '/members' } },
   ]]);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
 
-  const [system, data] = deepseekBodies[0].messages;
+  const [system, data] = aimianBodies[0].messages;
   expect(system.role).toBe('system');
   expect(system.content).not.toContain('Pertuch');
   expect(system.content).not.toContain('linked');
@@ -222,7 +222,7 @@ it('keeps handling updates when saving a migrated group fails', async () => {
   await writeFile(groupFile, JSON.stringify({ '-1': { name: 'G', projectIds: ['p1'] } }));
   const batches: unknown[][] = [[{ update_id: 1, message: { message_id: 1, chat: { id: -1, type: 'group', title: 'G' }, from: { id: 11, first_name: 'A' }, text: 'hi' } }]];
   const { sent } = fakeTelegram(batches);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(3000); expect(batches).toHaveLength(0); }, { timeout: 4000, interval: 10 });
   await vi.advanceTimersByTimeAsync(3000);
   // Make every later write of the group file fail.
@@ -252,14 +252,14 @@ async function sheetGroup(texts: { id?: number; text: string; from?: number }[],
     update_id: index + 1, message: { message_id: item.id ?? index + 1, chat: group, from: { id: item.from ?? 11, first_name: 'Alice' }, text: item.text },
   }))]);
   const sheetUpdates = fakeSheetUpdates(overrides);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
   await vi.advanceTimersByTimeAsync(3000);
   return { ...telegram, sheetUpdates, storageDir };
 }
 
-it('/summary and /summary@taskbot call summarize and reply as plain text; /summary@otherbot is ignored', async () => {
-  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([
-    { id: 5, text: '/summary' }, { id: 6, text: '/summary@taskbot' }, { id: 7, text: '/summary@otherbot' },
+it('/plan and /plan@taskbot call summarize and reply as plain text; /plan@otherbot is ignored', async () => {
+  const { sent, sheetUpdates, aimianBodies } = await sheetGroup([
+    { id: 5, text: '/plan' }, { id: 6, text: '/plan@taskbot' }, { id: 7, text: '/plan@otherbot' }, { id: 8, text: '/summary' },
   ]);
   await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
   expect(sheetUpdates.summarize).toHaveBeenCalledTimes(2);
@@ -270,7 +270,7 @@ it('/summary and /summary@taskbot call summarize and reply as plain text; /summa
   expect(sent[0]).not.toHaveProperty('parse_mode');
   expect(sent[1].reply_parameters.message_id).toBe(6);
   expect(sheetUpdates.record).not.toHaveBeenCalled();
-  expect(deepseekBodies).toHaveLength(0);
+  expect(aimianBodies).toHaveLength(0);
 });
 
 it('records ordinary group text as telegram:<chatId>, but not commands', async () => {
@@ -281,36 +281,36 @@ it('records ordinary group text as telegram:<chatId>, but not commands', async (
 });
 
 it('an addressed "ยืนยัน" goes to confirm first, is sent as plain text and is not recorded', async () => {
-  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ id: 9, text: 'บอท ยืนยัน 1,3' }], { confirm: vi.fn(async () => 'อัปเดตแล้ว') });
+  const { sent, sheetUpdates, aimianBodies } = await sheetGroup([{ id: 9, text: 'บอท ยืนยัน 1,3' }], { confirm: vi.fn(async () => 'อัปเดตแล้ว') });
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sheetUpdates.confirm).toHaveBeenCalledWith({ key: 'telegram:-100123', projectIds: ['p1'], requester: { platformUserId: '11', taskflowUserId: null }, text: 'ยืนยัน 1,3', speaker: 'Alice id:11' });
   expect(sent[0]).toMatchObject({ text: 'อัปเดตแล้ว', reply_parameters: { message_id: 9 } });
   expect(sent[0]).not.toHaveProperty('parse_mode');
   expect(sheetUpdates.summarize).not.toHaveBeenCalled();
   expect(sheetUpdates.record).not.toHaveBeenCalled();
-  expect(deepseekBodies).toHaveLength(0);
+  expect(aimianBodies).toHaveLength(0);
 });
 
 it('an addressed "สรุป" from a supervisor summarizes without recording', async () => {
-  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ id: 4, text: 'บอท สรุปงานให้หน่อย' }]);
+  const { sent, sheetUpdates, aimianBodies } = await sheetGroup([{ id: 4, text: 'บอท สรุปงานให้หน่อย' }]);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sheetUpdates.summarize).toHaveBeenCalledTimes(1);
   expect(sheetUpdates.record).not.toHaveBeenCalled();
-  expect(deepseekBodies).toHaveLength(0);
+  expect(aimianBodies).toHaveLength(0);
 });
 
 it('an addressed "สรุป" from a non-supervisor stays Q&A and the exchange is recorded', async () => {
-  const { sent, sheetUpdates, deepseekBodies } = await sheetGroup([{ text: 'บอท สรุปงานให้หน่อย' }], { canSummarize: vi.fn(async () => false) });
+  const { sent, sheetUpdates, aimianBodies } = await sheetGroup([{ text: 'บอท สรุปงานให้หน่อย' }], { canSummarize: vi.fn(async () => false) });
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sheetUpdates.summarize).not.toHaveBeenCalled();
-  expect(deepseekBodies).toHaveLength(1);
+  expect(aimianBodies).toHaveLength(1);
   expect(sheetUpdates.record).toHaveBeenCalledWith('telegram:-100123', expect.objectContaining({ text: 'สรุปงานให้หน่อย' }));
   expect(sheetUpdates.record).toHaveBeenCalledWith('telegram:-100123', { speaker: 'TaskFlow Bot', text: 'คำตอบ', bot: true });
 });
 
 it('a failing summary apologises with a fixed log line', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  const failing = await sheetGroup([{ text: '/summary' }], { summarize: vi.fn(async () => { throw new Error('secret-token'); }) });
+  const failing = await sheetGroup([{ text: '/plan' }], { summarize: vi.fn(async () => { throw new Error('secret-token'); }) });
   await vi.waitFor(() => expect(failing.sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(failing.sent[0].text).toContain('ขออภัย');
   expect(error).toHaveBeenCalledWith('Telegram group summary failed');
@@ -327,14 +327,14 @@ it('a failing record does not stop the answer', async () => {
   error.mockRestore();
 });
 
-it('without sheetUpdates /summary is ignored as before', async () => {
+it('without sheetUpdates /plan is ignored as before', async () => {
   vi.useFakeTimers();
   const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
   await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
   const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-  const batches = [[{ update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'A' }, text: '/summary' } }]];
+  const batches = [[{ update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'A' }, text: '/plan' } }]];
   const { sent } = fakeTelegram(batches);
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace });
   await vi.advanceTimersByTimeAsync(3000);
   expect(batches).toHaveLength(0);
   expect(sent).toHaveLength(0);
@@ -350,7 +350,7 @@ it('migration forgets the old key, even when forget fails', async () => {
     { update_id: 2, message: { message_id: 2, chat: { id: -1007, type: 'supergroup', title: 'G' }, from: { id: 11, first_name: 'Alice' }, text: 'บอท มีงานอะไร' } },
   ]]);
   const sheetUpdates = fakeSheetUpdates({ forget: vi.fn(async () => { throw new Error('disk'); }) });
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
   await vi.advanceTimersByTimeAsync(3000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sheetUpdates.forget).toHaveBeenCalledWith('telegram:-1');
@@ -365,11 +365,11 @@ it('does not log a message that was still being handled when the group was remov
   const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
   await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
   const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-  const { deepseekBodies } = fakeTelegram([[
+  const { aimianBodies } = fakeTelegram([[
     { update_id: 1, message: { message_id: 1, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานมีอะไรบ้าง' } },
   ]]);
   const sheetUpdates = fakeSheetUpdates({ confirm: vi.fn(async () => { await gate; return null; }) });
-  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
+  const plugin = taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => workspace, sheetUpdates: sheetUpdates as never });
   let handler: any;
   (plugin.configureServer as Function)({ middlewares: { use: (middleware: any) => { handler = middleware; } } });
   await vi.advanceTimersByTimeAsync(3000);
@@ -389,7 +389,7 @@ it('does not log a message that was still being handled when the group was remov
   release();
   await vi.advanceTimersByTimeAsync(3000);
   expect(sheetUpdates.record).not.toHaveBeenCalled();
-  expect(deepseekBodies).toHaveLength(0);
+  expect(aimianBodies).toHaveLength(0);
 });
 
 describe('live sheet rows', () => {
@@ -401,13 +401,13 @@ describe('live sheet rows', () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
     await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
     const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-    const { sent, deepseekBodies } = fakeTelegram([[
+    const { sent, aimianBodies } = fakeTelegram([[
       { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท งานอยู่ไหน' } },
     ]]);
-    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows });
+    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows });
     await vi.advanceTimersByTimeAsync(3000);
     await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
-    return deepseekBodies[0].messages[1].content as string;
+    return aimianBodies[0].messages[1].content as string;
   }
 
   it('answers from the sheet when readSheetRows is given', async () => {
@@ -422,13 +422,13 @@ describe('live sheet rows', () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
     await writeFile(join(storageDir, 'ai-groups.json'), JSON.stringify({ '-100123': { name: 'ทีม', projectIds: ['p1'] } }));
     const group = { id: -100123, type: 'supergroup', title: 'ทีม' };
-    const { sent, deepseekBodies } = fakeTelegram([[
+    const { sent, aimianBodies } = fakeTelegram([[
       { update_id: 1, message: { message_id: 5, chat: group, from: { id: 11, first_name: 'Alice' }, text: 'บอท หางาน' } },
     ]]);
-    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows: async () => [sheetRow] });
+    taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k' }, { groupAssistant: true, storageDir, loadWorkspace: async () => sheetWorkspace, readSheetRows: async () => [sheetRow] });
     await vi.advanceTimersByTimeAsync(3000);
     await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
-    expect(deepseekBodies[0].tools.map((t: any) => t.function.name)).toEqual(['search_tasks', 'get_task']);
+    expect(aimianBodies[0].messages[0].content).toMatch(/search_tasks.*get_task/s);
   });
 
   it('falls back to the database when the sheet read fails', async () => {
@@ -438,18 +438,18 @@ describe('live sheet rows', () => {
 });
 
 describe('chats answer independently', () => {
-  /** DeepSeek fake: a request whose last user turn contains `hangOn` never resolves; others answer after `delayMs(text)`. */
+  /** Aimian fake: a request whose last user turn contains `hangOn` never resolves; others answer after `delayMs(text)`. */
   function fakeWithDelays(batches: unknown[][], delayMs: (text: string) => number | null) {
     const sent: any[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body ?? '{}'));
       const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
-      if (url.includes('deepseek')) {
+      if (url.includes('/run')) {
         const last = String(body.messages.at(-1).content);
         const wait = delayMs(last);
         if (wait === null) return new Promise(() => {});
         await new Promise((r) => setTimeout(r, wait));
-        return { ok: true, json: async () => ({ choices: [{ message: { content: `ตอบ ${last.includes('ข้อแรก') ? '1' : last.includes('ข้อสอง') ? '2' : 'B'}` } }] }) };
+        return { ok: true, json: async () => ({ status:'completed', content: `ตอบ ${last.includes('ข้อแรก') ? '1' : last.includes('ข้อสอง') ? '2' : 'B'}` }) };
       }
       const method = url.split('/').pop()!;
       if (method === 'getUpdates') return ok(batches.shift() ?? []);
@@ -461,7 +461,7 @@ describe('chats answer independently', () => {
   }
   const groupA = { id: -100111, type: 'supergroup', title: 'A' };
   const groupB = { id: -100222, type: 'supergroup', title: 'B' };
-  const env = { TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: `${groupA.id},${groupB.id}` };
+  const env = { TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: `${groupA.id},${groupB.id}` };
 
   it('group B gets its answer while group A is still waiting', async () => {
     vi.useFakeTimers();
@@ -500,14 +500,14 @@ it('retries getMe so a slow connection does not drop a group message', async () 
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body ?? '{}'));
     const ok = (result: unknown) => ({ ok: true, json: async () => ({ ok: true, result }) });
-    if (url.includes('deepseek')) return { ok: true, json: async () => ({ choices: [{ message: { content: 'สวัสดีครับ' } }] }) };
+    if (url.includes('/run')) return { ok: true, json: async () => ({ status:'completed', content: 'สวัสดีครับ' }) };
     const method = url.split('/').pop()!;
     if (method === 'getMe') { getMeCalls += 1; if (getMeCalls < 3) throw new TypeError('fetch failed'); return ok({ username: 'taskbot', first_name: 'TaskBot' }); }
     if (method === 'getUpdates') return ok(batches.shift() ?? []);
     if (method === 'sendMessage') { sent.push(body); return ok({}); }
     return ok({});
   }));
-  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AI_PROVIDER: 'deepseek', AI_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: String(group.id) }, { groupAssistant: true, storageDir });
+  taskNotifications({ TELEGRAM_BOT_TOKEN: 't', AIMIAN_ASSISTANT_ID: 'bot', AIMIAN_API_KEY: 'k', TELEGRAM_AI_GROUP_IDS: String(group.id) }, { groupAssistant: true, storageDir });
   await vi.advanceTimersByTimeAsync(10_000);
   await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 2000, interval: 10 });
   expect(sent[0].text).toContain('สวัสดีครับ');

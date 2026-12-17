@@ -1,4 +1,4 @@
-import { participatesInTask } from '../domain/rbac';
+import { canCreateProject, canCreateTask, participatesInTask } from '../domain/rbac';
 import { Link } from 'react-router-dom';
 import {
   FolderOpen,
@@ -9,30 +9,46 @@ import {
   Bell,
   ArrowRight,
   Calendar,
+  Plus,
 } from 'lucide-react';
 import { formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { StatusBadge } from '../components/ui/Badges';
+import { SetupChecklist } from '../components/onboarding/SetupChecklist';
 
 interface DashboardPageProps {
   onOpenTaskDetail: (taskId: string) => void;
+  onOpenCreateTask?: (opts?: { projectId?: string; startDate?: string }) => void;
+  onOpenCreateProject?: () => void;
 }
 
-export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
+export function DashboardPage({
+  onOpenTaskDetail,
+  onOpenCreateTask,
+  onOpenCreateProject,
+}: DashboardPageProps) {
   const { currentUser } = useAuth();
   const { visibleProjects, visibleTasks, users } = useWorkspace();
 
   if (!currentUser) return null;
 
   const todayStr = getTodayStr();
-  const completedTasks = visibleTasks.filter((t) => t.status === 'completed');
-  const reviewTasks = visibleTasks.filter((t) => t.status === 'review');
-  const overdueTasks = visibleTasks.filter((t) => isTaskOverdue(t, todayStr));
+  // The dashboard counts the signed-in person's own work only. The one exception is reviews they can approve,
+  // so a supervisor still sees the team's tasks waiting for them.
+  const myProjects = visibleProjects.filter(
+    (p) => p.supervisorId === currentUser.id || p.memberIds.includes(currentUser.id),
+  );
   const myTasks = visibleTasks.filter((t) => participatesInTask(t, currentUser.id));
-  const urgentQueue = visibleTasks
-    .filter((t) => t.status === 'review' || isTaskOverdue(t, todayStr))
-    .slice(0, 6);
+  const completedTasks = myTasks.filter((t) => t.status === 'completed');
+  const canApprove = (projectId: string) =>
+    currentUser.role === 'admin' ||
+    (currentUser.role === 'supervisor' && visibleProjects.some((p) => p.id === projectId && p.supervisorId === currentUser.id));
+  const reviewTasks = visibleTasks.filter(
+    (t) => t.status === 'review' && (participatesInTask(t, currentUser.id) || canApprove(t.projectId)),
+  );
+  const overdueTasks = myTasks.filter((t) => isTaskOverdue(t, todayStr));
+  const urgentQueue = [...reviewTasks, ...overdueTasks.filter((t) => t.status !== 'review')].slice(0, 6);
 
   return (
     <div className="space-y-6">
@@ -74,6 +90,16 @@ export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
         </div>
       </section>
 
+      {/* First-time setup checklist (auto-hides when complete or dismissed) */}
+      <SetupChecklist
+        key={currentUser.id}
+        user={currentUser}
+        projects={visibleProjects}
+        tasks={visibleTasks}
+        userCount={users.length}
+        onCreateProject={onOpenCreateProject}
+      />
+
       {/* 4 Scoped KPI Stat Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div
@@ -85,7 +111,7 @@ export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
               โปรเจคของฉัน
             </p>
             <h3 className="mt-1.5 text-3xl font-bold tracking-tight text-slate-800">
-              {visibleProjects.length}{' '}
+              {myProjects.length}{' '}
               <span className="text-xs font-normal text-slate-500">โปรเจค</span>
             </h3>
           </div>
@@ -103,7 +129,7 @@ export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
               งานทั้งหมด
             </p>
             <h3 className="mt-1.5 text-3xl font-bold tracking-tight text-slate-800">
-              {visibleTasks.length} <span className="text-xs font-normal text-slate-500">งาน</span>
+              {myTasks.length} <span className="text-xs font-normal text-slate-500">งาน</span>
             </h3>
             <p className="mt-1 text-xs font-medium text-emerald-600">
               เสร็จแล้ว {completedTasks.length} งาน
@@ -171,9 +197,60 @@ export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
             </div>
 
             {myTasks.length === 0 ? (
-              <p className="empty-state">
-                ไม่มีงานที่ได้รับมอบหมายในขณะนี้
-              </p>
+              <div className="empty-state">
+                <ListChecks className="h-8 w-8 text-slate-300" />
+                <p className="font-semibold text-slate-600">ไม่มีงานที่ได้รับมอบหมายในขณะนี้</p>
+                {canCreateProject(currentUser) ? (
+                  visibleProjects.length > 0 ? (
+                    <>
+                      <p className="max-w-sm text-xs text-slate-500">
+                        เริ่มต้นสร้างงานใหม่เพื่อติดตามความคืบหน้าและกำหนดส่งของทีม
+                      </p>
+                      {canCreateTask(currentUser) && onOpenCreateTask ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCreateTask()}
+                          className="btn-primary mt-1 px-3.5 text-xs"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>สร้างงานใหม่</span>
+                        </button>
+                      ) : (
+                        <Link to="/my-tasks" className="btn-secondary mt-1 px-3.5 text-xs">
+                          ไปที่งานของฉัน
+                        </Link>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="max-w-sm text-xs text-slate-500">
+                        ยังไม่มีโปรเจคในระบบ สร้างโปรเจคแรกก่อนเพื่อเริ่มสร้างและมอบหมายงาน
+                      </p>
+                      {onOpenCreateProject ? (
+                        <button
+                          type="button"
+                          onClick={onOpenCreateProject}
+                          className="btn-primary mt-1 px-3.5 text-xs"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>สร้างโปรเจคแรก</span>
+                        </button>
+                      ) : (
+                        <Link to="/projects" className="btn-primary mt-1 px-3.5 text-xs">
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>สร้างโปรเจคแรก</span>
+                        </Link>
+                      )}
+                    </>
+                  )
+                ) : (
+                  <p className="max-w-sm text-xs text-slate-500">
+                    {visibleProjects.length === 0
+                      ? 'คุณยังไม่ได้รับเพิ่มเข้าโปรเจค กรุณารอหัวหน้างาน (Supervisor) หรือ Admin เพิ่มคุณเข้าโปรเจคและมอบหมายงาน'
+                      : 'เมื่อหัวหน้างานหรือ Admin มอบหมายงานให้คุณ รายการงานจะแสดงที่นี่'}
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="divide-y divide-slate-100">
                 {myTasks.slice(0, 5).map((task) => {
@@ -227,9 +304,17 @@ export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
             </h3>
 
             {urgentQueue.length === 0 ? (
-              <p className="empty-state">
-                ไม่มีงานเลยกำหนดหรือค้างรอตรวจสอบ
-              </p>
+              <div className="empty-state">
+                <Bell className="h-8 w-8 text-slate-300" />
+                <p className="font-semibold text-slate-600">ไม่มีงานเลยกำหนดหรือค้างรอตรวจสอบ</p>
+                <p className="max-w-sm text-xs text-slate-500">
+                  ยอดเยี่ยม! ยังไม่มีงานเร่งด่วนค้างอยู่ในขณะนี้ คุณสามารถดูตารางงานล่วงหน้าได้ในปฏิทินรวม
+                </p>
+                <Link to="/schedule" className="btn-secondary mt-1 px-3.5 text-xs">
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>ดูปฏิทินรวม</span>
+                </Link>
+              </div>
             ) : (
               <div className="space-y-2.5">
                 {urgentQueue.map((task) => {
@@ -280,11 +365,40 @@ export function DashboardPage({ onOpenTaskDetail }: DashboardPageProps) {
             </Link>
           </div>
 
-          {visibleProjects.length === 0 ? (
-            <p className="empty-state">ยังไม่มีโปรเจคที่เข้าร่วม</p>
+          {myProjects.length === 0 ? (
+            <div className="empty-state">
+              <FolderOpen className="h-8 w-8 text-slate-300" />
+              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคที่เข้าร่วม</p>
+              {canCreateProject(currentUser) ? (
+                <>
+                  <p className="max-w-xs text-xs text-slate-500">
+                    เริ่มต้นสร้างโปรเจคแรกเพื่อจัดระเบียบงานและเชิญสมาชิกเข้าทีม
+                  </p>
+                  {onOpenCreateProject ? (
+                    <button
+                      type="button"
+                      onClick={onOpenCreateProject}
+                      className="btn-primary mt-1 px-3.5 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>สร้างโปรเจคใหม่</span>
+                    </button>
+                  ) : (
+                    <Link to="/projects" className="btn-primary mt-1 px-3.5 text-xs">
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>สร้างโปรเจคใหม่</span>
+                    </Link>
+                  )}
+                </>
+              ) : (
+                <p className="max-w-xs text-xs text-slate-500">
+                  กรุณารอหัวหน้างาน (Supervisor) หรือ Admin เพิ่มคุณเป็นสมาชิกในโปรเจค จึงจะสามารถเข้าดูความคืบหน้าได้ที่นี่
+                </p>
+              )}
+            </div>
           ) : (
             <div className="space-y-4">
-              {visibleProjects.map((project) => {
+              {myProjects.map((project) => {
                 const prjTasks = visibleTasks.filter((t) => t.projectId === project.id);
                 const done = prjTasks.filter((t) => t.status === 'completed').length;
                 const pct = prjTasks.length > 0 ? Math.round((done / prjTasks.length) * 100) : 0;

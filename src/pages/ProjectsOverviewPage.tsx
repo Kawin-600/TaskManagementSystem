@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, ArrowRight, Trash2, Pencil, Clock, Download, FileSpreadsheet } from 'lucide-react';
+import { Plus, ArrowRight, Trash2, Pencil, Clock, Download, FileSpreadsheet, FolderOpen } from 'lucide-react';
 import { canCreateProject, canManageProject } from '../domain/rbac';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -28,7 +28,6 @@ export function ProjectsOverviewPage({
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
-  const [previewCompleted, setPreviewCompleted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -41,7 +40,7 @@ export function ProjectsOverviewPage({
   const today = getTodayStr();
   const todayTime = Date.parse(`${today}T00:00:00Z`);
   const isArchived = (project: Project) => Boolean(project.completedSince &&
-    (previewCompleted || todayTime - Date.parse(`${project.completedSince}T00:00:00Z`) >= 7 * 86400000));
+    (todayTime - Date.parse(`${project.completedSince}T00:00:00Z`) >= 7 * 86400000));
   void now;
   const archivedProjects = visibleProjects.filter(isArchived);
   const displayedProjects = visibleProjects.filter((project) => isArchived(project) === showCompleted);
@@ -124,15 +123,58 @@ export function ProjectsOverviewPage({
             โปรเจคที่ดำเนินการเรียบร้อยแล้ว ({archivedProjects.length})
           </button>
         </div>
-        <button type="button" onClick={() => { setPreviewCompleted((value) => !value); setShowCompleted(true); }} aria-pressed={previewCompleted} className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100">
-          {previewCompleted ? 'ปิดโหมดทดลอง' : 'ทดลองแสดงโปรเจคที่เสร็จแล้ว'}
-        </button>
       </div>
-      {previewCompleted && <p className="rounded-xl border border-amber-200/70 bg-amber-50/70 px-3 py-2 text-xs text-amber-700">โหมดทดลอง: แสดงโปรเจคที่งานเสร็จครบแล้วโดยไม่ต้องรอ 7 วัน ข้อมูลจริงไม่เปลี่ยนแปลง</p>}
 
       {displayedProjects.length === 0 ? (
         <div className="empty-state py-16">
-          {showCompleted ? 'ยังไม่มีโปรเจคที่ดำเนินการเรียบร้อยแล้ว' : 'ยังไม่มีโปรเจคปัจจุบันที่คุณมีสิทธิ์เข้าถึง'}
+          <FolderOpen className="h-10 w-10 text-slate-300" />
+          {showCompleted ? (
+            <>
+              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคที่ดำเนินการเรียบร้อยแล้ว</p>
+              <p className="max-w-md text-xs text-slate-500">
+                โปรเจคที่ทุกงานเสร็จสิ้นครบเกิน 7 วันจะถูกย้ายมาเก็บไว้ในหน้านี้โดยอัตโนมัติ
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowCompleted(false)}
+                className="btn-secondary mt-2 text-xs"
+              >
+                กลับไปดูโปรเจคปัจจุบัน
+              </button>
+            </>
+          ) : canCreateProject(currentUser) ? (
+            <>
+              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคปัจจุบันในระบบ</p>
+              <p className="max-w-md text-xs text-slate-500">
+                สร้างโปรเจคแรกหรือนำเข้าข้อมูลจากไฟล์ Excel เพื่อเริ่มจัดการงานและติดตามความคืบหน้าของทีม
+              </p>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenCreateProject}
+                  className="btn-primary text-xs"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>สร้างโปรเจคแรก</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsImportOpen(true)}
+                  className="btn-secondary text-xs"
+                >
+                  <FileSpreadsheet className="h-4 w-4" />
+                  <span>นำเข้า Excel</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคปัจจุบันที่คุณมีสิทธิ์เข้าถึง</p>
+              <p className="max-w-md text-xs text-slate-500">
+                กรุณารอหัวหน้างาน (Supervisor) หรือ Admin เพิ่มคุณเป็นสมาชิกในโปรเจคก่อน จึงจะสามารถเข้าดูและทำงานในโปรเจคได้
+              </p>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">

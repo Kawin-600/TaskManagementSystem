@@ -149,7 +149,8 @@ export function canModifyUserRole(actingUser: User, targetUserId: string): boole
 }
 
 export function canDeleteUser(actingUser: User, targetUserId: string): boolean {
-  return canManageUsers(actingUser) && actingUser.id !== targetUserId;
+  // Executives may manage users but not delete them: deleting is Admin only.
+  return actingUser.role === 'admin' && actingUser.id !== targetUserId;
 }
 
 export function getVisibleMilestones(

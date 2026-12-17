@@ -199,4 +199,12 @@ describe('Member-Scoped RBAC', () => {
     expect(canDeleteUser(admin, supervisor.id)).toBe(true);
     expect(canModifyUserRole(supervisor, staffA.id)).toBe(false);
   });
+
+  it('lets only Admin delete users, not executives or supervisors', () => {
+    const executive: User = { ...admin, id: 'u9', role: 'executive' };
+    expect(canDeleteUser(executive, staffA.id)).toBe(false);
+    expect(canDeleteUser(executive, admin.id)).toBe(false);
+    expect(canDeleteUser(supervisor, staffA.id)).toBe(false);
+    expect(canDeleteUser(admin, staffA.id)).toBe(true);
+  });
 });
