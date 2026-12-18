@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { AlertCircle, FileSpreadsheet, Link2, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Spinner } from '../ui/Loading';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import { assignImportedOwners, parseProjectExcel, splitOwnerNames, type ExcelProjectPreview } from '../../services/excelProjectImport';
@@ -235,7 +236,9 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
           disabled={isReading || isImporting}
           className="group flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-indigo-200 bg-gradient-to-br from-indigo-50/70 to-violet-50/50 px-4 py-8 text-indigo-700 transition hover:border-indigo-400 hover:shadow-glow disabled:opacity-60"
         >
-          <FileSpreadsheet className="h-10 w-10 rounded-2xl bg-white p-2 shadow-sm transition group-hover:-translate-y-0.5" />
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white shadow-sm">
+            {isReading ? <Spinner /> : <FileSpreadsheet className="h-6 w-6" />}
+          </span>
           <span className="font-bold">{isReading ? 'กำลังอ่านไฟล์...' : 'เลือกไฟล์ Excel'}</span>
           <span className="text-[11px] text-indigo-500">รองรับไฟล์ .xlsx และ .xls</span>
         </button>
@@ -343,7 +346,7 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
             disabled={!preview || selectedProjects.length === 0 || isImporting}
             className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Upload className="h-4 w-4" />
+            {isImporting ? <Spinner /> : <Upload className="h-4 w-4" />}
             {isImporting ? 'กำลังนำเข้า...' : 'ยืนยันนำเข้า'}
           </button>
         </div>

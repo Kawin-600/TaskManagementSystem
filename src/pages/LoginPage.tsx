@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Spinner } from '../components/ui/Loading';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Layers, Lock, Mail, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
@@ -176,6 +177,7 @@ export function LoginPage() {
             disabled={isSubmitting}
             className="btn-primary w-full py-3"
           >
+            {isSubmitting && <Spinner />}
             {isSubmitting ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ'}
           </button>
         </form>

@@ -16,10 +16,10 @@ interface ToastContextValue {
 const ToastContext = createContext<ToastContextValue | null>(null);
 
 const TOAST_STYLES: Record<ToastType, string> = {
-  success: 'bg-emerald-600 text-white',
-  error: 'bg-rose-600 text-white',
-  warning: 'bg-amber-500 text-white',
-  info: 'bg-slate-800 text-white',
+  success: 'border-emerald-600 text-emerald-700',
+  error: 'border-rose-600 text-rose-700',
+  warning: 'border-amber-500 text-amber-700',
+  info: 'border-indigo-600 text-indigo-700',
 };
 
 function ToastIcon({ type }: { type: ToastType }) {
@@ -51,16 +51,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed right-5 top-5 z-[60] flex max-w-md flex-col gap-2"
+        className="pointer-events-none fixed inset-x-3 top-[4.5rem] z-[60] flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:max-w-md"
       >
         {toasts.map((toast) => (
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium shadow-xl transition-all ${TOAST_STYLES[toast.type]}`}
+            className={`flex w-full items-start gap-2.5 rounded-xl border-l-4 bg-white px-4 py-3.5 text-sm font-medium shadow-lg ring-1 ring-slate-900/10 motion-safe:animate-scale-in sm:w-auto ${TOAST_STYLES[toast.type]}`}
           >
-            <ToastIcon type={toast.type} />
-            <span>{toast.message}</span>
+            <span className="mt-0.5"><ToastIcon type={toast.type} /></span>
+            <span className="text-slate-800 [overflow-wrap:anywhere]">{toast.message}</span>
           </div>
         ))}
       </div>

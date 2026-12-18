@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertCircle, Trash2 } from 'lucide-react';
+import { Spinner } from '../ui/Loading';
 import { addDays, getTodayStr } from '../../domain/dates';
 import { canManageMilestones } from '../../domain/rbac';
 import { getPhaseCount } from '../../domain/roadmap';
@@ -302,6 +303,7 @@ export function MilestoneFormModal({
               disabled={isSaving}
               className="btn-primary px-5"
             >
+              {isSaving && <Spinner />}
               {milestone ? 'บันทึกการแก้ไข' : 'เพิ่ม Milestone'}
             </button>
           </div>

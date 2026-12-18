@@ -15,6 +15,7 @@ import { formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { StatusBadge } from '../components/ui/Badges';
+import { WorkspaceSkeleton } from '../components/ui/Loading';
 import { SetupChecklist } from '../components/onboarding/SetupChecklist';
 
 interface DashboardPageProps {
@@ -29,9 +30,10 @@ export function DashboardPage({
   onOpenCreateProject,
 }: DashboardPageProps) {
   const { currentUser } = useAuth();
-  const { visibleProjects, visibleTasks, users } = useWorkspace();
+  const { visibleProjects, visibleTasks, users, isLoading } = useWorkspace();
 
   if (!currentUser) return null;
+  if (isLoading) return <WorkspaceSkeleton label="กำลังโหลดภาพรวมงาน..." />;
 
   const todayStr = getTodayStr();
   // The dashboard counts the signed-in person's own work only. The one exception is reviews they can approve,

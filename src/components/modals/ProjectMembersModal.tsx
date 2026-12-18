@@ -84,7 +84,7 @@ export function ProjectMembersModal({ projectId, onClose }: ProjectMembersModalP
             return (
               <label
                 key={u.id}
-                className={`flex items-center justify-between px-4 py-3 transition-colors ${
+                className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition-colors has-[:checked]:bg-indigo-50 ${
                   canManage && !isSupervisor ? 'cursor-pointer hover:bg-indigo-50/40' : ''
                 }`}
               >

@@ -13,6 +13,7 @@ import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { TaskPriority, TaskStatus } from '../types/models';
 import { PriorityBadge, StatusBadge } from '../components/ui/Badges';
+import { WorkspaceSkeleton } from '../components/ui/Loading';
 
 type MyTasksFilter = 'all' | TaskStatus | 'overdue';
 
@@ -39,7 +40,7 @@ const VALID_FILTERS: MyTasksFilter[] = [
 
 export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageProps) {
   const { currentUser } = useAuth();
-  const { visibleProjects, visibleTasks } = useWorkspace();
+  const { visibleProjects, visibleTasks, isLoading } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const paramFilter = searchParams.get('filter') as MyTasksFilter | null;
@@ -91,6 +92,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
   }, [filteredTasks]);
 
   if (!currentUser) return null;
+  if (isLoading) return <WorkspaceSkeleton label="กำลังโหลดงานของฉัน..." />;
 
   const handleFilterClick = (next: MyTasksFilter) => {
     if (next === 'all') {

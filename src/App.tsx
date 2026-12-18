@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './state/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './state/WorkspaceContext';
 import type { Project } from './types/models';
 import { AppShell } from './components/layout/AppShell';
+import { WorkspaceSkeleton } from './components/ui/Loading';
 import { CreateTaskModal } from './components/modals/CreateTaskModal';
 import { TaskDetailModal } from './components/modals/TaskDetailModal';
 import { ProjectFormModal } from './components/modals/ProjectFormModal';
@@ -31,8 +32,8 @@ function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { currentUser, isLoading } = useAuth();
   if (isLoading) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-slate-500">
-        กำลังโหลดข้อมูลระบบ...
+      <div className="p-4 sm:p-6">
+        <WorkspaceSkeleton label="กำลังโหลดข้อมูลระบบ..." />
       </div>
     );
   }
@@ -76,7 +77,7 @@ function ProjectAccessGuard({ children }: { children: JSX.Element }) {
   const { projectId } = useParams();
   const { visibleProjects, isLoading } = useWorkspace();
   if (isLoading) {
-    return <div className="p-6 text-sm text-slate-500">กำลังโหลดโปรเจค...</div>;
+    return <WorkspaceSkeleton label="กำลังโหลดโปรเจค..." />;
   }
   const hasAccess = visibleProjects.some((p) => p.id === projectId);
   if (!hasAccess) {

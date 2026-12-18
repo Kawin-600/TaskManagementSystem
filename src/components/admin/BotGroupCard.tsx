@@ -28,8 +28,8 @@ export function BotGroupCard<M extends BotGroupMember>({ group, projects, saving
     <fieldset className="space-y-2">
       <legend className="text-sm font-semibold text-slate-800">โครงการที่บอทใช้ตอบในกลุ่มนี้</legend>
       {projects.length ? <div className="grid gap-2 sm:grid-cols-2">
-        {projects.map((project) => <label key={project.id} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
-          <input type="checkbox" disabled={saving} checked={group.projectIds.includes(project.id)} onChange={(event) => toggle(project.id, event.target.checked)} className="h-4 w-4 rounded border-slate-300 text-indigo-600" />
+        {projects.map((project) => <label key={project.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-700 hover:border-indigo-300 has-[:checked]:bg-indigo-50 has-[:disabled]:cursor-wait">
+          <input type="checkbox" disabled={saving} checked={group.projectIds.includes(project.id)} onChange={(event) => toggle(project.id, event.target.checked)} className="project-switch order-last" />
           <span className="min-w-0 break-words">{project.name}</span>
         </label>)}
       </div> : <p className="text-xs text-slate-500">ยังไม่มีโครงการใน TaskFlow</p>}

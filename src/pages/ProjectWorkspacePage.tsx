@@ -21,7 +21,7 @@ import { canCreateTaskInProject, canManageProject } from '../domain/rbac';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { Project } from '../types/models';
-import { AvatarCircle } from '../components/ui/Badges';
+import { AvatarGroup } from '../components/ui/Badges';
 import { CalendarBoard } from '../components/schedule/CalendarBoard';
 import {
   TimelineGantt,
@@ -100,17 +100,15 @@ export function ProjectWorkspacePage({
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-xl font-bold tracking-tight text-slate-900">{project.name}</h2>
-              <span
-                className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white shadow-sm ring-2 ring-white"
-                style={{ backgroundColor: project.color }}
-              >
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700">
+                <svg aria-hidden="true" className="h-6 w-6 -rotate-90" viewBox="0 0 24 24" fill="none" strokeWidth="3">
+                  <circle cx="12" cy="12" r="10" className="stroke-slate-200" />
+                  <circle cx="12" cy="12" r="10" pathLength="100" stroke={project.color} strokeDasharray={`${pct} 100`} />
+                </svg>
                 {pct}% เสร็จสิ้น
               </span>
             </div>
             <p className="text-sm text-slate-500">{project.description}</p>
-            <div aria-hidden="true" className="h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-slate-100 shadow-inner">
-              <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, backgroundColor: project.color }} />
-            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -119,13 +117,7 @@ export function ProjectWorkspacePage({
               onClick={() => onOpenMembers(project.id)}
               className="btn-secondary px-3 text-xs"
             >
-              <div className="flex -space-x-1.5">
-                {members.slice(0, 3).map((m) => (
-                  <span key={m.id} className="rounded-full ring-2 ring-white">
-                    <AvatarCircle avatar={m.avatar} color={m.color} size="xs" />
-                  </span>
-                ))}
-              </div>
+              <AvatarGroup members={members} limit={3} />
               <Users className="h-3.5 w-3.5 text-slate-500" />
               <span>จัดการสมาชิก ({members.length})</span>
             </button>

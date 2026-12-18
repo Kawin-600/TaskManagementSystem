@@ -5,7 +5,8 @@ import { canCreateProject, canManageProject } from '../domain/rbac';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { Project } from '../types/models';
-import { AvatarCircle } from '../components/ui/Badges';
+import { AvatarGroup } from '../components/ui/Badges';
+import { Spinner, WorkspaceSkeleton } from '../components/ui/Loading';
 import { Modal } from '../components/ui/Modal';
 import { ExcelProjectImportModal } from '../components/modals/ExcelProjectImportModal';
 import { exportProjectsToExcel } from '../services/excelProjectExport';
@@ -22,7 +23,7 @@ export function ProjectsOverviewPage({
   onOpenEditProject,
 }: ProjectsOverviewPageProps) {
   const { currentUser } = useAuth();
-  const { visibleProjects, visibleTasks, users, deleteProject } = useWorkspace();
+  const { visibleProjects, visibleTasks, users, deleteProject, isLoading } = useWorkspace();
   const { showToast } = useToast();
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -36,6 +37,7 @@ export function ProjectsOverviewPage({
   }, []);
 
   if (!currentUser) return null;
+  if (isLoading) return <WorkspaceSkeleton label="กำลังโหลดโปรเจค..." />;
 
   const today = getTodayStr();
   const todayTime = Date.parse(`${today}T00:00:00Z`);
@@ -90,7 +92,7 @@ export function ProjectsOverviewPage({
                 disabled={visibleProjects.length === 0 || isExporting}
                 className="btn-secondary px-3 text-[13px]"
               >
-                <Download className="h-4 w-4" />
+                {isExporting ? <Spinner /> : <Download className="h-4 w-4" />}
                 <span>{isExporting ? 'กำลังส่งออก...' : 'ส่งออก Excel'}</span>
               </button>
               <button
@@ -190,7 +192,14 @@ export function ProjectsOverviewPage({
             return (
               <div
                 key={project.id}
-                className="surface surface-hover group relative flex flex-col overflow-hidden"
+                className="surface surface-hover project-card relative flex flex-col overflow-hidden"
+                onPointerMove={event => {
+                  if (event.pointerType !== 'mouse') return;
+                  const card = event.currentTarget;
+                  const bounds = card.getBoundingClientRect();
+                  card.style.setProperty('--spot-x', `${event.clientX - bounds.left}px`);
+                  card.style.setProperty('--spot-y', `${event.clientY - bounds.top}px`);
+                }}
               >
                 <div className="h-1.5" style={{ backgroundColor: project.color }} />
 
@@ -228,16 +237,10 @@ export function ProjectsOverviewPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-                    <div className="flex items-center gap-2">
-                      <div className="flex -space-x-1.5">
-                        {members.slice(0, 4).map((m) => (
-                          <span key={m.id} className="rounded-full ring-2 ring-white">
-                            <AvatarCircle avatar={m.avatar} color={m.color} size="xs" />
-                          </span>
-                        ))}
-                      </div>
-                      <span className="text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <AvatarGroup members={members} />
+                      <span className="break-words">
                         หัวหน้า:{' '}
                         <strong className="font-semibold text-slate-700">
                           {supervisor ? supervisor.name.split(' ')[0] : '-'}

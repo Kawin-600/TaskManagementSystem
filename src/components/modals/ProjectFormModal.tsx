@@ -163,23 +163,24 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
           </select>
         </div>
 
-        <div>
-          <span className="mb-1.5 block text-xs font-semibold text-slate-700">ธีมสีประจำโปรเจค</span>
-          <div className="flex items-center gap-2.5">
+        <fieldset>
+          <legend className="mb-2 text-xs font-semibold text-slate-700">ธีมสีประจำโปรเจค</legend>
+          <div className="flex flex-wrap items-center gap-3">
             {PROJECT_COLORS.map((hex) => (
-              <button
+              <input
                 key={hex}
-                type="button"
+                type="radio"
+                name="project-theme"
+                value={hex}
+                checked={color === hex}
                 aria-label={`เลือกสี ${hex}`}
-                onClick={() => setColor(hex)}
+                onChange={() => setColor(hex)}
                 style={{ backgroundColor: hex }}
-                className={`h-8 w-8 rounded-full transition duration-200 ${
-                  color === hex ? 'scale-110 shadow-md ring-2 ring-white ring-offset-2 ring-offset-indigo-300' : 'opacity-80 shadow-sm hover:scale-105 hover:opacity-100'
-                }`}
+                className="theme-swatch"
               />
             ))}
           </div>
-        </div>
+        </fieldset>
 
         <div>
           <span className="mb-1.5 block text-xs font-semibold text-slate-700">
@@ -192,7 +193,7 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
               return (
                 <label
                   key={u.id}
-                  className="flex cursor-pointer items-center justify-between px-4 py-2.5 transition-colors hover:bg-white"
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-2.5 transition-colors hover:bg-white has-[:checked]:bg-indigo-50"
                 >
                   <span className="flex items-center gap-2.5">
                     <input

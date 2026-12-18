@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Spinner } from '../components/ui/Loading';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Layers,
@@ -243,6 +244,7 @@ export function RegisterPage() {
             )}
           </div>
           <button type="submit" disabled={isSubmitting || isInviteInvalid} className="btn-primary w-full py-3 disabled:cursor-not-allowed disabled:opacity-50">
+            {isSubmitting && <Spinner />}
             {isSubmitting ? 'กำลังสมัคร...' : 'สมัครสมาชิก'}
           </button>
         </form>

@@ -41,7 +41,7 @@ export function CalendarBoard({
   }, [yearMonth, todayStr, tasks]);
 
   return (
-    <div className="overflow-x-auto">
+    <div className="scroll-edges overflow-x-auto">
       <div className="min-w-[760px] select-none overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         {/* Weekday Headers */}
         <div className="grid grid-cols-7 border-b border-slate-200/80 bg-gradient-to-b from-slate-50 to-slate-100/70 py-3 text-center text-xs font-bold uppercase tracking-wide text-slate-500">

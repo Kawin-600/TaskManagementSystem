@@ -1,4 +1,4 @@
-import type { TaskPriority, TaskStatus, UserRole } from '../../types/models';
+import type { TaskPriority, TaskStatus, User, UserRole } from '../../types/models';
 
 const STATUS_NAMES: Record<TaskStatus, string> = {
   todo: 'รอดำเนินการ',
@@ -93,6 +93,28 @@ export function RoleBadge({ role }: { role: UserRole }) {
       className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${ROLE_STYLES[role]}`}
     >
       {ROLE_NAMES[role]}
+    </span>
+  );
+}
+
+export function AvatarGroup({ members, limit = 4 }: { members: User[]; limit?: number }) {
+  if (!members.length) return null;
+  const extra = members.length - limit;
+  return (
+    <span className="isolate inline-flex shrink-0 -space-x-1.5" role="img" aria-label={`สมาชิก ${members.length} คน`}>
+      {members.slice(0, limit).map(member => (
+        <span key={member.id} title={member.name} className="inline-flex rounded-full hover:z-10">
+          <AvatarCircle avatar={member.avatar} color={member.color} size="sm" />
+        </span>
+      ))}
+      {extra > 0 && (
+        <span
+          title={members.slice(limit).map(member => member.name).join(', ')}
+          className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-indigo-100 px-1 text-[11px] font-semibold text-indigo-800 ring-2 ring-white"
+        >
+          +{extra}
+        </span>
+      )}
     </span>
   );
 }

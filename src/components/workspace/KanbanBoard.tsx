@@ -9,14 +9,18 @@ import {
   Check,
   RotateCcw,
   Lock,
+  GripVertical,
+  Ban,
+  ArrowDownToLine,
 } from 'lucide-react';
 import { formatThaiDateShort, getTodayStr, isTaskOverdue } from '../../domain/dates';
-import { canApproveOrRejectTask, canEditTask } from '../../domain/rbac';
+import { canApproveOrRejectTask, canEditTask, validateTaskStatusTransition } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import type { Project, Task, TaskStatus } from '../../types/models';
 import { AvatarCircle, PriorityBadge } from '../ui/Badges';
 import { TaskModuleGroups } from './TaskModuleGroups';
+import { useKanbanDragPreview } from './useKanbanDragPreview';
 
 interface KanbanBoardProps {
   project: Project;
@@ -81,11 +85,14 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
   const { users, moveTaskStatus, approveTask } = useWorkspace();
   const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const preview = useKanbanDragPreview();
 
   if (!currentUser) return null;
   const todayStr = getTodayStr();
+  const draggedTask = draggedTaskId ? tasks.find(task => task.id === draggedTaskId) : undefined;
 
   const handleDragStart = (e: DragEvent<HTMLDivElement>, taskId: string) => {
+    preview.start(e);
     setDraggedTaskId(taskId);
     e.dataTransfer?.setData('text/plain', taskId);
   };
@@ -96,7 +103,8 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
     setDragOverCol(status);
   };
 
-  const handleDragLeave = () => {
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
     setDragOverCol(null);
   };
 
@@ -107,17 +115,25 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
     setDraggedTaskId(null);
     if (!id || currentUser.role === 'executive') return;
     if (tasks.find((task) => task.id === id)?.status === 'review' && newStatus === 'in_progress') {
+      preview.end();
       onTaskClick(id);
       return;
     }
-    await moveTaskStatus(id, newStatus);
+    const land = preview.drop(id);
+    try {
+      await moveTaskStatus(id, newStatus);
+    } finally {
+      land?.();
+    }
   };
 
   return (
     <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle, accent, tint, chip }) => {
         const colTasks = tasks.filter((t) => t.status === id);
-        const isOver = dragOverCol === id;
+        const isOver = draggedTask && draggedTask.status !== id && dragOverCol === id;
+        const blocked = isOver && !validateTaskStatusTransition(currentUser, draggedTask, id, project).allowed;
+        const opensDetail = draggedTask?.status === 'review' && id === 'in_progress';
 
         return (
           <div
@@ -127,7 +143,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
             onDragLeave={handleDragLeave}
             onDrop={(e) => handleDrop(e, id)}
             className={`kanban-col relative flex min-h-0 lg:min-h-[400px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 ${tint} p-2.5 pt-4 shadow-sm transition ${
-              isOver ? 'drag-over' : ''
+              isOver ? (blocked ? 'drag-blocked' : 'drag-over') : ''
             }`}
           >
             <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accent}`} />
@@ -138,11 +154,16 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                 </span>
                 <span>{title}</span>
               </div>
-              <span
-                className={`flex h-6 min-w-[24px] items-center justify-center rounded-full px-2 text-xs font-bold shadow-sm ${badgeStyle}`}
-              >
-                {colTasks.length}
-              </span>
+              {isOver ? (
+                <span className={`pointer-events-none flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold ${blocked ? 'bg-rose-100 text-rose-800' : 'bg-indigo-100 text-indigo-800'}`}>
+                  {blocked ? <Ban size={14} /> : <ArrowDownToLine size={14} />}
+                  {blocked ? 'ย้ายไม่ได้' : opensDetail ? 'เปิดงาน' : 'วางที่นี่'}
+                </span>
+              ) : (
+                <span className={`flex h-6 min-w-[24px] items-center justify-center rounded-full px-2 text-xs font-bold shadow-sm ${badgeStyle}`}>
+                  {colTasks.length}
+                </span>
+              )}
             </div>
 
             <div className="flex-1 space-y-2.5">
@@ -161,6 +182,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                   return (
                     <div
                       key={task.id}
+                      ref={preview.landingId === task.id ? preview.destination : undefined}
                       data-testid={`kanban-card-${task.id}`}
                       draggable={draggable}
                       onDragStart={(e) => {
@@ -170,9 +192,13 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                         }
                         handleDragStart(e, task.id);
                       }}
-                      onDragEnd={() => { setDraggedTaskId(null); setDragOverCol(null); }}
+                      onDragEnd={() => {
+                        preview.end();
+                        setDraggedTaskId(null);
+                        setDragOverCol(null);
+                      }}
                       onClick={() => onTaskClick(task.id)}
-                      className={`group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm transition-colors hover:border-indigo-300 ${
+                      className={`kanban-card group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm hover:border-indigo-300 hover:bg-indigo-50/40 ${draggedTaskId === task.id ? 'is-dragging' : ''} ${
                         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       }`}
                     >
@@ -255,12 +281,19 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                             {assignee ? assignee.name.split(' ')[0] : '-'}
                           </span>
                         </div>
-                        {task.comments.length > 0 && (
-                          <span className="flex items-center gap-1 text-[10px] text-slate-400">
-                            <MessageSquare className="h-3 w-3" />
-                            {task.comments.length}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                          {task.comments.length > 0 && (
+                            <span className="flex items-center gap-1 text-xs text-slate-500">
+                              <MessageSquare className="h-3 w-3" />
+                              {task.comments.length}
+                            </span>
+                          )}
+                          {draggable && (
+                            <span title="ลากการ์ดเพื่อเปลี่ยนสถานะ" className="text-slate-400 group-hover:text-indigo-600">
+                              <GripVertical aria-hidden="true" size={16} />
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
