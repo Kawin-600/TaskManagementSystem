@@ -161,13 +161,13 @@ export function Topbar({
     : undefined;
 
   return (
-    <header className="glass z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-b-slate-200/70 px-4 md:px-6">
+    <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 md:px-6">
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
           aria-label="เปิดเมนูนำทาง"
           onClick={onOpenMobileDrawer}
-          className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 md:hidden"
+          className="shrink-0 rounded-lg border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-100 md:hidden"
         >
           <Menu className="h-4 w-4" />
         </button>
@@ -189,16 +189,16 @@ export function Topbar({
             {pageHeader.title}
           </h2>
           {pageHeader.subtitle && (
-            <p className="hidden truncate text-[11px] text-slate-500 sm:block">
+            <p className="hidden truncate text-xs text-slate-600 sm:block">
               {pageHeader.subtitle}
             </p>
           )}
         </div>
       </div>
 
-      <div className="flex items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
         {/* Quick Search */}
-        <div ref={searchRef} className="relative hidden w-56 lg:block">
+        <div ref={searchRef} className="relative hidden w-48 lg:block xl:w-60 2xl:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             type="search"
@@ -209,7 +209,7 @@ export function Topbar({
               setSearchFocused(true);
             }}
             placeholder="ค้นหางานหรือโปรเจค..."
-            className="w-full rounded-xl border border-slate-200 bg-white/80 py-2 pl-8 pr-3 text-xs text-slate-700 shadow-sm outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
+            className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-[13px] text-slate-800 placeholder:text-slate-500 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100"
           />
 
           {searchFocused && query.trim() && (
@@ -275,11 +275,11 @@ export function Topbar({
 
         {/* Attention Indicator Pill */}
         {isManager ? (
-          <div ref={reviewRef} className="relative">
+          <div ref={reviewRef} className="sm:relative">
             <button
               type="button"
               onClick={() => setReviewOpen((prev) => !prev)}
-              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+              className={`flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                 reviewTasks.length > 0
                   ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
                   : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
@@ -292,7 +292,7 @@ export function Topbar({
             {reviewOpen && (
               <div
                 data-testid="review-queue-popover"
-                className="absolute right-0 top-11 z-50 w-80 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+                className="absolute right-3 top-full z-50 w-80 max-w-[calc(100vw-1.5rem)] animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:right-0 sm:top-12"
               >
                 <div className="flex items-center justify-between border-b border-slate-100 bg-amber-50/70 px-4 py-2.5">
                   <span className="text-xs font-bold text-amber-900">
@@ -305,7 +305,7 @@ export function Topbar({
                     <span>ไม่มีงานค้างรอตรวจสอบ</span>
                   </div>
                 ) : (
-                  <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                  <div className="max-h-[min(18rem,60dvh)] divide-y divide-slate-100 overflow-y-auto">
                     {reviewTasks.map((task) => {
                       const prj = visibleProjects.find((p) => p.id === task.projectId);
                       const assignee = users.find((u) => u.id === task.assigneeId);
@@ -319,7 +319,7 @@ export function Topbar({
                           }}
                           className="flex w-full flex-col gap-1 px-4 py-3 text-left transition hover:bg-slate-50"
                         >
-                          <span className="flex items-center gap-1.5 text-[10px] font-semibold text-slate-400">
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
                             <span
                               className="h-2 w-2 rounded-full"
                               style={{ backgroundColor: prj?.color ?? '#6366f1' }}
@@ -343,7 +343,7 @@ export function Topbar({
             <button
               type="button"
               onClick={() => navigate('/my-tasks?filter=overdue')}
-              className="flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+              className="flex min-h-10 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
               <span>เลยกำหนด {myOverdueCount}</span>
@@ -352,7 +352,7 @@ export function Topbar({
         )}
 
         {/* Dynamic Today Date Badge */}
-        <div className="hidden items-center gap-1.5 rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-indigo-700 xl:flex">
+        <div className="hidden items-center gap-1.5 text-xs font-medium text-slate-600 xl:flex">
           <Calendar className="h-3.5 w-3.5" />
           <span>วันนี้: {formatThaiDateFull(todayStr)}</span>
         </div>
@@ -363,10 +363,10 @@ export function Topbar({
             type="button"
             disabled={visibleProjects.length === 0}
             onClick={() => onOpenCreateTask({ projectId: currentProjectId })}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-indigo-600/25 transition hover:from-indigo-500 hover:to-violet-500 hover:shadow-lg hover:shadow-indigo-600/30 disabled:cursor-not-allowed disabled:opacity-40"
+            className="btn-primary px-3 sm:px-4"
           >
             <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">สร้างงาน</span>
+            <span className="max-sm:sr-only">สร้างงาน</span>
           </button>
         )}
       </div>

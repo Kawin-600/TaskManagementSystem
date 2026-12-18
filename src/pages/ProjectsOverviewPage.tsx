@@ -70,14 +70,14 @@ export function ProjectsOverviewPage({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="page-hero">
-        <div className="relative z-10 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+    <div className="space-y-4">
+      <div className="surface p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h3 className="text-xl font-bold tracking-tight md:text-2xl">
+            <h3 className="page-title">
               โปรเจคทั้งหมด ({visibleProjects.length})
             </h3>
-            <p className="mt-1 text-sm text-indigo-100/90">
+            <p className="page-subtitle leading-relaxed">
               คลิกที่โปรเจคเพื่อเข้าสู่พื้นที่ทำงาน Kanban / List / Timeline / Calendar
             </p>
           </div>
@@ -88,7 +88,7 @@ export function ProjectsOverviewPage({
                 type="button"
                 onClick={handleExport}
                 disabled={visibleProjects.length === 0 || isExporting}
-                className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/30 backdrop-blur transition hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-50"
+                className="btn-secondary px-3 text-[13px]"
               >
                 <Download className="h-4 w-4" />
                 <span>{isExporting ? 'กำลังส่งออก...' : 'ส่งออก Excel'}</span>
@@ -96,7 +96,7 @@ export function ProjectsOverviewPage({
               <button
                 type="button"
                 onClick={() => setIsImportOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-semibold text-white ring-1 ring-white/30 backdrop-blur transition hover:bg-white/25"
+                className="btn-secondary px-3 text-[13px]"
               >
                 <FileSpreadsheet className="h-4 w-4" />
                 <span>นำเข้า Excel</span>
@@ -104,7 +104,7 @@ export function ProjectsOverviewPage({
               <button
                 type="button"
                 onClick={onOpenCreateProject}
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-semibold text-indigo-700 shadow-lg shadow-indigo-900/20 transition hover:-translate-y-0.5 hover:shadow-xl"
+                className="btn-primary text-[13px]"
               >
                 <Plus className="h-4 w-4" />
                 <span>สร้างโปรเจคใหม่</span>
@@ -115,11 +115,11 @@ export function ProjectsOverviewPage({
       </div>
 
       <div className="flex flex-wrap items-center gap-2" aria-label="ประเภทโปรเจค">
-        <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
-          <button type="button" onClick={() => setShowCompleted(false)} aria-pressed={!showCompleted} className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${!showCompleted ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+        <div className="view-tabs bg-slate-200/70 max-sm:grid max-sm:w-full">
+          <button type="button" onClick={() => setShowCompleted(false)} aria-pressed={!showCompleted} className={`view-tab ${!showCompleted ? 'view-tab-active' : 'view-tab-idle'}`}>
             โปรเจคปัจจุบัน ({visibleProjects.length - archivedProjects.length})
           </button>
-          <button type="button" onClick={() => setShowCompleted(true)} aria-pressed={showCompleted} className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${showCompleted ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>
+          <button type="button" onClick={() => setShowCompleted(true)} aria-pressed={showCompleted} className={`view-tab ${showCompleted ? 'view-tab-active' : 'view-tab-idle'}`}>
             โปรเจคที่ดำเนินการเรียบร้อยแล้ว ({archivedProjects.length})
           </button>
         </div>
@@ -177,7 +177,7 @@ export function ProjectsOverviewPage({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">
           {displayedProjects.map((project) => {
             const prjTasks = visibleTasks.filter((t) => t.projectId === project.id);
             const doneTasks = prjTasks.filter((t) => t.status === 'completed').length;
@@ -193,14 +193,13 @@ export function ProjectsOverviewPage({
                 className="surface surface-hover group relative flex flex-col overflow-hidden"
               >
                 <div className="h-1.5" style={{ backgroundColor: project.color }} />
-                <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-10 blur-2xl transition group-hover:opacity-20" style={{ backgroundColor: project.color }} />
 
                 <div className="flex flex-1 flex-col justify-between space-y-4 p-5">
                   <div>
                     <div className="mb-1.5 flex items-start justify-between gap-2">
                       <Link
                         to={`/projects/${project.id}`}
-                        className="text-base font-bold leading-snug tracking-tight text-slate-800 transition hover:text-indigo-600"
+                        className="min-w-0 break-words text-base font-semibold leading-relaxed text-slate-900 transition hover:text-indigo-600"
                       >
                         {project.name}
                       </Link>
@@ -211,7 +210,7 @@ export function ProjectsOverviewPage({
                         </span>
                       )}
                     </div>
-                    <p className="line-clamp-2 text-xs leading-relaxed text-slate-500">
+                    <p className="line-clamp-2 break-words font-body text-sm leading-relaxed text-slate-600">
                       {project.description || 'ไม่มีคำอธิบายเพิ่มเติม'}
                     </p>
                   </div>
@@ -221,7 +220,7 @@ export function ProjectsOverviewPage({
                       <span className="text-slate-500">ความคืบหน้า</span>
                       <span className="font-bold text-slate-800">{pct}%</span>
                     </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
                         className="h-full rounded-full transition-all duration-500"
                         style={{ width: `${pct}%`, backgroundColor: project.color }}
@@ -245,14 +244,14 @@ export function ProjectsOverviewPage({
                         </strong>
                       </span>
                     </div>
-                    <span className="font-medium text-slate-400">{prjTasks.length} งาน</span>
+                    <span className="shrink-0 font-medium text-slate-600">{prjTasks.length} งาน</span>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-5 py-3">
                   <Link
                     to={`/projects/${project.id}`}
-                    className="group/link inline-flex items-center gap-1.5 rounded-lg px-2 py-1 -ml-2 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-50 hover:text-indigo-800"
+                    className="group/link inline-flex items-center gap-1.5 rounded-lg px-2 py-2 -ml-2 text-[13px] font-semibold text-indigo-700 transition hover:bg-indigo-50 hover:text-indigo-800"
                   >
                     <span>เข้าสู่ Workspace</span>
                     <ArrowRight className="h-3.5 w-3.5" />

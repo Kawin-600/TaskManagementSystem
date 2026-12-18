@@ -69,7 +69,7 @@ export function getThaiRoleName(role: UserRole): string {
 export function StatusBadge({ status }: { status: TaskStatus }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold leading-none ${STATUS_STYLES[status]}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium leading-4 ${STATUS_STYLES[status]}`}
     >
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${STATUS_DOTS[status]}`} />
       {STATUS_NAMES[status]}
@@ -80,7 +80,7 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
 export function PriorityBadge({ priority }: { priority: TaskPriority }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none ring-1 ring-inset ${PRIORITY_STYLES[priority]}`}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium leading-4 ring-1 ring-inset ${PRIORITY_STYLES[priority]}`}
     >
       {PRIORITY_NAMES[priority]}
     </span>

@@ -53,31 +53,19 @@ export function LoginPage() {
   return (
     <div className="relative flex min-h-screen overflow-hidden">
       {/* Brand panel (desktop) */}
-      <aside className="relative hidden w-[46%] overflow-hidden bg-gradient-to-br from-indigo-700 via-violet-700 to-fuchsia-700 p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 animate-float rounded-full bg-white/10 blur-3xl" />
-        <div
-          className="pointer-events-none absolute -bottom-32 right-0 h-[28rem] w-[28rem] animate-float rounded-full bg-fuchsia-400/30 blur-3xl"
-          style={{ animationDelay: '-4s' }}
-        />
-        <div
-          className="pointer-events-none absolute inset-0 opacity-[0.07]"
-          style={{
-            backgroundImage:
-              'linear-gradient(rgb(255 255 255) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255) 1px, transparent 1px)',
-            backgroundSize: '40px 40px',
-          }}
-        />
+      <aside className="relative hidden w-[46%] flex-col justify-between gap-6 overflow-hidden bg-[#172440] p-12 text-white lg:flex">
         <div className="relative flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/30 backdrop-blur">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-500">
             <Layers className="h-6 w-6" />
           </div>
           <span className="text-lg font-bold tracking-tight">TaskFlow Pro</span>
         </div>
         <div className="relative max-w-md">
+          <div aria-hidden="true" className="mb-6 h-[clamp(8rem,22vh,13rem)] bg-[url(./assets/planner.svg)] bg-contain bg-left bg-no-repeat" />
           <h2 className="text-4xl font-bold leading-tight tracking-tight">
             จัดการงานทั้งทีม
             <br />
-            <span className="bg-gradient-to-r from-amber-200 to-pink-200 bg-clip-text text-transparent">
+            <span className="text-indigo-200">
               ให้ชัดเจนในที่เดียว
             </span>
           </h2>
@@ -103,9 +91,9 @@ export function LoginPage() {
       {/* Form panel */}
       <div className="relative flex flex-1 items-center justify-center p-4 sm:p-8">
         <div className="pointer-events-none absolute right-0 top-0 h-72 w-72 rounded-full bg-indigo-200/40 blur-3xl lg:hidden" />
-      <div className="relative w-full max-w-md animate-scale-in rounded-3xl border border-white/70 bg-white/90 p-8 shadow-xl backdrop-blur-xl sm:p-10">
+      <div className="surface relative w-full max-w-md animate-scale-in p-5 sm:p-9">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-violet-500/30">
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white">
             <Layers className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -129,7 +117,7 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="login-email" className="mb-1.5 block text-xs font-semibold text-slate-700">
+            <label htmlFor="login-email" className="mb-1.5 block text-sm font-medium text-slate-700">
               อีเมลผู้ใช้งาน
             </label>
             <div className="relative">
@@ -141,7 +129,7 @@ export function LoginPage() {
                 value={email}
                 onChange={(e) => { setEmail(e.target.value); if (error) setError(null); }}
                 placeholder="name@taskflow.local"
-                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-3 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-4 ${
+                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-3 text-base text-slate-800 placeholder:text-slate-500 outline-none sm:text-sm transition focus:bg-white focus:ring-4 ${
                   emailHasError
                     ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100'
                     : 'border-slate-200 focus:border-indigo-400 focus:ring-indigo-100'
@@ -153,7 +141,7 @@ export function LoginPage() {
           <div>
             <label
               htmlFor="login-password"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
+              className="mb-1.5 block text-sm font-medium text-slate-700"
             >
               รหัสผ่าน
             </label>
@@ -166,7 +154,7 @@ export function LoginPage() {
                 value={password}
                 onChange={(e) => { setPassword(e.target.value); if (error) setError(null); }}
                 placeholder="••••••••"
-                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-10 text-sm text-slate-800 outline-none transition focus:bg-white focus:ring-4 ${
+                className={`w-full rounded-xl border bg-slate-50/70 py-3 pl-10 pr-10 text-base text-slate-800 placeholder:text-slate-500 outline-none sm:text-sm transition focus:bg-white focus:ring-4 ${
                   passwordHasError
                     ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100'
                     : 'border-slate-200 focus:border-indigo-400 focus:ring-indigo-100'

@@ -122,22 +122,22 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
   ];
 
   return (
-    <div className="space-y-5 animate-fade-up">
+    <div className="space-y-4">
       {/* Filter Controls Card */}
-      <div className="surface space-y-4 p-4 md:p-5">
+      <div className="surface space-y-3 p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+          <div className="view-tabs max-sm:grid max-sm:w-full max-sm:grid-cols-2">
             {tabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleFilterClick(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                className={`view-tab ${
                   statusFilter === tab.id
                     ? tab.id === 'overdue'
-                      ? 'bg-gradient-to-r from-rose-500 to-pink-600 text-white shadow-sm shadow-rose-500/30'
-                      : 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
+                      ? 'bg-rose-700 text-white'
+                      : 'view-tab-active'
+                    : 'view-tab-idle'
                 }`}
               >
                 {tab.label} ({tab.count})
@@ -158,7 +158,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3 text-xs">
+        <div className="filter-controls">
           <span className="flex items-center gap-1.5 font-semibold text-slate-500">
             <span className="icon-chip h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600"><Filter className="h-3.5 w-3.5" /></span>
             กรองเพิ่มเติม:
@@ -260,9 +260,9 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
           <div className="divide-y divide-slate-100">
             {groupedTasks.map(([key, group]) => (
               <section key={key}>
-                <div className="flex flex-wrap items-center gap-2 border-l-4 border-indigo-500 bg-gradient-to-r from-indigo-50 via-violet-50/60 to-transparent px-5 py-2.5 text-xs font-semibold text-indigo-900">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-4 border-indigo-500 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-950 [overflow-wrap:anywhere] sm:px-4">
                   <span>{group[0].module?.trim() || 'ไม่ได้ระบุ Module'}</span>
-                  <span className="rounded-full bg-white/80 px-2 py-0.5 font-medium text-indigo-600 ring-1 ring-indigo-100">{visibleProjects.find((p) => p.id === group[0].projectId)?.name ?? '-'} · {group.length} งาน</span>
+                  <span className="text-[13px] font-medium text-indigo-800">{visibleProjects.find((p) => p.id === group[0].projectId)?.name ?? '-'} · {group.length} งาน</span>
                 </div>
                 <div className="divide-y divide-slate-100">
             {group.map((task) => {
@@ -275,7 +275,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
                   key={task.id}
                   type="button"
                   onClick={() => onOpenTaskDetail(task.id)}
-                  className="group flex w-full flex-col justify-between gap-3 px-5 py-3.5 text-left transition hover:bg-indigo-50/40 sm:flex-row sm:items-center"
+                  className="group flex w-full flex-col justify-between gap-2 px-4 py-4 text-left transition-colors hover:bg-indigo-50/50 sm:flex-row sm:items-center sm:px-5"
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
@@ -291,7 +291,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
                         {task.title}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 pl-4 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[18px] text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
                       <span>{prj?.name ?? '-'}</span>
                       {task.feature?.trim() && task.feature.trim() !== task.title.trim() && <span>Feature: {task.feature}</span>}
                       <span className="flex items-center gap-1">
@@ -301,9 +301,9 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
                       </span>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 pl-4 sm:pl-0">
+                  <div className="flex flex-wrap items-center gap-2 pl-[18px] sm:shrink-0 sm:pl-0">
                     {overdue && (
-                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
+                      <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 ring-1 ring-rose-200">
                         เลยกำหนด
                       </span>
                     )}

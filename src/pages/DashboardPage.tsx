@@ -51,12 +51,12 @@ export function DashboardPage({
   const urgentQueue = [...reviewTasks, ...overdueTasks.filter((t) => t.status !== 'review')].slice(0, 6);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 lg:space-y-5">
       {/* Greeting hero */}
-      <section className="page-hero">
-        <div className="relative z-10 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <section className="dashboard-intro rounded-2xl border border-indigo-100 px-4 py-4 sm:px-6 sm:py-5">
+        <div className="flex flex-col gap-3.5 md:w-[60%]">
           <div>
-            <p className="text-sm font-medium text-indigo-100">
+            <p className="text-[13px] font-medium text-indigo-700">
               {new Date().toLocaleDateString('th-TH', {
                 weekday: 'long',
                 day: 'numeric',
@@ -64,24 +64,24 @@ export function DashboardPage({
                 year: 'numeric',
               })}
             </p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight md:text-3xl">
+            <h2 className="mt-1 break-words text-2xl font-bold text-slate-900 md:text-3xl">
               สวัสดี, {currentUser.name.split(' ')[0]} 👋
             </h2>
-            <p className="mt-1.5 max-w-xl text-sm text-indigo-100/90">
+            <p className="mt-1 max-w-xl text-sm leading-relaxed text-slate-600">
               ภาพรวมงานและโปรเจคที่คุณเกี่ยวข้อง อัปเดตแบบเรียลไทม์
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
               to="/my-tasks"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-indigo-700 shadow-lg shadow-indigo-900/20 transition hover:-translate-y-0.5 hover:shadow-xl"
+              className="btn-primary px-3 text-[13px] sm:px-4 sm:text-sm"
             >
               <UserCheck className="h-4 w-4" />
               ไปที่งานของฉัน
             </Link>
             <Link
               to="/schedule"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-4 py-2 text-sm font-semibold text-white ring-1 ring-white/30 backdrop-blur transition hover:bg-white/25"
+              className="btn-secondary px-3 text-[13px] sm:px-4 sm:text-sm"
             >
               <Calendar className="h-4 w-4" />
               ปฏิทินรวม
@@ -101,88 +101,88 @@ export function DashboardPage({
       />
 
       {/* 4 Scoped KPI Stat Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="surface grid grid-cols-2 overflow-hidden bg-slate-200 gap-px lg:grid-cols-4">
         <div
           data-testid="kpi-projects"
-          className="surface surface-hover relative flex items-center justify-between overflow-hidden p-5"
+          className="dashboard-stat"
         >
           <div>
-            <p className="text-xs font-semibold tracking-wide text-slate-500">
+            <p className="text-xs font-medium text-slate-600 sm:text-sm">
               โปรเจคของฉัน
             </p>
-            <h3 className="mt-1.5 text-3xl font-bold tracking-tight text-slate-800">
+            <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-slate-800">
               {myProjects.length}{' '}
               <span className="text-xs font-normal text-slate-500">โปรเจค</span>
             </h3>
           </div>
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30">
-            <FolderOpen className="h-6 w-6" />
+          <div className="stat-icon bg-indigo-50 text-indigo-700">
+            <FolderOpen className="h-5 w-5" />
           </div>
         </div>
 
         <div
           data-testid="kpi-tasks"
-          className="surface surface-hover relative flex items-center justify-between overflow-hidden p-5"
+          className="dashboard-stat"
         >
           <div>
-            <p className="text-xs font-semibold tracking-wide text-slate-500">
+            <p className="text-xs font-medium text-slate-600 sm:text-sm">
               งานทั้งหมด
             </p>
-            <h3 className="mt-1.5 text-3xl font-bold tracking-tight text-slate-800">
+            <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-slate-800">
               {myTasks.length} <span className="text-xs font-normal text-slate-500">งาน</span>
             </h3>
-            <p className="mt-1 text-xs font-medium text-emerald-600">
+            <p className="mt-1 text-xs font-medium text-emerald-700">
               เสร็จแล้ว {completedTasks.length} งาน
             </p>
           </div>
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-lg shadow-emerald-500/30">
-            <ListChecks className="h-6 w-6" />
+          <div className="stat-icon bg-emerald-50 text-emerald-700">
+            <ListChecks className="h-5 w-5" />
           </div>
         </div>
 
         <div
           data-testid="kpi-review"
-          className="surface surface-hover relative flex items-center justify-between overflow-hidden p-5"
+          className="dashboard-stat"
         >
           <div>
-            <p className="text-xs font-semibold tracking-wide text-slate-500">
+            <p className="text-xs font-medium text-slate-600 sm:text-sm">
               รอตรวจสอบ (Review)
             </p>
-            <h3 className="mt-1.5 text-3xl font-bold tracking-tight text-amber-600">
+            <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-amber-700">
               {reviewTasks.length} <span className="text-xs font-normal text-slate-500">งาน</span>
             </h3>
-            <p className="mt-1 text-xs font-medium text-amber-600">ต้องการการอนุมัติ</p>
+            <p className="mt-1 text-xs font-medium text-amber-700">ต้องการการอนุมัติ</p>
           </div>
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-lg shadow-amber-500/30">
-            <Clock className="h-6 w-6" />
+          <div className="stat-icon bg-amber-50 text-amber-700">
+            <Clock className="h-5 w-5" />
           </div>
         </div>
 
         <div
           data-testid="kpi-overdue"
-          className="surface surface-hover relative flex items-center justify-between overflow-hidden p-5"
+          className="dashboard-stat"
         >
           <div>
-            <p className="text-xs font-semibold tracking-wide text-slate-500">
+            <p className="text-xs font-medium text-slate-600 sm:text-sm">
               งานเลยกำหนด (Overdue)
             </p>
-            <h3 className="mt-1.5 text-3xl font-bold tracking-tight text-rose-600">
+            <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-rose-600">
               {overdueTasks.length} <span className="text-xs font-normal text-slate-500">งาน</span>
             </h3>
-            <p className="mt-1 text-xs font-medium text-rose-500">เลยกำหนดส่ง ณ วันนี้</p>
+            <p className="mt-1 text-xs font-medium text-rose-700">เลยกำหนดส่ง ณ วันนี้</p>
           </div>
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white shadow-lg shadow-rose-500/30">
-            <AlertTriangle className="h-6 w-6" />
+          <div className="stat-icon bg-rose-50 text-rose-700">
+            <AlertTriangle className="h-5 w-5" />
           </div>
         </div>
       </div>
 
       {/* Main 2-Column Body */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)] lg:gap-5">
+        <div className="min-w-0 space-y-4 lg:space-y-5">
           {/* My Tasks Preview */}
-          <div className="surface p-5 md:p-6">
-            <div className="mb-4 flex items-center justify-between">
+          <div className="surface min-w-0 p-4 sm:p-5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-1 border-b border-slate-100 pb-3">
               <h3 className="section-title">
                 <span className="icon-chip bg-indigo-50 text-indigo-600"><UserCheck className="h-5 w-5" /></span>
                 <span>งานของฉัน ({currentUser.name})</span>
@@ -261,7 +261,7 @@ export function DashboardPage({
                       key={task.id}
                       type="button"
                       onClick={() => onOpenTaskDetail(task.id)}
-                      className="group flex w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left transition hover:bg-indigo-50/50"
+                      className="group flex w-full flex-col gap-2 rounded-lg px-1 py-3 text-left transition-colors hover:bg-indigo-50/60 sm:flex-row sm:items-center sm:justify-between sm:px-2"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2">
@@ -273,7 +273,7 @@ export function DashboardPage({
                             {task.title}
                           </h4>
                         </div>
-                        <div className="flex items-center gap-3 pl-4 text-xs text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[18px] text-xs leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
                           <span>{prj?.name ?? '-'}</span>
                           <span className="flex items-center gap-1">
                             <Calendar className="h-3 w-3" />
@@ -281,9 +281,9 @@ export function DashboardPage({
                           </span>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 pl-[18px] sm:shrink-0 sm:pl-0">
                         {overdue && (
-                          <span className="rounded bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                          <span className="rounded bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
                             เลยกำหนด
                           </span>
                         )}
@@ -297,9 +297,9 @@ export function DashboardPage({
           </div>
 
           {/* Urgent & Review Queue */}
-          <div className="surface p-5 md:p-6">
-            <h3 className="section-title mb-4">
-              <span className="icon-chip bg-amber-50 text-amber-600"><Bell className="h-5 w-5" /></span>
+          <div className="surface min-w-0 p-4 sm:p-5">
+            <h3 className="section-title mb-3 border-b border-slate-100 pb-3">
+              <span className="icon-chip bg-amber-50 text-amber-700"><Bell className="h-5 w-5" /></span>
               <span>งานเร่งรัด &amp; รอการอนุมัติ</span>
             </h3>
 
@@ -325,10 +325,10 @@ export function DashboardPage({
                       key={task.id}
                       type="button"
                       onClick={() => onOpenTaskDetail(task.id)}
-                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-100 bg-gradient-to-r from-slate-50 to-white p-3.5 text-left transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+                      className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 text-left transition-colors hover:bg-indigo-50 sm:flex-nowrap"
                     >
                       <div className="min-w-0 space-y-0.5">
-                        <span className="text-[10px] font-bold uppercase text-slate-400">
+                        <span className="break-words text-xs font-medium text-slate-600">
                           {prj?.name ?? ''}
                         </span>
                         <h5 className="break-words text-sm font-semibold leading-relaxed text-slate-800">
@@ -340,11 +340,11 @@ export function DashboardPage({
                         </p>
                       </div>
                       {task.status === 'review' ? (
-                        <span className="shrink-0 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-3 py-1 text-xs font-semibold text-white shadow-sm shadow-amber-500/30">
+                        <span className="shrink-0 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900">
                           อนุมัติงาน
                         </span>
                       ) : (
-                        <span className="shrink-0 rounded-full bg-gradient-to-r from-rose-500 to-pink-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm shadow-rose-500/30">
+                        <span className="shrink-0 rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800">
                           เร่งรัด
                         </span>
                       )}
@@ -357,8 +357,8 @@ export function DashboardPage({
         </div>
 
         {/* Right Col: Visible Projects Progress */}
-        <div className="surface p-5 md:p-6">
-          <div className="mb-4 flex items-center justify-between">
+        <div className="surface min-w-0 p-4 sm:p-5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-1 border-b border-slate-100 pb-3">
             <h3 className="section-title">ความคืบหน้าโปรเจคของฉัน</h3>
             <Link to="/projects" className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-50">
               ดูทั้งหมด
@@ -397,7 +397,7 @@ export function DashboardPage({
               )}
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="divide-y divide-slate-100">
               {myProjects.map((project) => {
                 const prjTasks = visibleTasks.filter((t) => t.projectId === project.id);
                 const done = prjTasks.filter((t) => t.status === 'completed').length;
@@ -408,7 +408,7 @@ export function DashboardPage({
                   <Link
                     key={project.id}
                     to={`/projects/${project.id}`}
-                    className="block rounded-xl border border-slate-100 p-3.5 transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md"
+                    className="block rounded-lg px-1 py-4 transition-colors hover:bg-indigo-50/60 sm:px-2"
                   >
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-800">
@@ -420,13 +420,13 @@ export function DashboardPage({
                       </span>
                       <span className="shrink-0 text-xs font-bold text-slate-700">{pct}%</span>
                     </div>
-                    <div className="mb-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner">
+                    <div className="my-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
                       <div
                         className="h-full rounded-full transition-all"
                         style={{ width: `${pct}%`, backgroundColor: project.color }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
                       <span>หัวหน้า: {supervisor ? supervisor.name.split(' ')[0] : '-'}</span>
                       <span>
                         {done}/{prjTasks.length} งานเสร็จสิ้น

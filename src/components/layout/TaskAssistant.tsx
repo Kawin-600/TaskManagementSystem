@@ -159,9 +159,9 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
       )}
       <button ref={toggleRef} type="button" aria-expanded={open} aria-controls={open ? 'task-assistant' : undefined}
         onClick={() => open ? close() : setOpen(true)}
-        className="flex items-center gap-2 rounded-full bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-glow ring-4 ring-white/70 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-indigo-500/40">
+        className="flex items-center gap-2 rounded-full bg-indigo-600 p-3 text-sm font-semibold text-white shadow-lg ring-2 ring-white transition-colors hover:bg-indigo-700 sm:px-5">
         <MessageCircle className="h-5 w-5" />
-        ผู้ช่วยงาน
+        <span className="max-sm:sr-only">ผู้ช่วยงาน</span>
       </button>
     </div>
   );

@@ -32,7 +32,7 @@ export function AppShell({
       : null;
 
   return (
-    <div className="flex h-screen overflow-hidden">
+    <div className="flex h-dvh overflow-hidden">
       {/* Desktop Dual-Rail */}
       <div className="hidden h-full shrink-0 md:flex">
         <IconRail />
@@ -71,7 +71,7 @@ export function AppShell({
               type="button"
               aria-label="ปิดเมนู"
               onClick={() => setMobileDrawerOpen(false)}
-              className="absolute right-2 top-2 rounded-lg bg-white/90 p-1 text-slate-600 shadow"
+              className="absolute right-1 top-3 z-40 rounded-lg bg-white p-2 text-slate-600 shadow-sm"
             >
               <X className="h-4 w-4" />
             </button>
@@ -89,7 +89,7 @@ export function AppShell({
           onOpenCreateTask={onOpenCreateTask}
           onOpenTaskDetail={onOpenTaskDetail}
         />
-        <main className="relative flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
+        <main className="relative flex-1 overflow-y-auto px-3 pb-24 pt-4 sm:px-5 lg:px-6 lg:pt-6 2xl:px-8">
           <div key={location.pathname} className="page-enter mx-auto w-full max-w-[1600px]">
             <Outlet />
           </div>

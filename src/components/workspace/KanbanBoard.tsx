@@ -114,7 +114,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
   };
 
   return (
-    <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle, accent, tint, chip }) => {
         const colTasks = tasks.filter((t) => t.status === id);
         const isOver = dragOverCol === id;
@@ -126,7 +126,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
             onDragOver={(e) => handleDragOver(e, id)}
             onDragLeave={handleDragLeave}
             onDrop={(e) => handleDrop(e, id)}
-            className={`kanban-col relative flex min-h-[460px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 ${tint} p-3.5 pt-4 shadow-sm transition ${
+            className={`kanban-col relative flex min-h-0 lg:min-h-[400px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 ${tint} p-2.5 pt-4 shadow-sm transition ${
               isOver ? 'drag-over' : ''
             }`}
           >
@@ -172,12 +172,12 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                       }}
                       onDragEnd={() => { setDraggedTaskId(null); setDragOverCol(null); }}
                       onClick={() => onTaskClick(task.id)}
-                      className={`group space-y-2.5 rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${
+                      className={`group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm transition-colors hover:border-indigo-300 ${
                         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       }`}
                     >
-                      <div className="flex min-w-0 items-start justify-between gap-2">
-                        <h5 className="min-w-0 flex-1 break-words text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
+                      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                        <h5 className="min-w-0 grow basis-32 break-words text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
                           {task.title}
                         </h5>
                         <span className="shrink-0"><PriorityBadge priority={task.priority} /></span>
@@ -190,10 +190,10 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                       )}
 
                       {task.description && (
-                        <p className="line-clamp-2 break-words text-xs leading-relaxed text-slate-500">{task.description}</p>
+                        <p className="line-clamp-2 break-words font-body text-sm leading-relaxed text-slate-600">{task.description}</p>
                       )}
 
-                      <div className="flex items-center justify-between text-xs text-slate-400">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                         <span
                           className={`flex items-center gap-1 ${
                             overdue ? 'font-bold text-rose-600' : ''
@@ -223,12 +223,12 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                       {showApproveControls && (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="flex items-center gap-2 border-t border-slate-100 pt-2"
+                          className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2"
                         >
                           <button
                             type="button"
                             onClick={() => approveTask(task.id)}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 py-1.5 text-xs font-semibold text-white shadow-sm shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500"
+                            className="inline-flex min-h-9 min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 text-xs font-semibold text-white transition-colors hover:bg-emerald-800"
                           >
                             <Check className="h-3.5 w-3.5" />
                             <span>อนุมัติ</span>
@@ -236,7 +236,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                           <button
                             type="button"
                             onClick={() => onTaskClick(task.id)}
-                            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-gradient-to-r from-rose-500 to-pink-600 py-1.5 text-xs font-semibold text-white shadow-sm shadow-rose-600/25 transition hover:from-rose-400 hover:to-pink-500"
+                            className="inline-flex min-h-9 min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             <span>ส่งแก้ไข</span>

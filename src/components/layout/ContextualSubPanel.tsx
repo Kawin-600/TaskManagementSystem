@@ -26,12 +26,12 @@ export function ContextualSubPanel({
   return (
     <aside
       data-testid="contextual-subpanel"
-      className="flex h-full w-60 shrink-0 animate-slide-in-left flex-col border-r border-slate-200/70 bg-white/70 backdrop-blur-xl"
+      className="flex h-full w-60 max-w-[calc(100vw-4.5rem)] shrink-0 animate-slide-in-left flex-col border-r border-slate-200 bg-white"
     >
       {mode === 'projects' ? (
         <>
-          <div className="flex h-16 items-center justify-between border-b border-slate-200/70 px-4">
-            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
+          <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 pl-3 pr-10 md:pr-3">
+            <span className="text-sm font-semibold text-slate-800">
               โปรเจคของฉัน
             </span>
             <div className="flex items-center gap-1">
@@ -41,7 +41,7 @@ export function ContextualSubPanel({
                   onClick={onOpenCreateProject}
                   title="สร้างโปรเจคใหม่"
                   aria-label="สร้างโปรเจคใหม่"
-                  className="rounded-lg p-1 text-indigo-600 transition hover:bg-indigo-100"
+                  className="rounded-lg p-1.5 text-indigo-600 transition hover:bg-indigo-100"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -51,7 +51,7 @@ export function ContextualSubPanel({
                 onClick={onCollapse}
                 title="ซ่อนแผง"
                 aria-label="ซ่อนแผง"
-                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700"
               >
                 <PanelLeftClose className="h-4 w-4" />
               </button>
@@ -62,9 +62,9 @@ export function ContextualSubPanel({
             <Link
               to="/projects"
               onClick={onNavigate}
-              className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+              className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition ${
                 location.pathname === '/projects'
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  ? 'bg-indigo-600 text-white'
                   : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
               }`}
             >
@@ -88,7 +88,7 @@ export function ContextualSubPanel({
                         <Link
                           to={`/projects/${project.id}`}
                           onClick={onNavigate}
-                          className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs transition ${
+                          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] transition ${
                             active
                               ? 'bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-indigo-200/80'
                               : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -99,7 +99,7 @@ export function ContextualSubPanel({
                               className="h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: project.color }}
                             />
-                            <span className="truncate">{project.name}</span>
+                            <span className="line-clamp-2 break-words">{project.name}</span>
                           </span>
                           {reviewCount > 0 && (
                             <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
@@ -117,8 +117,8 @@ export function ContextualSubPanel({
         </>
       ) : (
         <>
-          <div className="flex h-16 items-center justify-between border-b border-slate-200/70 px-4">
-            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">
+          <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 pl-3 pr-10 md:pr-3">
+            <span className="text-sm font-semibold text-slate-800">
               {canAccessAdmin(currentUser) ? 'จัดการระบบ' : 'จัดการผู้ใช้'}
             </span>
             <button
@@ -126,19 +126,19 @@ export function ContextualSubPanel({
               onClick={onCollapse}
               title="ซ่อนแผง"
               aria-label="ซ่อนแผง"
-              className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200 hover:text-slate-700"
             >
               <PanelLeftClose className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="flex-1 space-y-1 p-2.5">
+          <div className="flex-1 space-y-1 overflow-y-auto p-2.5">
             <Link
               to="/admin/users"
               onClick={onNavigate}
               className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                 location.pathname === '/admin/users'
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                  ? 'bg-indigo-600 text-white'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
@@ -151,7 +151,7 @@ export function ContextualSubPanel({
                 onClick={onNavigate}
                 className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   location.pathname === '/admin/rbac'
-                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                    ? 'bg-indigo-600 text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
@@ -165,7 +165,7 @@ export function ContextualSubPanel({
                 onClick={onNavigate}
                 className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   location.pathname === '/admin/telegram'
-                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                    ? 'bg-indigo-600 text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >
@@ -179,7 +179,7 @@ export function ContextualSubPanel({
                 onClick={onNavigate}
                 className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   location.pathname === '/admin/invites'
-                    ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/25'
+                    ? 'bg-indigo-600 text-white'
                     : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                 }`}
               >

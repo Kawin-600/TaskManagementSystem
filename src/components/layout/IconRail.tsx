@@ -95,19 +95,20 @@ export function IconRail({ onNavigate }: IconRailProps) {
   return (
     <aside
       aria-label="แถบนำทางหลัก"
-      className="relative flex h-full w-[72px] shrink-0 flex-col items-center justify-between bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 py-4 text-slate-400"
+      className="app-rail relative z-30 flex h-full w-[72px] shrink-0 flex-col items-center justify-between gap-3 bg-[#172440] p-3 text-slate-200"
     >
-      <div className="flex flex-col items-center gap-4">
+      <div className="flex min-h-0 w-full flex-col gap-4">
         <Link
           to="/"
           onClick={onNavigate}
           title="TaskFlow Pro"
-          className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-lg shadow-violet-900/60 ring-1 ring-white/20 transition hover:rotate-3 hover:scale-105"
+          className="rail-brand flex h-10 shrink-0 items-center justify-center gap-2.5 text-lg font-semibold tracking-tight text-white"
         >
-          <Layers className="h-5 w-5" />
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500"><Layers className="h-6 w-6" /></span>
+          <span className="rail-text">TaskFlow Pro</span>
         </Link>
 
-        <nav aria-label="เมนูหลัก" className="flex flex-col items-center gap-1.5">
+        <nav aria-label="เมนูหลัก" className="flex flex-col gap-1.5">
           {navItems.map(({ to, label, Icon, badge, match }) => {
             const active = match(location.pathname);
             return (
@@ -118,43 +119,39 @@ export function IconRail({ onNavigate }: IconRailProps) {
                 onClick={onNavigate}
                 title={label}
                 aria-label={label}
-                className={`group relative flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 ${
+                className={`rail-item group relative flex min-h-11 shrink-0 items-center justify-center gap-3 rounded-lg text-sm font-medium transition-colors focus-visible:outline-white ${
                   active
-                    ? 'bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-950/60 ring-1 ring-white/15'
-                    : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                {active && (
-                  <span className="absolute -left-[14px] top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gradient-to-b from-indigo-300 to-fuchsia-300" />
-                )}
-                <Icon className="h-5 w-5" />
+                <Icon className="h-5 w-5 shrink-0" />
                 {badge !== undefined && badge > 0 && (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white ring-2 ring-slate-900">
+                  <span className="rail-count order-last absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-semibold text-white">
                     {badge > 99 ? '99+' : badge}
                   </span>
                 )}
-                <span className="pointer-events-none absolute left-[3.25rem] z-40 hidden animate-fade-in whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-white shadow-xl ring-1 ring-white/10 group-hover:block">
-                  {label}
-                </span>
+                <span className="rail-label">{label}</span>
               </Link>
             );
           })}
         </nav>
       </div>
 
-      <div ref={popoverRef} className="relative">
+      <div ref={popoverRef} className="relative w-full">
         <button
           type="button"
           aria-label="บัญชีผู้ใช้"
           onClick={() => setAccountOpen((prev) => !prev)}
-          className="rounded-full p-0.5 ring-2 ring-transparent transition hover:ring-indigo-400"
+          className="rail-account flex w-full items-center justify-center gap-3 rounded-lg py-1.5 text-sm text-white hover:bg-white/10 focus-visible:outline-white"
           title={`${currentUser.name} (${currentUser.email})`}
         >
           <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
+          <span className="rail-text truncate">{currentUser.name}</span>
         </button>
 
         {accountOpen && (
-          <div className="absolute bottom-0 left-14 z-50 w-64 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
+          <div className="absolute bottom-full left-0 z-50 mb-2 w-64 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
             <div className="-mx-4 -mt-4 mb-3 flex items-center gap-3 bg-gradient-to-br from-indigo-50 to-violet-50 px-4 py-4">
               <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
               <div className="min-w-0">
