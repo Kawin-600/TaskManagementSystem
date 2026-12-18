@@ -94,6 +94,29 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(await screen.findByTestId('contextual-subpanel')).toBeInTheDocument();
   });
 
+  it('keeps the main menu preference across navigation and reloads independently of the project panel', async () => {
+    const user = userEvent.setup();
+    const repo = new LocalStorageRepository(() => '2026-11-20');
+    await new LocalAuthService(repo).loginAsDemoUser('u1');
+    const { unmount } = renderApp(['/']);
+    const toggle = await screen.findByRole('button', { name: 'ย่อเมนูหลัก' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(screen.getByRole('link', { name: 'โปรเจค' }));
+    expect(screen.getByRole('link', { name: 'โปรเจค' })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('button', { name: 'ซ่อนแผง' }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    unmount();
+
+    renderApp(['/']);
+    const expand = await screen.findByRole('button', { name: 'ขยายเมนูหลัก' });
+    await user.click(expand);
+    await user.click(screen.getByRole('link', { name: 'โปรเจค' }));
+    expect(expand).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('contextual-subpanel')).toBeInTheDocument();
+  });
+
   it('blocks Staff from /admin routes and hides Admin rail button (Review Focus #2)', async () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     const auth = new LocalAuthService(repo);

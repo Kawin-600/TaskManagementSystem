@@ -100,61 +100,6 @@
     @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
-  .dashboard-intro {
-    background: linear-gradient(105deg, #f1f5ff, #e1e7ff);
-  }
-  @media (min-width: 768px) {
-    .dashboard-intro {
-      background: url('./assets/planner.svg') no-repeat right 6% center / min(39%, 23rem) auto,
-        linear-gradient(105deg, #f1f5ff, #e1e7ff);
-    }
-  }
-
-  .dashboard-stat {
-    @apply flex min-w-0 items-start gap-3 bg-white p-3 sm:p-4 xl:px-5;
-  }
-  .stat-icon {
-    @apply order-first hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl sm:flex;
-  }
-
-  .rail-label {
-    @apply pointer-events-none absolute left-full z-40 ml-2 hidden whitespace-nowrap rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-white shadow-xl;
-  }
-  .rail-item:is(:hover, :focus-visible) .rail-label {
-    display: block;
-  }
-  .rail-text {
-    display: none;
-  }
-
-  /* Leave space for the project/admin panel and for narrow screens. */
-  @media (min-width: 1200px), (max-width: 767px) {
-    .app-rail:not(:has(+ aside)) {
-      width: 14rem;
-      align-items: stretch;
-    }
-    .app-rail:not(:has(+ aside)) :is(.rail-brand, .rail-item, .rail-account) {
-      justify-content: flex-start;
-      padding-inline: 0.75rem;
-    }
-    .app-rail:not(:has(+ aside)) .rail-text {
-      display: block;
-    }
-    .app-rail:not(:has(+ aside)) .rail-label {
-      @apply static m-0 block bg-transparent p-0 text-sm text-inherit shadow-none;
-    }
-    .app-rail:not(:has(+ aside)) .rail-count {
-      position: static;
-      margin-left: auto;
-    }
-  }
-
-  @media (max-height: 560px) {
-    .app-rail nav {
-      overflow-y: auto;
-    }
-  }
-
   .view-tabs {
     @apply flex max-w-full flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1;
   }

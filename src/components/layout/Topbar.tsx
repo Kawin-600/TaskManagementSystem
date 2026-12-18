@@ -166,8 +166,9 @@ export function Topbar({
         <button
           type="button"
           aria-label="เปิดเมนูนำทาง"
+          aria-haspopup="dialog"
           onClick={onOpenMobileDrawer}
-          className="shrink-0 rounded-lg border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-100 md:hidden"
+          className="shrink-0 rounded-lg border border-slate-200 p-2.5 text-slate-600 hover:bg-slate-100 lg:hidden"
         >
           <Menu className="h-4 w-4" />
         </button>
@@ -178,27 +179,27 @@ export function Topbar({
             aria-label="แสดงแผงย่อย"
             title="แสดงแผงย่อย"
             onClick={onExpandSubPanel}
-            className="hidden rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 md:inline-flex"
+            className="hidden shrink-0 rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-100 lg:inline-flex"
           >
             <PanelLeftOpen className="h-4 w-4" />
           </button>
         )}
 
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-bold tracking-tight text-slate-900 md:text-lg">
+          <h2 title={pageHeader.title} className="truncate text-sm font-bold tracking-tight text-slate-900 md:text-lg">
             {pageHeader.title}
           </h2>
           {pageHeader.subtitle && (
-            <p className="hidden truncate text-xs text-slate-600 sm:block">
+            <p className="topbar-subtitle hidden truncate text-xs text-slate-600 sm:block">
               {pageHeader.subtitle}
             </p>
           )}
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
+      <div className="topbar-actions flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
         {/* Quick Search */}
-        <div ref={searchRef} className="relative hidden w-48 lg:block xl:w-60 2xl:w-72">
+        <div ref={searchRef} className="topbar-search relative hidden lg:block">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
             type="search"
@@ -352,7 +353,7 @@ export function Topbar({
         )}
 
         {/* Dynamic Today Date Badge */}
-        <div className="hidden items-center gap-1.5 text-xs font-medium text-slate-600 xl:flex">
+        <div className="topbar-date hidden items-center gap-1.5 text-xs font-medium text-slate-600 xl:flex">
           <Calendar className="h-3.5 w-3.5" />
           <span>วันนี้: {formatThaiDateFull(todayStr)}</span>
         </div>

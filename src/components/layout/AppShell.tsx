@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { X } from 'lucide-react';
+import './navigation.css';
 import { canManageUsers } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { IconRail } from './IconRail';
@@ -25,6 +25,26 @@ export function AppShell({
   const [subPanelCollapsed, setSubPanelCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
+  const drawer = useRef<HTMLDialogElement>(null);
+  const closeDrawer = () => setMobileDrawerOpen(false);
+
+  useLayoutEffect(() => {
+    const dialog = drawer.current;
+    if (!mobileDrawerOpen || !dialog) return;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const onResize = () => {
+      if (desktop.matches) closeDrawer();
+    };
+    desktop.addEventListener('change', onResize);
+    return () => {
+      desktop.removeEventListener('change', onResize);
+      dialog.close();
+      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
+    };
+  }, [mobileDrawerOpen]);
+
   const subPanelMode: 'projects' | 'admin' | null = location.pathname.startsWith('/projects')
     ? 'projects'
     : location.pathname.startsWith('/admin') && currentUser && canManageUsers(currentUser)
@@ -34,8 +54,8 @@ export function AppShell({
   return (
     <div className="flex h-dvh overflow-hidden">
       {/* Desktop Dual-Rail */}
-      <div className="hidden h-full shrink-0 md:flex">
-        <IconRail />
+      <div className="hidden h-full shrink-0 lg:flex">
+        <IconRail hasSubPanel={subPanelMode !== null} />
         {subPanelMode && !subPanelCollapsed && (
           <ContextualSubPanel
             mode={subPanelMode}
@@ -45,42 +65,35 @@ export function AppShell({
         )}
       </div>
 
-      {/* Mobile Slide-Over Drawer (< 768px) */}
       {mobileDrawerOpen && (
-        <div
-          onClick={() => setMobileDrawerOpen(false)}
-          className="fixed inset-0 z-40 flex animate-fade-in bg-slate-900/50 backdrop-blur-sm md:hidden"
+        <dialog
+          ref={drawer}
+          id="navigation-drawer"
+          aria-label="เมนูนำทาง"
+          onCancel={event => {
+            event.preventDefault();
+            closeDrawer();
+          }}
+          onClick={event => { if (event.target === event.currentTarget) closeDrawer(); }}
+          className="navigation-drawer"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative flex h-full animate-slide-in-left bg-white shadow-2xl"
-          >
-            <IconRail onNavigate={() => setMobileDrawerOpen(false)} />
+          <IconRail onNavigate={closeDrawer}>
             {subPanelMode && (
               <ContextualSubPanel
                 mode={subPanelMode}
-                onCollapse={() => setMobileDrawerOpen(false)}
                 onOpenCreateProject={() => {
-                  setMobileDrawerOpen(false);
+                  closeDrawer();
                   onOpenCreateProject();
                 }}
-                onNavigate={() => setMobileDrawerOpen(false)}
+                onNavigate={closeDrawer}
               />
             )}
-            <button
-              type="button"
-              aria-label="ปิดเมนู"
-              onClick={() => setMobileDrawerOpen(false)}
-              className="absolute right-1 top-3 z-40 rounded-lg bg-white p-2 text-slate-600 shadow-sm"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+          </IconRail>
+        </dialog>
       )}
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="workspace-pane flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar
           hasSubPanelRoute={subPanelMode !== null}
           isSubPanelCollapsed={subPanelCollapsed}

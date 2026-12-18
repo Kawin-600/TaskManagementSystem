@@ -1,8 +1,14 @@
 import { participatesInTask } from '../../domain/rbac';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ListChecks, ClipboardList, Layers,
+  ListChecks,
+  ClipboardList,
+  Layers,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  X,
   LayoutDashboard,
   CheckSquare,
   FolderKanban,
@@ -15,19 +21,46 @@ import {
 import { canAccessAdmin, canManageUsers } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
-import { AvatarCircle, RoleBadge } from '../ui/Badges';
+import { AvatarCircle, RoleBadge, getThaiRoleName } from '../ui/Badges';
 
-interface IconRailProps {
-  onNavigate?: () => void;
+const preferenceKey = 'taskflow.navigation.collapsed';
+
+function readPreference() {
+  try {
+    const value = localStorage.getItem(preferenceKey);
+    return value === null ? null : value === 'true';
+  } catch {
+    return null;
+  }
 }
 
-export function IconRail({ onNavigate }: IconRailProps) {
+interface IconRailProps {
+  hasSubPanel?: boolean;
+  onNavigate?: () => void;
+  children?: ReactNode;
+}
+
+export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRailProps) {
   const { currentUser, logout } = useAuth();
   const { visibleTasks } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
   const [accountOpen, setAccountOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const [preference, setPreference] = useState(readPreference);
+  const mobile = Boolean(onNavigate);
+  const compact = !mobile && (preference ?? hasSubPanel);
+  const toggleLabel = compact ? 'ขยายเมนูหลัก' : 'ย่อเมนูหลัก';
+
+  function toggleRail() {
+    setPreference(!compact);
+    try {
+      localStorage.setItem(preferenceKey, String(!compact));
+    } catch {
+      // Keep the in-memory choice when browser storage is unavailable.
+    }
+  }
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -76,7 +109,14 @@ export function IconRail({ onNavigate }: IconRailProps) {
     },
   ];
 
-  if (['admin','supervisor'].includes(currentUser.role)) navItems.splice(3,0,{to:'/drafts',label:'โครงการรอตรวจ',Icon:ClipboardList,match:p=>p==='/drafts'});
+  if (['admin', 'supervisor'].includes(currentUser.role)) {
+    navItems.splice(3, 0, {
+      to: '/drafts',
+      label: 'โครงการรอตรวจ',
+      Icon: ClipboardList,
+      match: (p: string) => p === '/drafts',
+    });
+  }
   if (canManageUsers(currentUser)) {
     navItems.push({
       to: '/admin/users',
@@ -95,63 +135,98 @@ export function IconRail({ onNavigate }: IconRailProps) {
   return (
     <aside
       aria-label="แถบนำทางหลัก"
-      className="app-rail relative z-30 flex h-full w-[72px] shrink-0 flex-col items-center justify-between gap-3 bg-[#172440] p-3 text-slate-200"
+      className="app-rail"
+      data-compact={compact}
     >
-      <div className="flex min-h-0 w-full flex-col gap-4">
-        <Link
-          to="/"
-          onClick={onNavigate}
-          title="TaskFlow Pro"
-          className="rail-brand flex h-10 shrink-0 items-center justify-center gap-2.5 text-lg font-semibold tracking-tight text-white"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500"><Layers className="h-6 w-6" /></span>
+      <div className="rail-header">
+        <Link to="/" onClick={onNavigate} aria-label="TaskFlow Pro" className="rail-brand">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-500">
+            <Layers size={22} />
+          </span>
           <span className="rail-text">TaskFlow Pro</span>
         </Link>
-
-        <nav aria-label="เมนูหลัก" className="flex flex-col gap-1.5">
-          {navItems.map(({ to, label, Icon, badge, match }) => {
-            const active = match(location.pathname);
-            return (
-              <Link
-                key={to}
-                reloadDocument={to==='/drafts'}
-                to={to}
-                onClick={onNavigate}
-                title={label}
-                aria-label={label}
-                className={`rail-item group relative flex min-h-11 shrink-0 items-center justify-center gap-3 rounded-lg text-sm font-medium transition-colors focus-visible:outline-white ${
-                  active
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Icon className="h-5 w-5 shrink-0" />
-                {badge !== undefined && badge > 0 && (
-                  <span className="rail-count order-last absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-[11px] font-semibold text-white">
-                    {badge > 99 ? '99+' : badge}
-                  </span>
-                )}
-                <span className="rail-label">{label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        {mobile ? (
+          <button type="button" aria-label="ปิดเมนู" onClick={onNavigate}
+            className="ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-200 hover:bg-white/10">
+            <X size={20} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="rail-toggle"
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            aria-controls="primary-navigation"
+            aria-expanded={!compact}
+            onClick={toggleRail}
+          >
+            {compact ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
+          </button>
+        )}
       </div>
 
-      <div ref={popoverRef} className="relative w-full">
+      <div
+        className="rail-scroll"
+        onScroll={event => {
+          const rail = event.currentTarget;
+          rail.style.setProperty('--rail-offset', `-${rail.scrollTop}px`);
+        }}
+      >
+        <nav aria-label="เมนูหลัก" id={mobile ? undefined : 'primary-navigation'}>
+          {navItems.map(({ to, label, Icon, badge, match }) => (
+            <Link
+              key={to}
+              reloadDocument={to === '/drafts'}
+              to={to}
+              onClick={onNavigate}
+              aria-label={label}
+              aria-current={match(location.pathname) ? 'page' : undefined}
+              className="rail-item"
+            >
+              <Icon size={20} strokeWidth={1.8} className="shrink-0" />
+              <span className="rail-label">{label}</span>
+              {badge !== undefined && badge > 0 && (
+                <span className="rail-count">{badge > 99 ? '99+' : badge}</span>
+              )}
+            </Link>
+          ))}
+        </nav>
+        {children}
+      </div>
+
+      <div
+        ref={popoverRef}
+        className="rail-footer"
+        onKeyDown={event => {
+          if (event.key === 'Escape' && accountOpen) {
+            event.preventDefault();
+            setAccountOpen(false);
+            accountButton.current?.focus();
+          }
+        }}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setAccountOpen(false);
+        }}
+      >
         <button
+          ref={accountButton}
           type="button"
           aria-label="บัญชีผู้ใช้"
-          onClick={() => setAccountOpen((prev) => !prev)}
-          className="rail-account flex w-full items-center justify-center gap-3 rounded-lg py-1.5 text-sm text-white hover:bg-white/10 focus-visible:outline-white"
+          aria-expanded={accountOpen}
+          onClick={() => setAccountOpen(prev => !prev)}
+          className="rail-account"
           title={`${currentUser.name} (${currentUser.email})`}
         >
           <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
-          <span className="rail-text truncate">{currentUser.name}</span>
+          <span className="rail-text min-w-0 flex-1 text-left">
+            <span className="block truncate text-sm font-medium">{currentUser.name}</span>
+            <span className="block truncate text-xs text-slate-300">{getThaiRoleName(currentUser.role)}</span>
+          </span>
+          <ChevronsUpDown size={16} className="rail-text shrink-0 text-slate-300" />
         </button>
 
         {accountOpen && (
-          <div className="absolute bottom-full left-0 z-50 mb-2 w-64 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-slate-800 shadow-2xl">
+          <div className="absolute bottom-full left-2 z-50 max-h-[calc(100dvh-6rem)] w-64 max-w-[calc(100vw-2rem)] animate-scale-in overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-800 shadow-lg">
             <div className="-mx-4 -mt-4 mb-3 flex items-center gap-3 bg-gradient-to-br from-indigo-50 to-violet-50 px-4 py-4">
               <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
               <div className="min-w-0">
