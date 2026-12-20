@@ -1,4 +1,5 @@
 .draft-shell {
+  container: draft / inline-size;
   --ink: #1c2a43;
   --blue: #4547c8;
   --edge: #dfe5ef;
@@ -37,15 +38,27 @@
   font-size: 18px;
   color: var(--ink);
 }
-.draft-logo {
-  background: var(--blue);
-  padding: 8px;
-  border-radius: 12px;
-  color: white;
-}
-.draft-shell main {
+.draft-content {
   padding-top: 28px;
   padding-bottom: 184px;
+}
+.draft-shell.draft-embedded {
+  min-height: 0;
+  background: transparent;
+}
+.draft-embedded .draft-content {
+  padding: 0;
+  max-width: none;
+}
+.draft-shell.draft-embedded footer {
+  position: sticky;
+  margin-top: 20px;
+  border-radius: 16px;
+  border: 1px solid var(--edge);
+  box-shadow: var(--surface-shadow);
+}
+.draft-embedded .draft-shade {
+  z-index: 50;
 }
 .draft-shell h1,
 .draft-shell h2 {
@@ -357,7 +370,7 @@
 .draft-drawer textarea {
   min-height: 96px;
 }
-@media (max-width: 850px) {
+@container draft (max-width: 850px) {
   .draft-row {
     grid-template-columns: 1fr 1fr 34px;
     gap: 3px;
@@ -433,7 +446,7 @@
 .review-switch {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(145px,1fr));
-  width: min(100%, 510px);
+  width: min(100%, 660px);
   margin: 10px 0 24px;
   gap: 5px;
   padding: 5px;
@@ -470,8 +483,9 @@
 .assignment-row h2 { font-size:18px; margin:4px 0; }
 .assignment-controls {display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
 .assignment-controls select {flex:1; max-width:300px;}
-@media(max-width:600px){
-  .review-switch button {padding:10px 3px; font-size:13px; gap:3px;}
+@container draft (max-width: 600px){
+  .review-switch { grid-template-columns: 1fr; }
+  .draft-shell .review-switch button {padding:10px 3px; font-size:13px; gap:3px;}
   .review-switch button svg {display:none;}
   .assignment-controls {width:100%;}
   .assignment-controls span {width:100%;}
@@ -502,7 +516,7 @@
 .draft-shell .draft-issue {display:inline-flex;align-items:center;gap:5px;color:#944300;font-size:13px}
 .draft-row select[data-unassigned=true] {background:white;border:1px solid #d99a40;color:#834106}
 .draft-row input[type=checkbox] {width:18px;height:18px;flex:none;accent-color:var(--blue)}
-@media(max-width:850px){
+@container draft (max-width: 850px){
   .draft-ready {padding:14px}
   .draft-ready button {width:100%}
   .draft-shell .draft-stats button {padding:6px 10px;font-size:13px}

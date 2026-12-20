@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Layers,
   UserRoundPlus,
   ChevronRight,
   ChevronDown,
@@ -107,9 +106,11 @@ function demo(): Model {
   };
 }
 const secret = location.pathname === '/drafts' ? location.hash.slice(1) : '';
-if (secret) history.replaceState(null, '', location.pathname);
+export const isDirectDraft = location.pathname === '/drafts' &&
+  !!(secret || (sessionStorage.getItem('tf-web-draft') && sessionStorage.getItem('tf-draft-id')));
+if (secret) history.replaceState(history.state, '', location.pathname);
 async function api<T>(body: object): Promise<T> {
-  const key = sessionStorage.getItem('tf-web-draft');
+  const key = isDirectDraft && sessionStorage.getItem('tf-web-draft');
   const response = await fetch('/api/draft-editor', {
     method: 'POST',
     headers: {
@@ -129,6 +130,7 @@ async function api<T>(body: object): Promise<T> {
 }
 let exchange: Promise<string> | undefined;
 async function session() {
+  if (!isDirectDraft) return null;
   if (secret)
     return (exchange ??= api<{ id: string; key: string }>({ op: 'exchange', ticket: secret }).then(
       ({ id, key }) => {
@@ -145,7 +147,9 @@ type PendingJob = {
   choices: { id: string; name: string; alias?: string }[];
 };
 
-export default function DraftsPage() {
+type DraftProps = { onSaveError?: (message: string) => void };
+
+export default function DraftsPage({ onSaveError }: DraftProps) {
   const [tab, setTab] = useState<'drafts'|'jobs'|'sheets'>('drafts');
   type Sheet={id:string;name:string;revision:number;items:{n:number;text:string;remove:boolean}[]};
   const [sheets,setSheets]=useState<Sheet[]>([]);
@@ -166,7 +170,7 @@ export default function DraftsPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState('');
-  const [direct, setDirect] = useState(!!secret);
+  const [direct, setDirect] = useState(isDirectDraft);
   async function assign(job: PendingJob, owner: string) {
     if(assigning || !owner)return;
     setAssigning(true);
@@ -201,34 +205,22 @@ export default function DraftsPage() {
     }
   }
   useEffect(() => {
-    if (location.search === '?demo' && !secret) {
+    if (location.search === '?demo' && !isDirectDraft) {
       setModel(demo());
       setLoading(false);
     } else void load();
   }, []);
   return (
-    <div className="draft-shell">
-      <header>
-        <div className="draft-width">
-          <span className="draft-logo">
-            <Layers size={21} />
-          </span>
-          <strong>TaskFlow</strong>
-          <ChevronRight size={16} />
-          <span>{tab==='sheets'?'ชีตรออนุมัติ':tab==='jobs'?'งานรอผู้รับผิดชอบ':'โครงการรอตรวจ'}</span>
-          {!direct && !model && (
-            <a className="ml-auto" href="/">
-              กลับหน้าหลัก
-            </a>
-          )}
-        </div>
-      </header>
+    <div className={isDirectDraft ? 'draft-shell' : 'draft-shell draft-embedded'}>
+      {isDirectDraft && <header><div className="draft-width"><strong>TaskFlow Pro</strong>
+        <ChevronRight size={16} /> โครงการรอตรวจ</div></header>}
       {loading ? (
-        <div className="draft-empty">กำลังโหลดรายการ…</div>
+        <div role="status" className="draft-empty">กำลังโหลดรายการ…</div>
       ) : model ? (
         <Editor
           model={model}
           direct={direct}
+          onSaveError={onSaveError}
           close={(message) => {
             setModel(null);
             setResult(message);
@@ -236,7 +228,7 @@ export default function DraftsPage() {
           }}
         />
       ) : (
-        <main className="draft-width">
+        <div className="draft-width draft-content">
           {!direct && <>
             <div className="draft-line">
               <h1>รายการรอตรวจ</h1>
@@ -314,7 +306,7 @@ export default function DraftsPage() {
               ลองแก้ไขโครงการตัวอย่าง <ArrowRight size={15} />
             </button>
           )}
-        </main>
+        </div>
       )}
     </div>
   );
@@ -350,7 +342,7 @@ function AssignmentRow({job,busy,assign}:{job:PendingJob;busy:boolean;assign:(jo
 }
 
 const equal = (x: Row, y: Row) => (Object.keys(y) as (keyof Row)[]).every((k) => (x[k] ?? '') === (y[k] ?? ''));
-function Editor({ model, direct, close }: { model: Model; direct: boolean; close: (message: string) => void }) {
+function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Model; direct: boolean; close: (message: string) => void }) {
   const example = model.id === 'demo';
   const [form, setForm] = useState<Form>({ name: model.name, rows: model.rows });
   const { name, rows } = form;
@@ -426,6 +418,13 @@ function Editor({ model, direct, close }: { model: Model; direct: boolean; close
     });
     return sending.current;
   }
+  // SPA navigation does not fire beforeunload. Flush the debounce on route exit.
+  useEffect(() => () => {
+    if (!example && last.current !== current.current) {
+      void flush().catch(error => onSaveError?.(error.message || 'บันทึกฉบับร่างไม่สำเร็จ'));
+    }
+  }, []);
+
   useEffect(() => {
     const timer = setTimeout(
       () =>
@@ -600,7 +599,7 @@ function Editor({ model, direct, close }: { model: Model; direct: boolean; close
     </button>
   );
   return (
-    <main className="draft-width">
+    <div className="draft-width draft-content">
       {!direct && (
         <button
           className="draft-link"
@@ -1084,6 +1083,6 @@ function Editor({ model, direct, close }: { model: Model; direct: boolean; close
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

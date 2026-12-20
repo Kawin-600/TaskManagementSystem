@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react';
+import { useState, type PointerEvent } from 'react';
 import {
   CircleDot,
   Loader2,
@@ -82,8 +82,7 @@ const COLUMNS: Array<{
 ];
 
 // Hit-test the whole group, including the gaps between cards.
-function insertionAt(event: DragEvent<HTMLDivElement>, moving: Task): KanbanPlacement | undefined {
-  const target = event.target as HTMLElement;
+function insertionAt(target: Element, y: number, moving: Task): KanbanPlacement | undefined {
   const section = target.closest<HTMLElement>('[data-module]');
   if (!section || section.dataset.module !== moduleKey(moving)) return;
   const hovered = target.closest<HTMLElement>('[data-task-id]');
@@ -91,13 +90,13 @@ function insertionAt(event: DragEvent<HTMLDivElement>, moving: Task): KanbanPlac
     const anchorId = hovered.dataset.taskId!;
     if (anchorId === moving.id) return;
     const rect = hovered.getBoundingClientRect();
-    return { anchorId, edge: event.clientY > rect.top + rect.height / 2 ? 'after' : 'before' };
+    return { anchorId, edge: y > rect.top + rect.height / 2 ? 'after' : 'before' };
   }
   let last: string | undefined;
   for (const card of section.querySelectorAll<HTMLElement>('[data-task-id]')) {
     const anchorId = card.dataset.taskId!;
     if (anchorId === moving.id) continue;
-    if (event.clientY <= card.getBoundingClientRect().top) return { anchorId, edge: 'before' };
+    if (y <= card.getBoundingClientRect().top) return { anchorId, edge: 'before' };
     last = anchorId;
   }
   return last ? { anchorId: last, edge: 'after' } : undefined;
@@ -114,45 +113,37 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
   const todayStr = getTodayStr();
   const draggedTask = draggedTaskId ? tasks.find(task => task.id === draggedTaskId) : undefined;
 
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, task: Task) => {
-    startPreview(e);
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-    setDraggedTaskId(task.id);
-    e.dataTransfer?.setData('text/plain', task.id);
-  };
-
-  const handleDragOver = (e: DragEvent<HTMLDivElement>, status: TaskStatus) => {
-    if (!draggedTask || currentUser.role === 'executive') return;
-    e.preventDefault();
-    const placement = insertionAt(e, draggedTask);
-    if (target?.status !== status || target.placement?.anchorId !== placement?.anchorId ||
-        target.placement?.edge !== placement?.edge) {
-      setTarget({ status, placement });
+  function beginDrag(event: PointerEvent<HTMLDivElement>, task: Task) {
+    function destination(element: Element | null, y: number) {
+      const status = element?.closest<HTMLElement>('[data-column]')?.dataset.column as TaskStatus | undefined;
+      if (!status || !element) return null;
+      return { status, placement: insertionAt(element, y, task) };
     }
-  };
-
-  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
-    if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-    setTarget(null);
-  };
-
-  const handleDrop = async (e: DragEvent<HTMLDivElement>, newStatus: TaskStatus) => {
-    e.preventDefault();
-    setTarget(null);
-    setDraggedTaskId(null);
-    if (!draggedTask || currentUser.role === 'executive') return;
-    const { id, status } = draggedTask;
-    const placement = insertionAt(e, draggedTask);
-    if (status === newStatus && !placement) return;
-    if (status === 'review' && newStatus === 'in_progress') {
-      onTaskClick(id);
-      return;
-    }
-    await moveTaskStatus(id, newStatus, placement);
-  };
+    startPreview(event, {
+      start: () => setDraggedTaskId(task.id),
+      hover(element, y) {
+        const next = destination(element, y);
+        setTarget(prev => prev?.status === next?.status &&
+          prev?.placement?.anchorId === next?.placement?.anchorId &&
+          prev?.placement?.edge === next?.placement?.edge ? prev : next);
+      },
+      finish(element, y) {
+        setTarget(null);
+        setDraggedTaskId(null);
+        const next = destination(element, y);
+        if (!next || (next.status === task.status && !next.placement)) return;
+        if (task.status === 'review' && next.status === 'in_progress') {
+          onTaskClick(task.id);
+          return;
+        }
+        void moveTaskStatus(task.id, next.status, next.placement);
+      },
+    });
+  }
 
   return (
-    <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-4">
+    <div data-kanban-board onDragStart={event => event.preventDefault()}
+      className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle, accent, tint, chip }) => {
         const colTasks = tasks.filter((t) => t.status === id);
         const isOver = draggedTask && target?.status === id && (draggedTask.status !== id || target.placement !== undefined);
@@ -163,9 +154,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
           <div
             key={id}
             data-testid={`kanban-col-${id}`}
-            onDragOver={(e) => handleDragOver(e, id)}
-            onDragLeave={handleDragLeave}
-            onDrop={(e) => handleDrop(e, id)}
+            data-column={id}
             className={`kanban-col relative flex min-h-0 lg:min-h-[400px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 ${tint} p-2.5 pt-4 shadow-sm transition ${
               isOver ? (blocked ? 'drag-blocked' : 'drag-over') : ''
             }`}
@@ -210,18 +199,9 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                       data-task-id={task.id}
                       data-insert={isOver && !blocked && !opensDetail && target.placement?.anchorId === task.id
                         ? target.placement.edge : undefined}
-                      draggable={draggable}
-                      onDragStart={(e) => {
-                        if (!draggable) {
-                          e.preventDefault();
-                          return;
-                        }
-                        handleDragStart(e, task);
-                      }}
-                      onDragEnd={() => {
-                        setDraggedTaskId(null);
-                        setTarget(null);
-                      }}
+                      draggable={false}
+                      data-movable={draggable}
+                      onPointerDown={draggable ? event => beginDrag(event, task) : undefined}
                       onClick={() => onTaskClick(task.id)}
                       className={`kanban-card group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm hover:border-indigo-300 hover:bg-indigo-50 ${draggedTaskId === task.id ? 'is-dragging' : ''} ${
                         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
@@ -229,7 +209,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                     >
                       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
                         <h5 className="min-w-0 grow basis-32 text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
-                          <button type="button" className="w-full text-left [overflow-wrap:anywhere]"
+                          <button type="button" data-card-title className="w-full text-left [overflow-wrap:anywhere]"
                             onClick={event => { event.stopPropagation(); onTaskClick(task.id); }}>
                             {task.title}
                           </button>
@@ -317,7 +297,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                             </span>
                           )}
                           {draggable && (
-                            <span title="ลากเพื่อเรียงใน Module หรือเปลี่ยนสถานะ" className="text-slate-400 group-hover:text-indigo-600">
+                            <span data-grip title="ลากเพื่อเรียงใน Module หรือเปลี่ยนสถานะ" className="-m-2 touch-none p-2 text-slate-400 group-hover:text-indigo-600">
                               <GripVertical aria-hidden="true" size={16} />
                             </span>
                           )}

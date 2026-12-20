@@ -116,7 +116,7 @@ const UNKNOWN_VERSION = '\u0000unknown';
 
 /** A dialog is open or a field has focus: reloading now could wipe what the user is typing. */
 function userIsBusy(): boolean {
-  if (document.querySelector('[role="dialog"]')) return true;
+  if (document.querySelector('[role="dialog"], .kanban-card.is-dragging')) return true;
   const el = document.activeElement as HTMLElement | null;
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 }

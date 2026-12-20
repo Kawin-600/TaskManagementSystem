@@ -46,7 +46,22 @@ describe('Core Workspace Pages', () => {
     localStorage.clear();
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, 'elementFromPoint');
+  });
+
+  // jsdom has no layout or pointer capture. Supply just the hit-test result.
+  function pointer(type: string, card: HTMLElement, hit: HTMLElement, x = 50, y = 0) {
+    if (type === 'pointerdown') {
+      card.setPointerCapture = vi.fn();
+      card.hasPointerCapture = () => false;
+    }
+    document.elementFromPoint = () => hit;
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    fireEvent(card, event);
+  }
 
   it('Dashboard separates personal totals from team approvals and opens the approval', async () => {
     const user = userEvent.setup();
@@ -123,10 +138,10 @@ describe('Core Workspace Pages', () => {
     const order = () => Array.from(column.querySelectorAll<HTMLElement>('[data-task-id]'), card => card.dataset.taskId);
     const card = (id: string) => screen.getByTestId('kanban-card-' + id);
     const drag = (id: string, before: string) => {
-      fireEvent.dragStart(card(id), { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } });
-      fireEvent.dragOver(card(before));
+      pointer('pointerdown', card(id), card(id), 0);
+      pointer('pointermove', card(id), card(before));
       expect(card(before)).toHaveAttribute('data-insert', 'before');
-      fireEvent.drop(card(before));
+      pointer('pointerup', card(id), card(before));
       expect(document.querySelector('.kanban-drag-image')).toBeNull();
       expect(card(before)).not.toHaveAttribute('data-insert');
     };
@@ -138,10 +153,10 @@ describe('Core Workspace Pages', () => {
     expect((await repo.loadAll()).tasks.find(task => task.id === 't103')?.kanbanOrder).toBe(0);
 
     // The bottom half of a card is an insert-after target, including at the end.
-    fireEvent.dragStart(card('t103'), { dataTransfer: { setData: vi.fn() } });
-    fireEvent(card('t105'), new MouseEvent('dragover', { bubbles: true, clientY: 100 }));
+    pointer('pointerdown', card('t103'), card('t103'), 0);
+    pointer('pointermove', card('t103'), card('t105'), 50, 100);
     expect(card('t105')).toHaveAttribute('data-insert', 'after');
-    fireEvent(card('t105'), new MouseEvent('drop', { bubbles: true, clientY: 100 }));
+    pointer('pointerup', card('t103'), card('t105'), 50, 100);
     await waitFor(() => expect(order()).toEqual(['t102', 't105', 't103']));
   });
 
@@ -169,38 +184,30 @@ describe('Core Workspace Pages', () => {
 
     const completedCard = await screen.findByTestId('kanban-card-t101');
     const inProgressCard = screen.getByTestId('kanban-card-t102');
-    expect(completedCard).toHaveAttribute('draggable', 'false');
-    expect(inProgressCard).toHaveAttribute('draggable', 'true');
-
-    const setDragImage = vi.fn();
-    const start = new MouseEvent('dragstart', { bubbles: true, clientX: 10, clientY: 15 });
-    Object.defineProperty(start, 'dataTransfer', { value: { setData: vi.fn(), setDragImage } });
-    fireEvent(inProgressCard, start);
-    expect(setDragImage).toHaveBeenCalledTimes(1);
-    const pixel = setDragImage.mock.calls[0][0];
-    expect(pixel).toBeInstanceOf(HTMLCanvasElement);
-    expect(pixel.width).toBe(1);
+    expect(completedCard).toHaveAttribute('data-movable', 'false');
+    expect(inProgressCard).toHaveAttribute('data-movable', 'true');
+    expect(inProgressCard).toHaveAttribute('draggable', 'false');
+    expect(fireEvent.dragStart(inProgressCard)).toBe(false);
+    pointer('pointerdown', inProgressCard, inProgressCard, 10, 15);
+    pointer('pointermove', inProgressCard, inProgressCard, 12, 16);
+    expect(document.querySelector('.kanban-drag-image')).toBeNull();
+    pointer('pointermove', inProgressCard, inProgressCard, 110, 215);
     expect(document.querySelectorAll('.kanban-drag-image')).toHaveLength(1);
     const image = document.querySelector<HTMLElement>('.kanban-drag-image')!;
     expect(image.textContent).toBe(inProgressCard.textContent);
     expect(image.querySelector('h5')).toHaveTextContent('ออกแบบ DB และ API Architecture');
     expect(image).toHaveAttribute('aria-hidden', 'true');
     expect(inProgressCard).toHaveClass('is-dragging');
-    fireEvent(document.body, new MouseEvent('dragover', { bubbles: true, clientX: 110, clientY: 215 }));
     expect(image.style.translate).toBe('100px 200px');
-    fireEvent.dragEnd(inProgressCard);
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(inProgressCard).not.toHaveClass('is-dragging');
     await waitFor(() => expect(image).not.toBeInTheDocument());
 
     // Dropping Staff task onto completed column triggers warning toast and does not complete
     const completedCol = screen.getByTestId('kanban-col-completed');
-    fireEvent.dragStart(inProgressCard, {
-      dataTransfer: { setData: vi.fn(), getData: () => 't102' },
-    });
-    fireEvent.dragOver(completedCol);
-    fireEvent.drop(completedCol, {
-      dataTransfer: { getData: () => 't102' },
-    });
+    pointer('pointerdown', inProgressCard, inProgressCard, 0);
+    pointer('pointermove', inProgressCard, completedCol);
+    pointer('pointerup', inProgressCard, completedCol);
     expect(await screen.findByText(/ไม่สามารถย้ายงานไป "เสร็จสิ้น"/)).toBeInTheDocument();
 
     // Switching to Timeline & clicking Zoom/Next Month stays on /projects/p1 (fixes design.html leak!)

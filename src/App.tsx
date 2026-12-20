@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { canAccessAdmin, canManageUsers } from './domain/rbac';
-import { ToastProvider } from './state/ToastContext';
+import { ToastProvider, useToast } from './state/ToastContext';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './state/WorkspaceContext';
 import type { Project } from './types/models';
@@ -16,6 +16,7 @@ import { CreateUserModal } from './components/modals/CreateUserModal';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
+import DraftsPage, { isDirectDraft } from './pages/DraftsPage';
 import { ChecklistPage } from './pages/ChecklistPage';
 import { MyTasksPage } from './pages/MyTasksPage';
 import { ProjectsOverviewPage } from './pages/ProjectsOverviewPage';
@@ -41,6 +42,15 @@ function ProtectedRoute({ children }: { children: JSX.Element }) {
     return <Navigate to="/login" replace />;
   }
   return children;
+}
+
+function DraftsRoute() {
+  const { currentUser } = useAuth();
+  const { showToast } = useToast();
+  if (currentUser?.role !== 'admin' && currentUser?.role !== 'supervisor') {
+    return <Navigate to="/" replace />;
+  }
+  return <DraftsPage onSaveError={message => showToast(message, 'error')} />;
 }
 
 function AdminRoute({ children }: { children: JSX.Element }) {
@@ -161,6 +171,7 @@ export function AppRoutes({
           />
           <Route
             path="/checklist" element={<ChecklistPage />} />
+          <Route path="/drafts" element={<DraftsRoute />} />
           <Route path="/my-tasks"
             element={
               <MyTasksPage
@@ -264,6 +275,8 @@ export function AppRoutes({
 }
 
 export default function App() {
+  // A ticket from chat only authorizes the linked draft, not a workspace session.
+  if (isDirectDraft) return <DraftsPage />;
   return (
     <ToastProvider>
       <AuthProvider>

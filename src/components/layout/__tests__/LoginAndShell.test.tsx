@@ -74,6 +74,34 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(await screen.findByTestId('kpi-tasks')).toBeInTheDocument();
   });
 
+  it('keeps the shell mounted while reviewing drafts and returning to the dashboard', async () => {
+    const user = userEvent.setup();
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u2');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ drafts: [] }))));
+    try {
+      renderApp(['/']);
+      const nav = await screen.findByRole('navigation', { name: 'เมนูหลัก' });
+      const link = within(nav).getByRole('link', { name: 'โครงการรอตรวจ' });
+      await user.click(link);
+      expect(await screen.findByText('ยังไม่มีโครงการรอตรวจ')).toBeVisible();
+      expect(link).toHaveAttribute('aria-current', 'page');
+      expect(screen.getAllByRole('main')).toHaveLength(1);
+      expect(screen.queryByText('กลับหน้าหลัก')).not.toBeInTheDocument();
+      await user.click(within(nav).getByRole('link', { name: 'แดชบอร์ด' }));
+      expect(await screen.findByTestId('kpi-tasks')).toBeVisible();
+      expect(nav).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('redirects staff away from the review queue', async () => {
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u3');
+    renderApp(['/drafts']);
+    expect(await screen.findByTestId('kpi-tasks')).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'โครงการรอตรวจ' })).toBeNull();
+  });
+
   it('offers retry when workspace loading fails and restores the dashboard', async () => {
     const repo = new LocalStorageRepository();
     const auth = new LocalAuthService(new LocalStorageRepository());

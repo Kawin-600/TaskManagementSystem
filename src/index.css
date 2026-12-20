@@ -149,6 +149,11 @@
   transition: transform 160ms ease-out, box-shadow 160ms, border-color 160ms, background-color 160ms, opacity 150ms;
 }
 
+.kanban-card[data-movable='true'] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .kanban-card.is-dragging {
   border: 1px dashed #6366f1;
   background-color: #eef2ff;
@@ -160,7 +165,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .kanban-card[draggable='true']:hover:not(.is-dragging):not(:has(button:hover)) {
+  .kanban-card[data-movable='true']:hover:not(.is-dragging):not(:has(button:hover)) {
     transform: translateY(-2px);
     box-shadow: 0 5px 10px -5px rgb(49 46 129 / 0.25);
   }

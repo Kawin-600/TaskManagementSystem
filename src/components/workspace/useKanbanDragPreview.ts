@@ -1,52 +1,120 @@
-import { useLayoutEffect, useRef, type DragEvent as ReactDragEvent } from 'react';
+import { useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 
+type DragHandlers = {
+  start: () => void;
+  hover: (element: Element | null, y: number) => void;
+  finish: (element: Element | null, y: number) => void;
+};
+
+// Pointer capture keeps one opaque preview under the pointer. Native HTML dragging
+// is disabled on the board so the OS never paints a second, translucent card.
 export function useKanbanDragPreview() {
   const cleanup = useRef<(() => void) | null>(null);
   useLayoutEffect(() => () => cleanup.current?.(), []);
 
-  return function startPreview(event: ReactDragEvent<HTMLDivElement>) {
-    cleanup.current?.();
-    if (!event.dataTransfer?.setDragImage) return;
-
-    // Browsers fade native drag images. Let the browser move only a blank pixel.
-    const pixel = document.createElement('canvas');
-    pixel.width = pixel.height = 1;
-    event.dataTransfer.setDragImage(pixel, 0, 0);
+  return function begin(event: ReactPointerEvent<HTMLDivElement>, handlers: DragHandlers) {
+    const origin = event.target as Element;
+    if (event.button !== 0 || event.isPrimary === false || cleanup.current) return;
+    if (origin.closest('button:not([data-card-title]), a, input, select, textarea')) return;
+    // Touch users can scroll anywhere except the grip.
+    if (event.pointerType === 'touch' && !origin.closest('[data-grip]')) return;
 
     const source = event.currentTarget;
+    const board = source.closest('[data-kanban-board]')!;
+    const scrollPane = source.closest('main');
+    const { pointerId, clientX: startX, clientY: startY } = event;
     const rect = source.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-    const image = source.cloneNode(true) as HTMLDivElement;
-    image.removeAttribute('data-testid');
-    image.removeAttribute('data-task-id');
-    image.removeAttribute('data-insert');
-    image.draggable = false;
-    image.inert = true;
-    image.setAttribute('aria-hidden', 'true');
-    image.classList.add('kanban-drag-image');
-    image.style.width = `${rect.width}px`;
-    image.style.transformOrigin = `${x}px ${y}px`;
+    const offsetX = startX - rect.left;
+    const offsetY = startY - rect.top;
+    let image: HTMLDivElement | undefined;
+    let frame = 0;
+    let pointer: PointerEvent;
 
-    function follow({ clientX, clientY }: Pick<DragEvent, 'clientX' | 'clientY'>) {
-      image.style.translate = `${clientX - x}px ${clientY - y}px`;
+    function hit(e: PointerEvent) {
+      const element = document.elementFromPoint(e.clientX, e.clientY);
+      return board.contains(element) ? element : null;
+    }
+
+    function scroll() {
+      frame = 0;
+      if (!scrollPane || !image) return;
+      const { top, bottom } = scrollPane.getBoundingClientRect();
+      const y = pointer.clientY;
+      const delta = y < top + 52 ? -12 : y > bottom - 52 ? 12 : 0;
+      if (!delta) return;
+      const previous = scrollPane.scrollTop;
+      scrollPane.scrollTop += delta;
+      if (scrollPane.scrollTop === previous) return;
+      handlers.hover(hit(pointer), y);
+      frame = requestAnimationFrame(scroll);
+    }
+
+    function move(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return;
+      if (!image) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+        source.setPointerCapture(pointerId);
+        image = source.cloneNode(true) as HTMLDivElement;
+        for (const attr of ['data-testid', 'data-task-id', 'data-insert', 'data-movable']) image.removeAttribute(attr);
+        image.inert = true;
+        image.setAttribute('aria-hidden', 'true');
+        image.classList.add('kanban-drag-image');
+        image.style.width = `${rect.width}px`;
+        image.style.transformOrigin = `${offsetX}px ${offsetY}px`;
+        document.body.appendChild(image);
+        handlers.start();
+      }
+      pointer = e;
+      image.style.translate = `${e.clientX - offsetX}px ${e.clientY - offsetY}px`;
+      handlers.hover(hit(e), e.clientY);
+      if (scrollPane && !frame) frame = requestAnimationFrame(scroll);
     }
 
     function stop() {
-      document.removeEventListener('dragover', follow, true);
-      document.removeEventListener('drop', stop, true);
-      document.removeEventListener('dragend', stop, true);
-      window.removeEventListener('pagehide', stop);
-      image.remove();
+      cancelAnimationFrame(frame);
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', release);
+      document.removeEventListener('pointercancel', cancelPointer);
+      source.removeEventListener('lostpointercapture', cancelPointer);
+      document.removeEventListener('keydown', keydown);
+      window.removeEventListener('blur', cancel);
+      window.removeEventListener('pagehide', cancel);
+      if (source.hasPointerCapture(pointerId)) source.releasePointerCapture(pointerId);
+      image?.remove();
       cleanup.current = null;
     }
 
-    follow(event);
-    document.body.appendChild(image);
-    document.addEventListener('dragover', follow, true);
-    document.addEventListener('drop', stop, true);
-    document.addEventListener('dragend', stop, true);
-    window.addEventListener('pagehide', stop);
+    function cancel() {
+      stop();
+      if (image) handlers.finish(null, 0);
+    }
+    function cancelPointer(e: PointerEvent) {
+      if (e.pointerId === pointerId) cancel();
+    }
+    function keydown(e: KeyboardEvent) {
+      if (e.key === 'Escape') cancel();
+    }
+    function release(e: PointerEvent) {
+      if (e.pointerId !== pointerId) return;
+      stop();
+      if (!image) return;
+      // Suppress the click generated by this pointerup, but keep ordinary clicks.
+      const suppress = (click: MouseEvent) => {
+        click.preventDefault();
+        click.stopPropagation();
+      };
+      document.addEventListener('click', suppress, { capture: true, once: true });
+      window.setTimeout(() => document.removeEventListener('click', suppress, true), 0);
+      handlers.finish(hit(e), e.clientY);
+    }
+
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', release);
+    document.addEventListener('pointercancel', cancelPointer);
+    source.addEventListener('lostpointercapture', cancelPointer);
+    document.addEventListener('keydown', keydown);
+    window.addEventListener('blur', cancel);
+    window.addEventListener('pagehide', cancel);
     cleanup.current = stop;
   };
 }

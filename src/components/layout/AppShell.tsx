@@ -106,7 +106,7 @@ export function AppShell({
           onOpenCreateTask={onOpenCreateTask}
           onOpenTaskDetail={onOpenTaskDetail}
         />
-        <main className="relative flex-1 overflow-y-auto px-3 pb-24 pt-4 sm:px-5 lg:px-7 lg:pt-7 2xl:px-10">
+        <main className={`relative flex-1 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-7 lg:pt-7 2xl:px-10 ${location.pathname === '/drafts' ? 'pb-3' : 'pb-24'}`}>
           <div key={location.pathname} className="page-enter mx-auto w-full max-w-[1600px]">
             {isLoading ? <WorkspaceSkeleton label="กำลังโหลดพื้นที่ทำงาน…" /> :
               loadFailed ? <LoadError retry={retryLoad} /> : <Outlet />}

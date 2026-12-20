@@ -197,7 +197,6 @@ export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }
                 <span className="rail-section">พื้นที่ทำงาน</span>}
               {to.startsWith('/admin') && <span className="rail-section">การจัดการ</span>}
               <Link
-                reloadDocument={to === '/drafts'}
                 to={to}
                 onClick={onNavigate}
                 aria-label={label}
