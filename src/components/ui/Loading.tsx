@@ -35,3 +35,13 @@ export function WorkspaceSkeleton({ label }: { label: string }) {
     </div>
   );
 }
+
+export function LoadError({ retry }: { retry: () => void }) {
+  return (
+    <div role="alert" className="surface mx-auto mt-12 max-w-md space-y-4 p-8 text-center">
+      <h2 className="text-lg font-semibold">โหลดข้อมูลไม่สำเร็จ</h2>
+      <p className="text-sm text-slate-600">ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง</p>
+      <button type="button" className="btn-primary" onClick={retry}>ลองอีกครั้ง</button>
+    </div>
+  );
+}

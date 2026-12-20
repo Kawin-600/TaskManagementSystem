@@ -62,6 +62,30 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     await waitFor(() => expect(screen.getByTestId('location-display')).toHaveTextContent('/login'));
   });
 
+  it('retries a failed session without redirecting the signed-in user to login', async () => {
+    const repo = new LocalStorageRepository();
+    const auth = new LocalAuthService(repo);
+    await auth.loginAsDemoUser('u1');
+    vi.spyOn(auth, 'getSession').mockRejectedValueOnce(new Error('offline'));
+    render(<MemoryRouter><ToastProvider><AuthProvider authService={auth}>
+      <WorkspaceProvider repository={repo}><AppRoutes /></WorkspaceProvider>
+    </AuthProvider></ToastProvider></MemoryRouter>);
+    await userEvent.click(await screen.findByRole('button', { name: 'ลองอีกครั้ง' }));
+    expect(await screen.findByTestId('kpi-tasks')).toBeInTheDocument();
+  });
+
+  it('offers retry when workspace loading fails and restores the dashboard', async () => {
+    const repo = new LocalStorageRepository();
+    const auth = new LocalAuthService(new LocalStorageRepository());
+    await auth.loginAsDemoUser('u1');
+    vi.spyOn(repo, 'loadAll').mockRejectedValueOnce(new Error('offline'));
+    render(<MemoryRouter><ToastProvider><AuthProvider authService={auth}>
+      <WorkspaceProvider repository={repo}><AppRoutes /></WorkspaceProvider>
+    </AuthProvider></ToastProvider></MemoryRouter>);
+    await userEvent.click(await screen.findByRole('button', { name: 'ลองอีกครั้ง' }));
+    expect(await screen.findByTestId('kpi-tasks')).toBeInTheDocument();
+  });
+
   it('shows Contextual Sub-Panel only on /projects and /admin and allows collapsing/expanding', async () => {
     const user = userEvent.setup();
     const repo = new LocalStorageRepository(() => '2026-11-20');
@@ -83,7 +107,7 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     await waitFor(() => expect(screen.getByRole('navigation', { name: /เมนูหลัก/i })).toBeInTheDocument());
     expect(screen.queryByTestId('contextual-subpanel')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: /โปรเจค/i }));
+    await user.click(screen.getByRole('link', { name: 'โปรเจค' }));
     expect(await screen.findByTestId('contextual-subpanel')).toBeInTheDocument();
     expect(screen.getByText('โปรเจคของฉัน')).toBeInTheDocument();
 
@@ -92,6 +116,27 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
 
     await user.click(screen.getByRole('button', { name: /แสดงแผงย่อย/i }));
     expect(await screen.findByTestId('contextual-subpanel')).toBeInTheDocument();
+  });
+
+  it('toggles the rail via blank space and branding without intercepting search or account clicks', async () => {
+    const user = userEvent.setup();
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
+    renderApp(['/']);
+    const rail = await screen.findByRole('complementary', { name: 'แถบนำทางหลัก' });
+    const menu = within(rail);
+    await user.click(menu.getByRole('button', { name: 'TaskFlow Pro' }));
+    expect(rail).toHaveAttribute('data-compact', 'true');
+    await user.click(menu.getByRole('button', { name: 'ค้นหา' }));
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    expect(rail).toHaveAttribute('data-compact', 'true');
+    await user.click(rail.querySelector('.rail-scroll')!);
+    expect(rail).toHaveAttribute('data-compact', 'false');
+    await user.click(menu.getByRole('button', { name: 'บัญชีผู้ใช้' }));
+    expect(rail).toHaveAttribute('data-compact', 'false');
+    await user.click(rail);
+    expect(rail).toHaveAttribute('data-compact', 'true');
+    await user.click(menu.getByRole('button', { name: 'ขยายเมนูหลัก' }));
+    expect(rail).toHaveAttribute('data-compact', 'false');
   });
 
   it('keeps the main menu preference across navigation and reloads independently of the project panel', async () => {
@@ -162,6 +207,12 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(screen.queryByText(/ออกแบบวิจัยการตลาดประจำปี 2027/)).not.toBeInTheDocument();
 
     // Quick search must not expose Project 3 or its tasks
+    const toggleSearch = screen.getByRole('button', { name: 'ค้นหางานหรือโปรเจค' });
+    await user.click(toggleSearch);
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(toggleSearch).toHaveFocus();
+    expect(toggleSearch).toHaveAttribute('aria-expanded', 'false');
     const searchInput = screen.getByPlaceholderText(/ค้นหางานหรือโปรเจค/i);
     await user.type(searchInput, 'วิจัยการตลาด');
     expect(screen.queryByText(/ออกแบบวิจัยการตลาดประจำปี 2027/)).not.toBeInTheDocument();

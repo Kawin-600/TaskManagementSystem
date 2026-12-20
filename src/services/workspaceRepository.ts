@@ -1,5 +1,6 @@
 ﻿import { PROJECT_COLORS, STORAGE_KEYS } from '../config/appConfig';
 import { mongoRepository } from './mongoRepository';
+import { moduleKey, placeKanbanCard } from '../domain/kanban';
 import { getTodayStr } from '../domain/dates';
 import { compactPhases, getPhaseCount, getPhaseNumbers } from '../domain/roadmap';
 import type {
@@ -607,6 +608,11 @@ export class LocalStorageRepository implements WorkspaceRepository {
       dueDate: input.dueDate ?? existing.dueDate,
     };
 
+    if (updated.status !== existing.status || moduleKey(updated) !== moduleKey(existing)) {
+      delete updated.kanbanOrder;
+    }
+    if (input.kanbanPlacement) placeKanbanCard(snap.tasks, updated, input.kanbanPlacement);
+
     if (existing.milestoneId && updated.assigneeId !== existing.assigneeId) {
       const milestone = snap.milestones.find((item) => item.id === existing.milestoneId);
       const project = snap.projects.find((item) => item.id === existing.projectId);
@@ -714,6 +720,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
     if (!task || task.status !== 'in_progress') throw new Error('งานนี้ไม่ได้อยู่ในสถานะกำลังทำ');
     const comment = { id: generateId('c'), userId, text, createdAt: new Date().toISOString(), ...(image && { image }) };
     const updated: Task = { ...task, status: 'review', comments: [...task.comments, comment] };
+    delete updated.kanbanOrder;
     snap.tasks = snap.tasks.map((item) => item.id === taskId ? updated : item);
     this.writeSnapshot(snap);
     return updated;
@@ -726,6 +733,7 @@ export class LocalStorageRepository implements WorkspaceRepository {
     if (!reason.trim()) throw new Error('กรุณาระบุสิ่งที่ต้องแก้ไข');
     const comment = { id: generateId('c'), userId, text: `ส่งกลับแก้ไข\n${reason.trim()}`, createdAt: new Date().toISOString(), ...(image && { image }) };
     const updated: Task = { ...task, status: 'in_progress', comments: [...task.comments, comment] };
+    delete updated.kanbanOrder;
     snap.tasks = snap.tasks.map((item) => item.id === taskId ? updated : item);
     this.writeSnapshot(snap);
     return updated;

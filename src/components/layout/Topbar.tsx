@@ -1,5 +1,6 @@
+import { TaskAssistant } from './TaskAssistant';
 import { participatesInTask } from '../../domain/rbac';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -18,6 +19,7 @@ import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 
 interface TopbarProps {
+  searchInput: RefObject<HTMLInputElement>;
   hasSubPanelRoute: boolean;
   isSubPanelCollapsed: boolean;
   onExpandSubPanel: () => void;
@@ -27,6 +29,7 @@ interface TopbarProps {
 }
 
 export function Topbar({
+  searchInput,
   hasSubPanelRoute,
   isSubPanelCollapsed,
   onExpandSubPanel,
@@ -41,6 +44,11 @@ export function Topbar({
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [mobileSearch, setMobileSearch] = useState(false);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (mobileSearch) searchInput.current?.focus();
+  }, [mobileSearch, searchInput]);
   const searchRef = useRef<HTMLDivElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
 
@@ -48,8 +56,9 @@ export function Topbar({
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node) && !searchButton.current?.contains(e.target as Node)) {
         setSearchFocused(false);
+        setMobileSearch(false);
       }
       if (reviewRef.current && !reviewRef.current.contains(e.target as Node)) {
         setReviewOpen(false);
@@ -161,7 +170,7 @@ export function Topbar({
     : undefined;
 
   return (
-    <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 md:px-6">
+    <header className="relative z-20 flex h-16 shrink-0 lg:h-[4.5rem] items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 sm:gap-3 md:px-6">
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
@@ -199,9 +208,30 @@ export function Topbar({
 
       <div className="topbar-actions flex shrink-0 items-center gap-2 whitespace-nowrap sm:gap-3">
         {/* Quick Search */}
-        <div ref={searchRef} className="topbar-search relative hidden lg:block">
+        <button type="button" ref={searchButton} aria-label="ค้นหางานหรือโปรเจค" aria-expanded={mobileSearch}
+          className="grid h-10 w-10 place-items-center rounded-xl text-slate-600 hover:bg-slate-100 lg:hidden"
+          onClick={() => { setReviewOpen(false); setMobileSearch(!mobileSearch); }}>
+          <Search size={18} />
+        </button>
+        <div ref={searchRef} className={`topbar-search lg:relative lg:block ${mobileSearch ? 'max-lg:absolute max-lg:inset-x-3 max-lg:top-full' : 'hidden'}`}
+          onKeyDown={event => {
+            if (event.key === 'Escape') {
+              setQuery('');
+              setSearchFocused(false);
+              setMobileSearch(false);
+              if (mobileSearch) searchButton.current?.focus();
+            }
+          }}
+          onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== searchButton.current) {
+              setMobileSearch(false);
+              setSearchFocused(false);
+            }
+          }}>
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input
+            ref={searchInput}
+            aria-label="ค้นหางานหรือโปรเจค"
             type="search"
             value={query}
             onFocus={() => setSearchFocused(true)}
@@ -214,11 +244,11 @@ export function Topbar({
           />
 
           {searchFocused && query.trim() && (
-            <div className="absolute right-0 top-11 z-50 w-80 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="absolute right-0 top-11 z-50 w-full lg:w-80 animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
               {searchResults.projects.length === 0 && searchResults.tasks.length === 0 ? (
-                <p className="p-4 text-center text-xs text-slate-400">ไม่พบงานหรือโปรเจคที่ตรงกัน</p>
+                <p className="p-4 text-center text-sm text-slate-600">ไม่พบงานหรือโปรเจคที่ตรงกัน</p>
               ) : (
-                <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto p-2">
+                <div className="max-h-[min(20rem,55dvh)] divide-y divide-slate-100 overflow-y-auto p-2">
                   {searchResults.projects.length > 0 && (
                     <div className="pb-1.5">
                       <p className="px-2 py-1 text-[10px] font-bold uppercase text-slate-400">
@@ -231,6 +261,7 @@ export function Topbar({
                           onClick={() => {
                             setQuery('');
                             setSearchFocused(false);
+                            setMobileSearch(false);
                             navigate(`/projects/${p.id}`);
                           }}
                           className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -255,6 +286,7 @@ export function Topbar({
                             onClick={() => {
                               setQuery('');
                               setSearchFocused(false);
+                              setMobileSearch(false);
                               onOpenTaskDetail(t.id);
                             }}
                             className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-slate-100"
@@ -274,6 +306,8 @@ export function Topbar({
           )}
         </div>
 
+        <TaskAssistant key={currentUser.id} userId={currentUser.id} onOpenTaskDetail={onOpenTaskDetail} />
+
         {/* Attention Indicator Pill */}
         {isManager ? (
           <div ref={reviewRef} className="sm:relative">
@@ -287,7 +321,7 @@ export function Topbar({
               }`}
             >
               <Clock className="h-3.5 w-3.5" />
-              <span>รอตรวจ {reviewTasks.length}</span>
+              <span><span className="max-sm:sr-only">รอตรวจ </span>{reviewTasks.length}</span>
             </button>
 
             {reviewOpen && (
@@ -347,7 +381,7 @@ export function Topbar({
               className="flex min-h-10 items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
             >
               <AlertTriangle className="h-3.5 w-3.5" />
-              <span>เลยกำหนด {myOverdueCount}</span>
+              <span><span className="max-sm:sr-only">เลยกำหนด </span>{myOverdueCount}</span>
             </button>
           )
         )}
@@ -362,6 +396,7 @@ export function Topbar({
         {canCreateTask(currentUser) && (
           <button
             type="button"
+            aria-label="สร้างงาน"
             disabled={visibleProjects.length === 0}
             onClick={() => onOpenCreateTask({ projectId: currentProjectId })}
             className="btn-primary px-3 sm:px-4"

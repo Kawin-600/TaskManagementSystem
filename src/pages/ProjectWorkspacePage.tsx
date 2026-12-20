@@ -133,16 +133,16 @@ export function ProjectWorkspacePage({
               </button>
             )}
 
-            {canAddTask && (
+            {canAddTask && activeTab === 'assign' && (
               <button
                 type="button"
                 onClick={() =>
-                  onOpenCreateTask({ projectId: project.id, unassigned: activeTab === 'assign' })
+                  onOpenCreateTask({ projectId: project.id, unassigned: true })
                 }
                 className="btn-primary px-3.5 text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>เพิ่มงานในโปรเจคนี้</span>
+                <span>เพิ่มงานที่ยังไม่มอบหมาย</span>
               </button>
             )}
           </div>
@@ -150,11 +150,12 @@ export function ProjectWorkspacePage({
 
         {/* Tab Switcher + Local Month Nav */}
         <div className="relative mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 sm:pl-2">
-          <div className="view-tabs max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+          <div className="view-tabs max-sm:grid max-sm:w-full max-sm:grid-cols-3">
             {tabs.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
+                aria-pressed={activeTab === id}
                 onClick={() => setActiveTab(id)}
                 className={`view-tab max-sm:px-1 max-sm:text-xs ${
                   activeTab === id
@@ -162,8 +163,9 @@ export function ProjectWorkspacePage({
                     : 'view-tab-idle'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
+                <Icon className="hidden h-3.5 w-3.5 sm:block" />
+                <span className="max-sm:sr-only">{label}</span>
+                <span aria-hidden="true" className="sm:hidden">{label.split(' ')[0]}</span>
               </button>
             ))}
           </div>

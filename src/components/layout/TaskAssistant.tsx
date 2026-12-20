@@ -30,6 +30,15 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
     if (history) history.scrollTop = history.scrollHeight;
   }, [messages, open, pendingQuestion]);
 
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (!toggleRef.current?.parentElement?.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [open]);
+
   function close() {
     setOpen(false);
     toggleRef.current?.focus();
@@ -81,13 +90,13 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-30 sm:bottom-6 sm:right-6">
+    <div className="whitespace-normal">
       {open && (
         <section
           id="task-assistant"
           aria-labelledby="task-assistant-title"
           onKeyDown={(event) => { if (event.key === 'Escape') close(); }}
-          className="absolute bottom-16 right-0 flex h-[32rem] max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] origin-bottom-right animate-scale-in flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 sm:w-96"
+          className="absolute right-4 top-full z-40 mt-2 flex h-[32rem] max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] origin-top-right animate-scale-in flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 sm:w-96"
         >
           <header className="relative flex items-center justify-between bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-500 px-4 py-3.5 text-white">
             <h2 id="task-assistant-title" className="flex items-center gap-2 text-sm font-bold tracking-tight text-white">Aimian · ผู้ช่วยจัดการงาน</h2>
@@ -159,9 +168,10 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
       )}
       <button ref={toggleRef} type="button" aria-expanded={open} aria-controls={open ? 'task-assistant' : undefined}
         onClick={() => open ? close() : setOpen(true)}
-        className="assistant-launcher flex items-center gap-2 rounded-full bg-indigo-600 p-3 text-sm font-semibold text-white shadow-lg ring-2 ring-white transition-colors hover:bg-indigo-700 sm:px-5">
+        title="ผู้ช่วยงาน"
+        className="assistant-launcher grid h-10 w-10 place-items-center rounded-xl text-slate-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 aria-expanded:bg-indigo-50">
         <MessageCircle className="h-5 w-5" />
-        <span className="max-sm:sr-only">ผู้ช่วยงาน</span>
+        <span className="sr-only">ผู้ช่วยงาน</span>
       </button>
     </div>
   );

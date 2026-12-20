@@ -1,12 +1,12 @@
 import { participatesInTask } from '../../domain/rbac';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ListChecks,
   ClipboardList,
   Layers,
-  ChevronLeft,
-  ChevronRight,
+  PanelLeft,
+  Search,
   ChevronsUpDown,
   X,
   LayoutDashboard,
@@ -36,11 +36,12 @@ function readPreference() {
 
 interface IconRailProps {
   hasSubPanel?: boolean;
+  onSearch?: () => void;
   onNavigate?: () => void;
   children?: ReactNode;
 }
 
-export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRailProps) {
+export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }: IconRailProps) {
   const { currentUser, logout } = useAuth();
   const { visibleTasks } = useWorkspace();
   const location = useLocation();
@@ -79,6 +80,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
     (t) => participatesInTask(t, currentUser.id) && t.status !== 'completed',
   ).length;
 
+  const hasDrafts = currentUser.role === 'admin' || currentUser.role === 'supervisor';
   const navItems = [
     { to: '/', label: 'แดชบอร์ด', Icon: LayoutDashboard, match: (p: string) => p === '/' },
     { to: '/checklist', label: 'Checklist', Icon: ListChecks, match: (p: string) => p === '/checklist' },
@@ -109,7 +111,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
     },
   ];
 
-  if (['admin', 'supervisor'].includes(currentUser.role)) {
+  if (hasDrafts) {
     navItems.splice(3, 0, {
       to: '/drafts',
       label: 'โครงการรอตรวจ',
@@ -137,14 +139,24 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
       aria-label="แถบนำทางหลัก"
       className="app-rail"
       data-compact={compact}
+      onClick={event => {
+        // Only the rail's own empty space toggles, never a link, menu or popover.
+        if (mobile || !(event.target instanceof HTMLElement)) return;
+        if (event.target.matches('.app-rail, .rail-header, .rail-scroll, nav, .rail-section, .rail-footer')) toggleRail();
+      }}
     >
       <div className="rail-header">
-        <Link to="/" onClick={onNavigate} aria-label="TaskFlow Pro" className="rail-brand">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-500">
-            <Layers size={22} />
-          </span>
-          <span className="rail-text">TaskFlow Pro</span>
-        </Link>
+        {mobile ? (
+          <Link to="/" onClick={onNavigate} className="rail-brand">TaskFlow Pro</Link>
+        ) : !compact && (
+          <>
+            <button type="button" className="rail-brand" aria-label="TaskFlow Pro" onClick={toggleRail}
+              aria-controls="primary-navigation" aria-expanded="true">TaskFlow Pro</button>
+            <button type="button" aria-label="ค้นหา" title="ค้นหา" className="rail-search" onClick={onSearch}>
+              <Search size={18} />
+            </button>
+          </>
+        )}
         {mobile ? (
           <button type="button" aria-label="ปิดเมนู" onClick={onNavigate}
             className="ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-200 hover:bg-white/10">
@@ -155,12 +167,13 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
             type="button"
             className="rail-toggle"
             aria-label={toggleLabel}
-            title={toggleLabel}
             aria-controls="primary-navigation"
             aria-expanded={!compact}
             onClick={toggleRail}
           >
-            {compact ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
+            {compact && <Layers size={21} className="rail-mark" />}
+            <PanelLeft size={19} className="rail-panel-icon" />
+            <span className="rail-tip" aria-hidden="true">{toggleLabel}</span>
           </button>
         )}
       </div>
@@ -174,21 +187,30 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
       >
         <nav aria-label="เมนูหลัก" id={mobile ? undefined : 'primary-navigation'}>
           {navItems.map(({ to, label, Icon, badge, match }) => (
-            <Link
-              key={to}
-              reloadDocument={to === '/drafts'}
-              to={to}
-              onClick={onNavigate}
-              aria-label={label}
-              aria-current={match(location.pathname) ? 'page' : undefined}
-              className="rail-item"
-            >
-              <Icon size={20} strokeWidth={1.8} className="shrink-0" />
-              <span className="rail-label">{label}</span>
-              {badge !== undefined && badge > 0 && (
-                <span className="rail-count">{badge > 99 ? '99+' : badge}</span>
+            <Fragment key={to}>
+              {compact && to === '/checklist' && (
+                <button type="button" className="rail-item" aria-label="ค้นหา" onClick={onSearch}>
+                  <Search size={18} /><span className="rail-label">ค้นหา</span>
+                </button>
               )}
-            </Link>
+              {(to === '/drafts' || (to === '/projects' && !hasDrafts)) &&
+                <span className="rail-section">พื้นที่ทำงาน</span>}
+              {to.startsWith('/admin') && <span className="rail-section">การจัดการ</span>}
+              <Link
+                reloadDocument={to === '/drafts'}
+                to={to}
+                onClick={onNavigate}
+                aria-label={label}
+                aria-current={match(location.pathname) ? 'page' : undefined}
+                className="rail-item"
+              >
+                <Icon size={18} strokeWidth={1.7} className="shrink-0" />
+                <span className="rail-label">{label}</span>
+                {badge !== undefined && badge > 0 && (
+                  <span className="rail-count">{badge > 99 ? '99+' : badge}</span>
+                )}
+              </Link>
+            </Fragment>
           ))}
         </nav>
         {children}
@@ -220,9 +242,9 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
           <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
           <span className="rail-text min-w-0 flex-1 text-left">
             <span className="block truncate text-sm font-medium">{currentUser.name}</span>
-            <span className="block truncate text-xs text-slate-300">{getThaiRoleName(currentUser.role)}</span>
+            <span className="block truncate text-xs text-slate-400">{getThaiRoleName(currentUser.role)}</span>
           </span>
-          <ChevronsUpDown size={16} className="rail-text shrink-0 text-slate-300" />
+          <ChevronsUpDown size={16} className="rail-text shrink-0 text-slate-400" />
         </button>
 
         {accountOpen && (

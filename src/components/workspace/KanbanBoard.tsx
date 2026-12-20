@@ -17,7 +17,8 @@ import { formatThaiDateShort, getTodayStr, isTaskOverdue } from '../../domain/da
 import { canApproveOrRejectTask, canEditTask, validateTaskStatusTransition } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
-import type { Project, Task, TaskStatus } from '../../types/models';
+import { moduleKey } from '../../domain/kanban';
+import type { KanbanPlacement, Project, Task, TaskStatus } from '../../types/models';
 import { AvatarCircle, PriorityBadge } from '../ui/Badges';
 import { TaskModuleGroups } from './TaskModuleGroups';
 import { useKanbanDragPreview } from './useKanbanDragPreview';
@@ -80,58 +81,81 @@ const COLUMNS: Array<{
   },
 ];
 
+// Hit-test the whole group, including the gaps between cards.
+function insertionAt(event: DragEvent<HTMLDivElement>, moving: Task): KanbanPlacement | undefined {
+  const target = event.target as HTMLElement;
+  const section = target.closest<HTMLElement>('[data-module]');
+  if (!section || section.dataset.module !== moduleKey(moving)) return;
+  const hovered = target.closest<HTMLElement>('[data-task-id]');
+  if (hovered) {
+    const anchorId = hovered.dataset.taskId!;
+    if (anchorId === moving.id) return;
+    const rect = hovered.getBoundingClientRect();
+    return { anchorId, edge: event.clientY > rect.top + rect.height / 2 ? 'after' : 'before' };
+  }
+  let last: string | undefined;
+  for (const card of section.querySelectorAll<HTMLElement>('[data-task-id]')) {
+    const anchorId = card.dataset.taskId!;
+    if (anchorId === moving.id) continue;
+    if (event.clientY <= card.getBoundingClientRect().top) return { anchorId, edge: 'before' };
+    last = anchorId;
+  }
+  return last ? { anchorId: last, edge: 'after' } : undefined;
+}
+
 export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
   const { currentUser } = useAuth();
   const { users, moveTaskStatus, approveTask } = useWorkspace();
-  const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
+  const startPreview = useKanbanDragPreview();
+  const [target, setTarget] = useState<{ status: TaskStatus; placement?: KanbanPlacement } | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
-  const preview = useKanbanDragPreview();
 
   if (!currentUser) return null;
   const todayStr = getTodayStr();
   const draggedTask = draggedTaskId ? tasks.find(task => task.id === draggedTaskId) : undefined;
 
-  const handleDragStart = (e: DragEvent<HTMLDivElement>, taskId: string) => {
-    preview.start(e);
-    setDraggedTaskId(taskId);
-    e.dataTransfer?.setData('text/plain', taskId);
+  const handleDragStart = (e: DragEvent<HTMLDivElement>, task: Task) => {
+    startPreview(e);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    setDraggedTaskId(task.id);
+    e.dataTransfer?.setData('text/plain', task.id);
   };
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>, status: TaskStatus) => {
-    if (currentUser.role === 'executive') return;
+    if (!draggedTask || currentUser.role === 'executive') return;
     e.preventDefault();
-    setDragOverCol(status);
+    const placement = insertionAt(e, draggedTask);
+    if (target?.status !== status || target.placement?.anchorId !== placement?.anchorId ||
+        target.placement?.edge !== placement?.edge) {
+      setTarget({ status, placement });
+    }
   };
 
   const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
     if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-    setDragOverCol(null);
+    setTarget(null);
   };
 
   const handleDrop = async (e: DragEvent<HTMLDivElement>, newStatus: TaskStatus) => {
     e.preventDefault();
-    setDragOverCol(null);
-    const id = draggedTaskId || e.dataTransfer?.getData('text/plain');
+    setTarget(null);
     setDraggedTaskId(null);
-    if (!id || currentUser.role === 'executive') return;
-    if (tasks.find((task) => task.id === id)?.status === 'review' && newStatus === 'in_progress') {
-      preview.end();
+    if (!draggedTask || currentUser.role === 'executive') return;
+    const { id, status } = draggedTask;
+    const placement = insertionAt(e, draggedTask);
+    if (status === newStatus && !placement) return;
+    if (status === 'review' && newStatus === 'in_progress') {
       onTaskClick(id);
       return;
     }
-    const land = preview.drop(id);
-    try {
-      await moveTaskStatus(id, newStatus);
-    } finally {
-      land?.();
-    }
+    await moveTaskStatus(id, newStatus, placement);
   };
 
   return (
     <div className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-4">
       {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle, accent, tint, chip }) => {
         const colTasks = tasks.filter((t) => t.status === id);
-        const isOver = draggedTask && draggedTask.status !== id && dragOverCol === id;
+        const isOver = draggedTask && target?.status === id && (draggedTask.status !== id || target.placement !== undefined);
         const blocked = isOver && !validateTaskStatusTransition(currentUser, draggedTask, id, project).allowed;
         const opensDetail = draggedTask?.status === 'review' && id === 'in_progress';
 
@@ -168,11 +192,11 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
 
             <div className="flex-1 space-y-2.5">
               {colTasks.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 py-10 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 py-10 text-center text-sm text-slate-600">
                   ไม่มีงานในสถานะนี้
                 </div>
               ) : (
-                <TaskModuleGroups tasks={colTasks} progressTasks={tasks} renderTask={(task) => {
+                <TaskModuleGroups kanban tasks={colTasks} progressTasks={tasks} renderTask={(task) => {
                   const assignee = users.find((u) => u.id === task.assigneeId);
                   const overdue = isTaskOverdue(task, todayStr);
                   const draggable = currentUser.role !== 'executive' && canEditTask(currentUser, task, project);
@@ -182,29 +206,33 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                   return (
                     <div
                       key={task.id}
-                      ref={preview.landingId === task.id ? preview.destination : undefined}
                       data-testid={`kanban-card-${task.id}`}
+                      data-task-id={task.id}
+                      data-insert={isOver && !blocked && !opensDetail && target.placement?.anchorId === task.id
+                        ? target.placement.edge : undefined}
                       draggable={draggable}
                       onDragStart={(e) => {
                         if (!draggable) {
                           e.preventDefault();
                           return;
                         }
-                        handleDragStart(e, task.id);
+                        handleDragStart(e, task);
                       }}
                       onDragEnd={() => {
-                        preview.end();
                         setDraggedTaskId(null);
-                        setDragOverCol(null);
+                        setTarget(null);
                       }}
                       onClick={() => onTaskClick(task.id)}
-                      className={`kanban-card group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm hover:border-indigo-300 hover:bg-indigo-50/40 ${draggedTaskId === task.id ? 'is-dragging' : ''} ${
+                      className={`kanban-card group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm hover:border-indigo-300 hover:bg-indigo-50 ${draggedTaskId === task.id ? 'is-dragging' : ''} ${
                         draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
                       }`}
                     >
                       <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                        <h5 className="min-w-0 grow basis-32 break-words text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
-                          {task.title}
+                        <h5 className="min-w-0 grow basis-32 text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
+                          <button type="button" className="w-full text-left [overflow-wrap:anywhere]"
+                            onClick={event => { event.stopPropagation(); onTaskClick(task.id); }}>
+                            {task.title}
+                          </button>
                         </h5>
                         <span className="shrink-0"><PriorityBadge priority={task.priority} /></span>
                       </div>
@@ -289,7 +317,7 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
                             </span>
                           )}
                           {draggable && (
-                            <span title="ลากการ์ดเพื่อเปลี่ยนสถานะ" className="text-slate-400 group-hover:text-indigo-600">
+                            <span title="ลากเพื่อเรียงใน Module หรือเปลี่ยนสถานะ" className="text-slate-400 group-hover:text-indigo-600">
                               <GripVertical aria-hidden="true" size={16} />
                             </span>
                           )}

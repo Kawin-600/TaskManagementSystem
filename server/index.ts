@@ -123,7 +123,9 @@ app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) =
   if (!methods.has(method) || !Array.isArray(req.body?.args)) { res.status(400).json({ error: 'Invalid request' }); return; }
   void respondWorkspace(
     runWorkspaceMethod(runWorkspace, method, req.body.args).then((result) => {
-      syncWebToSheet(method, result);
+      const patch = req.body.args[1];
+      const onlyReordered = method === 'updateTask' && patch?.kanbanPlacement && Object.keys(patch).length === 1;
+      if (!onlyReordered) syncWebToSheet(method, result);
       return result;
     }),
     res,

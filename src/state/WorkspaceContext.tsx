@@ -30,6 +30,7 @@ import {
 } from '../domain/rbac';
 import { defaultRepository, type WorkspaceRepository } from '../services/workspaceRepository';
 import type {
+  KanbanPlacement,
   CreateMilestoneInput,
   Milestone,
   UpdateMilestoneInput,
@@ -69,6 +70,8 @@ interface WorkspaceContextValue {
   visibleMilestones: Milestone[];
   visibleTeamUsers: User[];
   isLoading: boolean;
+  loadFailed: boolean;
+  retryLoad: () => void;
   createProject: (input: CreateProjectInput) => Promise<Project | null>;
   updateProject: (projectId: string, input: UpdateProjectInput) => Promise<Project | null>;
   updateProjectMembers: (projectId: string, memberIds: string[]) => Promise<boolean>;
@@ -77,7 +80,7 @@ interface WorkspaceContextValue {
   updateExcelAlias: (alias: string) => Promise<boolean>;
   createTask: (input: CreateTaskInput) => Promise<Task | null>;
   updateTask: (taskId: string, input: UpdateTaskInput) => Promise<Task | null>;
-  moveTaskStatus: (taskId: string, newStatus: TaskStatus) => Promise<boolean>;
+  moveTaskStatus: (taskId: string, newStatus: TaskStatus, placement?: KanbanPlacement) => Promise<boolean>;
   approveTask: (taskId: string) => Promise<boolean>;
   rejectTask: (taskId: string, reason?: string, image?: string) => Promise<boolean>;
   deleteTask: (taskId: string) => Promise<boolean>;
@@ -139,6 +142,8 @@ export function WorkspaceProvider({
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   const notifyTask = useCallback(async (task: Task, ...events: TaskNotificationEvent[]) => {
@@ -220,6 +225,7 @@ export function WorkspaceProvider({
       })
       .catch((err) => {
         if (!active) return;
+        setLoadFailed(true);
         showToast(formatRepoError(err, 'ไม่สามารถโหลดข้อมูลระบบได้'), 'error');
       })
       .finally(() => {
@@ -228,11 +234,11 @@ export function WorkspaceProvider({
     return () => {
       active = false;
     };
-  }, [repository, showToast, readVersion]);
+  }, [repository, showToast, readVersion, attempt]);
 
   // Follow changes saved elsewhere: check the version every 15 s while visible, and when the page is looked at again.
   useEffect(() => {
-    if (isLoading) return;
+    if (isLoading || loadFailed) return;
     let active = true;
     let stopped = endpointMissing.current;
     let pending = false;
@@ -267,7 +273,7 @@ export function WorkspaceProvider({
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
     };
-  }, [isLoading, fetchVersion, reload]);
+  }, [isLoading, loadFailed, fetchVersion, reload]);
 
   const visibleProjects = useMemo(
     () => (currentUser ? getVisibleProjects(currentUser, projects) : []),
@@ -518,11 +524,12 @@ export function WorkspaceProvider({
   );
 
   const moveTaskStatus = useCallback(
-    async (taskId: string, newStatus: TaskStatus): Promise<boolean> => {
+    async (taskId: string, newStatus: TaskStatus, placement?: KanbanPlacement): Promise<boolean> => {
       const task = tasks.find((t) => t.id === taskId);
       const project = projects.find((p) => p.id === task?.projectId);
       if (!currentUser || !task || !project) return false;
-      if (task.status === newStatus) return true;
+      const statusChanged = task.status !== newStatus;
+      if (!statusChanged && !placement) return true;
       if (task.status === 'review' && newStatus === 'in_progress') {
         showToast('กรุณาเปิดงานและระบุสิ่งที่ต้องแก้ไขก่อนส่งกลับ', 'warning');
         return false;
@@ -538,13 +545,17 @@ export function WorkspaceProvider({
       }
 
       try {
-        await repository.updateTask(taskId, { status: newStatus });
+        await repository.updateTask(taskId, {
+          ...(statusChanged && { status: newStatus }),
+          ...(placement && { kanbanPlacement: placement }),
+        });
         await reload();
+        if (!statusChanged) return true;
         showToast(`อัปเดตสถานะงานเป็น: ${getThaiStatusName(newStatus)}`, 'success');
         notifyTask(task, newStatus);
         return true;
       } catch (err) {
-        showToast(formatRepoError(err, 'เปลี่ยนสถานะงานไม่สำเร็จ'), 'error');
+        showToast(formatRepoError(err, statusChanged ? 'เปลี่ยนสถานะงานไม่สำเร็จ' : 'เรียงการ์ดไม่สำเร็จ'), 'error');
         return false;
       }
     },
@@ -828,6 +839,12 @@ export function WorkspaceProvider({
         visibleMilestones,
         visibleTeamUsers,
         isLoading,
+        loadFailed,
+        retryLoad: () => {
+          setIsLoading(true);
+          setLoadFailed(false);
+          setAttempt(value => value + 1);
+        },
         createProject,
         updateProject,
         updateProjectMembers,

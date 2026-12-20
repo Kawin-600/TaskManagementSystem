@@ -3,10 +3,11 @@ import { Outlet, useLocation } from 'react-router-dom';
 import './navigation.css';
 import { canManageUsers } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
+import { useWorkspace } from '../../state/WorkspaceContext';
+import { LoadError, WorkspaceSkeleton } from '../ui/Loading';
 import { IconRail } from './IconRail';
 import { ContextualSubPanel } from './ContextualSubPanel';
 import { Topbar } from './Topbar';
-import { TaskAssistant } from './TaskAssistant';
 import { WelcomeModal } from '../onboarding/WelcomeModal';
 
 interface AppShellProps {
@@ -21,10 +22,12 @@ export function AppShell({
   onOpenCreateProject,
 }: AppShellProps) {
   const { currentUser } = useAuth();
+  const { loadFailed, isLoading, retryLoad } = useWorkspace();
   const location = useLocation();
   const [subPanelCollapsed, setSubPanelCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
+  const searchInput = useRef<HTMLInputElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const closeDrawer = () => setMobileDrawerOpen(false);
 
@@ -55,7 +58,7 @@ export function AppShell({
     <div className="flex h-dvh overflow-hidden">
       {/* Desktop Dual-Rail */}
       <div className="hidden h-full shrink-0 lg:flex">
-        <IconRail hasSubPanel={subPanelMode !== null} />
+        <IconRail onSearch={() => searchInput.current?.focus()} hasSubPanel={subPanelMode !== null} />
         {subPanelMode && !subPanelCollapsed && (
           <ContextualSubPanel
             mode={subPanelMode}
@@ -95,6 +98,7 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="workspace-pane flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar
+          searchInput={searchInput}
           hasSubPanelRoute={subPanelMode !== null}
           isSubPanelCollapsed={subPanelCollapsed}
           onExpandSubPanel={() => setSubPanelCollapsed(false)}
@@ -102,17 +106,15 @@ export function AppShell({
           onOpenCreateTask={onOpenCreateTask}
           onOpenTaskDetail={onOpenTaskDetail}
         />
-        <main className="relative flex-1 overflow-y-auto px-3 pb-24 pt-4 sm:px-5 lg:px-6 lg:pt-6 2xl:px-8">
+        <main className="relative flex-1 overflow-y-auto px-3 pb-24 pt-4 sm:px-5 lg:px-7 lg:pt-7 2xl:px-10">
           <div key={location.pathname} className="page-enter mx-auto w-full max-w-[1600px]">
-            <Outlet />
+            {isLoading ? <WorkspaceSkeleton label="กำลังโหลดพื้นที่ทำงาน…" /> :
+              loadFailed ? <LoadError retry={retryLoad} /> : <Outlet />}
           </div>
         </main>
       </div>
-      {currentUser && (
-        <>
-          <TaskAssistant key={currentUser.id} userId={currentUser.id} onOpenTaskDetail={onOpenTaskDetail} />
-          <WelcomeModal key={`welcome-${currentUser.id}`} user={currentUser} />
-        </>
+      {currentUser && !loadFailed && !isLoading && (
+        <WelcomeModal key={`welcome-${currentUser.id}`} user={currentUser} />
       )}
     </div>
   );

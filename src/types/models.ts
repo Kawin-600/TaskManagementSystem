@@ -33,7 +33,13 @@ export interface TaskComment {
   image?: string;
 }
 
+export interface KanbanPlacement {
+  anchorId: string;
+  edge: 'before' | 'after';
+}
+
 export interface Task {
+  kanbanOrder?: number;
   id: string;
   projectId: string;
   milestoneId?: string;
@@ -68,6 +74,7 @@ export interface CreateTaskInput {
 }
 
 export interface UpdateTaskInput {
+  kanbanPlacement?: KanbanPlacement;
   milestoneId?: string | null;
   title?: string;
   module?: string;

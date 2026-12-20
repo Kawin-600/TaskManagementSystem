@@ -4,12 +4,13 @@
 
 @layer base {
   html {
+    --surface-shadow: 0 2px 4px rgb(15 23 42 / 0.025), 0 10px 30px -14px rgb(30 41 59 / 0.14);
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     font-family: 'Prompt', 'Sarabun', system-ui, sans-serif;
-    background-color: #f4f6fb;
+    background-color: #f7f8fb;
     text-rendering: optimizeLegibility;
   }
 
@@ -57,7 +58,7 @@
 @layer components {
   /* Page entrance used by every routed page. */
   .page-enter {
-    @apply animate-fade-up;
+    @apply motion-safe:animate-fade-up;
   }
 
   .page-hero {
@@ -74,7 +75,8 @@
 
   /* Card surface */
   .surface {
-    @apply rounded-2xl border border-slate-200 bg-white shadow-sm;
+    @apply rounded-2xl border border-slate-200/80 bg-white;
+    box-shadow: var(--surface-shadow);
   }
   .surface-hover {
     @apply transition-colors hover:border-indigo-300;
@@ -90,14 +92,14 @@
   }
 
   .empty-state {
-    @apply flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-10 text-center text-sm text-slate-600;
+    @apply flex flex-col items-center justify-center gap-2 rounded-2xl bg-slate-50/70 px-4 py-10 text-center text-sm text-slate-600;
   }
 
   .btn-primary {
-    @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-secondary {
-    @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50/60 hover:text-indigo-800 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .view-tabs {
@@ -147,14 +149,14 @@
   transition: transform 160ms ease-out, box-shadow 160ms, border-color 160ms, background-color 160ms, opacity 150ms;
 }
 
-.kanban-card:is(.is-dragging, [data-drop-pending]) {
+.kanban-card.is-dragging {
   border: 1px dashed #6366f1;
   background-color: #eef2ff;
   box-shadow: none;
 }
 
-.kanban-card:is(.is-dragging, [data-drop-pending]) > * {
-  opacity: 0.35;
+.kanban-card.is-dragging > * {
+  visibility: hidden;
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -164,34 +166,37 @@
   }
 }
 
-.kanban-preview {
+@media (prefers-reduced-motion: no-preference) {
+  .kanban-drag-image { transform: rotate(-2deg) scale(1.04); }
+}
+
+.kanban-card.kanban-drag-image {
   position: fixed;
   inset: 0 auto auto 0;
-  z-index: 45;
+  z-index: 60;
   pointer-events: none;
+  opacity: 1;
+  will-change: translate;
   margin: 0;
+  transition: none;
+  background: white;
   border-color: #818cf8;
-  box-shadow: 0 22px 36px -10px rgb(30 41 100 / 0.3), 0 6px 12px rgb(30 41 100 / 0.12);
-  animation: kanban-lift 180ms cubic-bezier(.2,.8,.3,1.3) both;
-  will-change: translate, transform;
+  box-shadow: 0 10px 24px rgb(30 41 59 / 0.18);
 }
 
-@keyframes kanban-lift {
-  from { transform: none; }
-  to { transform: translateY(-7px) rotate(-2deg) scale(1.035); }
+.kanban-card[data-insert] { position: relative; }
+.kanban-card[data-insert]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset-inline: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: #4f46e5;
+  box-shadow: 0 0 0 2px white;
 }
-
-/* Let go of the floating copy even when the server is slow. */
-.kanban-preview.is-released {
-  animation: kanban-release 900ms ease-out forwards;
-}
-
-@keyframes kanban-release {
-  from { transform: translateY(-7px) rotate(-2deg) scale(1.035); }
-  25% { transform: none; }
-  55% { opacity: 1; }
-  to { opacity: 0; }
-}
+.kanban-card[data-insert='before']::after { top: -6px; }
+.kanban-card[data-insert='after']::after { bottom: -6px; }
 
 .kanban-col.drag-over,
 .kanban-col.drag-blocked {

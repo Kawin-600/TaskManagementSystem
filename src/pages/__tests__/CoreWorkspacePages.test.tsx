@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -46,17 +46,23 @@ describe('Core Workspace Pages', () => {
     localStorage.clear();
   });
 
-  it('DashboardPage renders Member-Scoped KPI cards, My Tasks, Review/Overdue, and triggers onOpenTaskDetail', async () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('Dashboard separates personal totals from team approvals and opens the approval', async () => {
     const user = userEvent.setup();
     const onOpenTaskDetail = vi.fn();
 
-    // Supervisor u2 sees p1 (5 tasks) & p2 (3 tasks) = 2 projects, 8 tasks, 1 review (t104), 1 overdue (t102)
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T10:00:00'));
+    // Supervisor u2 owns t202. The overdue t102 belongs to u3, and t104 awaits approval.
     await mountWithUser('u2', ['/'], <DashboardPage onOpenTaskDetail={onOpenTaskDetail} />);
 
     expect(await screen.findByTestId('kpi-projects')).toHaveTextContent('2');
-    expect(screen.getByTestId('kpi-tasks')).toHaveTextContent('8');
+    expect(screen.getByTestId('kpi-tasks')).toHaveTextContent('1');
     expect(screen.getByTestId('kpi-review')).toHaveTextContent('1');
-    expect(screen.getByTestId('kpi-overdue')).toHaveTextContent('1');
+    expect(screen.getByTestId('kpi-overdue')).toHaveTextContent('0');
+    expect(screen.getByRole('button', { name: 'รอดำเนินการ (1)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'กำลังทำ (0)' })).toBeInTheDocument();
     expect(screen.queryByText(/ออกแบบวิจัยการตลาดประจำปี 2027/)).not.toBeInTheDocument();
 
     await user.click(screen.getByText(/ทดสอบการเชื่อมต่อ Payment Gateway/));
@@ -103,6 +109,42 @@ describe('Core Workspace Pages', () => {
     expect(await screen.findByRole('button', { name: /สร้างโปรเจคใหม่/i })).toBeInTheDocument();
   });
 
+  it('inserts a card between two cards across columns and reorders within the same module', async () => {
+    const { repo } = await mountWithUser('u1', ['/projects/p1'], (
+      <Routes>
+        <Route path="/projects/:projectId" element={
+          <ProjectWorkspacePage onOpenCreateTask={vi.fn()} onOpenTaskDetail={vi.fn()}
+            onOpenEditProject={vi.fn()} onOpenMembers={vi.fn()} />
+        } />
+      </Routes>
+    ));
+    const column = await screen.findByTestId('kanban-col-in_progress');
+    expect(within(column).getByText('ไม่ได้ระบุ Module')).toBeInTheDocument();
+    const order = () => Array.from(column.querySelectorAll<HTMLElement>('[data-task-id]'), card => card.dataset.taskId);
+    const card = (id: string) => screen.getByTestId('kanban-card-' + id);
+    const drag = (id: string, before: string) => {
+      fireEvent.dragStart(card(id), { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn() } });
+      fireEvent.dragOver(card(before));
+      expect(card(before)).toHaveAttribute('data-insert', 'before');
+      fireEvent.drop(card(before));
+      expect(document.querySelector('.kanban-drag-image')).toBeNull();
+      expect(card(before)).not.toHaveAttribute('data-insert');
+    };
+    expect(order()).toEqual(['t102', 't103']);
+    drag('t105', 't103');
+    await waitFor(() => expect(order()).toEqual(['t102', 't105', 't103']));
+    drag('t103', 't102');
+    await waitFor(() => expect(order()).toEqual(['t103', 't102', 't105']));
+    expect((await repo.loadAll()).tasks.find(task => task.id === 't103')?.kanbanOrder).toBe(0);
+
+    // The bottom half of a card is an insert-after target, including at the end.
+    fireEvent.dragStart(card('t103'), { dataTransfer: { setData: vi.fn() } });
+    fireEvent(card('t105'), new MouseEvent('dragover', { bubbles: true, clientY: 100 }));
+    expect(card('t105')).toHaveAttribute('data-insert', 'after');
+    fireEvent(card('t105'), new MouseEvent('drop', { bubbles: true, clientY: 100 }));
+    await waitFor(() => expect(order()).toEqual(['t102', 't105', 't103']));
+  });
+
   it('ProjectWorkspacePage enforces Kanban Staff completed lock, Supervisor inline approve, and isolated Timeline/Calendar state', async () => {
     const user = userEvent.setup();
 
@@ -129,6 +171,26 @@ describe('Core Workspace Pages', () => {
     const inProgressCard = screen.getByTestId('kanban-card-t102');
     expect(completedCard).toHaveAttribute('draggable', 'false');
     expect(inProgressCard).toHaveAttribute('draggable', 'true');
+
+    const setDragImage = vi.fn();
+    const start = new MouseEvent('dragstart', { bubbles: true, clientX: 10, clientY: 15 });
+    Object.defineProperty(start, 'dataTransfer', { value: { setData: vi.fn(), setDragImage } });
+    fireEvent(inProgressCard, start);
+    expect(setDragImage).toHaveBeenCalledTimes(1);
+    const pixel = setDragImage.mock.calls[0][0];
+    expect(pixel).toBeInstanceOf(HTMLCanvasElement);
+    expect(pixel.width).toBe(1);
+    expect(document.querySelectorAll('.kanban-drag-image')).toHaveLength(1);
+    const image = document.querySelector<HTMLElement>('.kanban-drag-image')!;
+    expect(image.textContent).toBe(inProgressCard.textContent);
+    expect(image.querySelector('h5')).toHaveTextContent('ออกแบบ DB และ API Architecture');
+    expect(image).toHaveAttribute('aria-hidden', 'true');
+    expect(inProgressCard).toHaveClass('is-dragging');
+    fireEvent(document.body, new MouseEvent('dragover', { bubbles: true, clientX: 110, clientY: 215 }));
+    expect(image.style.translate).toBe('100px 200px');
+    fireEvent.dragEnd(inProgressCard);
+    expect(inProgressCard).not.toHaveClass('is-dragging');
+    await waitFor(() => expect(image).not.toBeInTheDocument());
 
     // Dropping Staff task onto completed column triggers warning toast and does not complete
     const completedCol = screen.getByTestId('kanban-col-completed');

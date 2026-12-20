@@ -59,6 +59,8 @@ describe('DashboardPage counts only the signed-in person\'s own work', () => {
     await mountDashboard('u1');
     expect(count('projects')).toBe('1');
     expect(count('tasks')).toBe('1');
+    expect(screen.getByRole('link', { name: /7 วันถัดไป 1/ })).toHaveAttribute('href', '/my-tasks?filter=week');
+    expect(screen.getByRole('link', { name: /ครบกำหนดวันนี้ 0/ })).toHaveAttribute('href', '/my-tasks?filter=today');
     expect(count('review')).toBe('2');
     expect(count('overdue')).toBe('0');
   });

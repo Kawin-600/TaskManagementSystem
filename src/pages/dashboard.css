@@ -1,21 +1,13 @@
-.dashboard-intro {
-  background: linear-gradient(105deg, #f1f5ff, #e1e7ff);
+.dashboard-stat {
+  @apply rounded-2xl border border-slate-200/80 bg-white;
+  box-shadow: var(--surface-shadow);
 }
 
-@media (min-width: 768px) {
-  .dashboard-intro {
-    background: url('../assets/planner.svg') no-repeat right 6% center / auto 94%,
-      linear-gradient(105deg, #f1f5ff, #e1e7ff);
-  }
-}
-
-.dashboard-page :is(.surface, .dashboard-stat) {
-  @apply rounded-2xl border border-slate-200/70 bg-white;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.03), 0 5px 16px -8px rgb(30 41 59 / 0.09);
-}
+.dashboard-stat[data-clear='true'] :is(h3, p, .stat-icon) { color: #475569; }
+.dashboard-stat[data-clear='true'] .stat-icon { background: #f1f5f9; }
 
 .dashboard-stat {
-  @apply flex min-w-0 items-start gap-3 p-3 sm:p-4 xl:px-5;
+  @apply flex min-w-0 items-start gap-3 p-3 sm:p-5;
 }
 
 .dashboard-stat .stat-icon {
@@ -34,11 +26,6 @@
   .dashboard-page :is(.dashboard-stat, .dashboard-task):hover {
     @apply border-indigo-200;
   }
-}
-
-/* The top bar's create action is the only solid primary button on this route. */
-#root:has(.dashboard-page) .assistant-launcher {
-  @apply bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-200 hover:bg-indigo-50;
 }
 
 .dashboard-page :is(button:enabled, a):active {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { canCreateProject, canCreateTask, participatesInTask } from '../domain/rbac';
+import { canApproveOrRejectTask, canCreateProject, canCreateTask, participatesInTask } from '../domain/rbac';
 import { Link } from 'react-router-dom';
 import {
   FolderOpen,
@@ -12,7 +12,7 @@ import {
   Calendar,
   Plus,
 } from 'lucide-react';
-import { formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
+import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { StatusBadge } from '../components/ui/Badges';
@@ -56,28 +56,34 @@ export function DashboardPage({
   );
   const myTasks = visibleTasks.filter((t) => participatesInTask(t, currentUser.id));
   const completedTasks = myTasks.filter((t) => t.status === 'completed');
-  const canApprove = (projectId: string) =>
-    currentUser.role === 'admin' ||
-    (currentUser.role === 'supervisor' && visibleProjects.some((p) => p.id === projectId && p.supervisorId === currentUser.id));
-  const reviewTasks = visibleTasks.filter(
-    (t) => t.status === 'review' && (participatesInTask(t, currentUser.id) || canApprove(t.projectId)),
-  );
-  const overdueTasks = myTasks.filter((t) => isTaskOverdue(t, todayStr));
-  // Each task belongs to exactly one slice. Keep the original workflow status on the row.
+  const canReview = currentUser.role === 'admin' || currentUser.role === 'supervisor';
+  const reviewTasks = canReview
+    ? visibleTasks.filter(task => canApproveOrRejectTask(currentUser, task))
+    : myTasks.filter(task => task.status === 'review');
+  const overdueTasks = myTasks.filter(t => isTaskOverdue(t, todayStr));
+  const upcoming = myTasks.filter(t => t.status !== 'completed' && t.dueDate >= todayStr);
+  const weekEnd = addDays(todayStr, 7);
+  const dueToday = upcoming.filter(t => t.dueDate === todayStr);
+  const dueSoon = upcoming.filter(t => t.dueDate > todayStr && t.dueDate <= weekEnd);
   const groups = {
-    overdue: overdueTasks,
-    active: myTasks.filter(t => t.status !== 'completed' && !isTaskOverdue(t, todayStr)),
+    todo: myTasks.filter(t => t.status === 'todo'),
+    in_progress: myTasks.filter(t => t.status === 'in_progress'),
+    review: myTasks.filter(t => t.status === 'review'),
     completed: completedTasks,
   };
-  const counts = { overdue: groups.overdue.length, active: groups.active.length, completed: groups.completed.length };
-  const tabs: TaskGroup[] = ['overdue', 'active', 'completed'];
-  const selected = selectedGroup ?? tabs.find(key => counts[key] > 0) ?? 'active';
-  const urgentQueue = [...reviewTasks, ...overdueTasks.filter((t) => t.status !== 'review')].slice(0, 6);
+  const counts = {
+    todo: groups.todo.length, in_progress: groups.in_progress.length,
+    review: groups.review.length, completed: groups.completed.length,
+  };
+  const tabs: TaskGroup[] = ['todo', 'in_progress', 'review', 'completed'];
+  const selected = selectedGroup ?? tabs.find(key => counts[key] > 0) ?? 'todo';
+  const urgentQueue = [...reviewTasks, ...overdueTasks.filter(t => t.status !== 'review')]
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
   return (
-    <div className="dashboard-page space-y-4">
+    <div className="dashboard-page space-y-4 md:space-y-6">
       {/* Greeting hero */}
-      <section className="dashboard-intro flex min-h-[92px] items-center rounded-2xl border border-indigo-100 px-4 py-2 sm:px-6">
+      <section className="flex flex-wrap items-center justify-between gap-3 py-1">
         <div className="min-w-0 md:max-w-[70%]">
           <p className="text-xs font-medium text-indigo-700">
             {new Date().toLocaleDateString('th-TH', {
@@ -88,11 +94,16 @@ export function DashboardPage({
             })}
           </p>
           <h2 className="my-0.5 break-words text-xl font-bold text-slate-900 sm:text-2xl">
-            สวัสดี, {currentUser.name.split(' ')[0]} 👋
+            สวัสดี, {currentUser.name.split(' ')[0]}
           </h2>
-          <p className="max-w-xl text-xs leading-relaxed text-slate-600 max-[360px]:hidden sm:text-[13px]">
-            ภาพรวมงานและโปรเจคที่คุณเกี่ยวข้อง อัปเดตแบบเรียลไทม์
-          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Link className="btn-secondary" to="/my-tasks?filter=today">
+            ครบกำหนดวันนี้ <strong className="text-indigo-700">{dueToday.length}</strong>
+          </Link>
+          <Link className="btn-secondary" to="/my-tasks?filter=week">
+            7 วันถัดไป <strong className="text-indigo-700">{dueSoon.length}</strong>
+          </Link>
         </div>
       </section>
 
@@ -108,7 +119,7 @@ export function DashboardPage({
 
       {/* 4 Scoped KPI Stat Cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-        <div
+        <Link to="/projects"
           data-testid="kpi-projects"
           className="dashboard-stat"
         >
@@ -124,15 +135,15 @@ export function DashboardPage({
           <div className="stat-icon bg-indigo-50 text-indigo-700">
             <FolderOpen className="h-5 w-5" />
           </div>
-        </div>
+        </Link>
 
-        <div
+        <Link to="/my-tasks"
           data-testid="kpi-tasks"
           className="dashboard-stat"
         >
           <div>
             <p className="text-xs font-medium text-slate-600 sm:text-sm">
-              งานทั้งหมด
+              งานของฉันทั้งหมด
             </p>
             <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-slate-800">
               <StatCount value={myTasks.length} /> <span className="text-xs font-normal text-slate-500">งาน</span>
@@ -144,48 +155,48 @@ export function DashboardPage({
           <div className="stat-icon bg-emerald-50 text-emerald-700">
             <ListChecks className="h-5 w-5" />
           </div>
-        </div>
+        </Link>
 
-        <div
+        <a href="#review-list"
           data-testid="kpi-review"
           className="dashboard-stat"
         >
           <div>
             <p className="text-xs font-medium text-slate-600 sm:text-sm">
-              รอตรวจสอบ<span className="hidden 2xl:inline"> (Review)</span>
+              {canReview ? 'รอฉันตรวจ' : 'งานที่ส่งตรวจ'}
             </p>
             <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-amber-700">
               <StatCount value={reviewTasks.length} /> <span className="text-xs font-normal text-slate-500">งาน</span>
             </h3>
-            <p className="mt-1 text-xs font-medium text-amber-700">ต้องการการอนุมัติ</p>
+            <p className="mt-1 text-xs font-medium text-amber-700">{canReview ? 'ทุกโปรเจคที่ตรวจได้' : 'ส่งให้ผู้ดูแลแล้ว'}</p>
           </div>
           <div className="stat-icon bg-amber-50 text-amber-700">
             <Clock className="h-5 w-5" />
           </div>
-        </div>
+        </a>
 
-        <div
-          data-testid="kpi-overdue"
+        <Link to="/my-tasks?filter=overdue"
+          data-testid="kpi-overdue" data-clear={!overdueTasks.length}
           className="dashboard-stat"
         >
           <div>
             <p className="text-xs font-medium text-slate-600 sm:text-sm">
-              งานเลยกำหนด<span className="hidden 2xl:inline"> (Overdue)</span>
+              งานของฉันเลยกำหนด
             </p>
             <h3 className="mt-1 text-2xl font-semibold tabular-nums sm:text-3xl text-rose-600">
               <StatCount value={overdueTasks.length} /> <span className="text-xs font-normal text-slate-500">งาน</span>
             </h3>
-            <p className="mt-1 text-xs font-medium text-rose-700">เลยกำหนดส่ง ณ วันนี้</p>
+            <p className="mt-1 text-xs font-medium text-rose-700">{overdueTasks.length ? 'ต้องติดตาม' : 'ไม่มีงานค้างส่ง'}</p>
           </div>
           <div className="stat-icon bg-rose-50 text-rose-700">
             <AlertTriangle className="h-5 w-5" />
           </div>
-        </div>
+        </Link>
       </div>
 
       {/* Main 2-Column Body */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)]">
-        <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)]">
+        <div className="contents lg:block lg:min-w-0 lg:space-y-6">
           {/* My Tasks Preview */}
           <div className="surface min-w-0 p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-1">
@@ -202,13 +213,12 @@ export function DashboardPage({
               </Link>
             </div>
 
-            <div role="group" aria-label="กรองงานของฉันตามสถานะ" className="mb-2 grid grid-cols-[1.2fr_1fr_1fr] gap-1 rounded-xl bg-slate-100 p-1 sm:grid-cols-3">
+            <div role="group" aria-label="กรองงานของฉันตามสถานะ" className="mb-2 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 xl:grid-cols-4">
               {tabs.map(key => (
                 <button
                   key={key}
                   type="button"
                   aria-pressed={selected === key}
-                  title={key === 'active' ? 'งานที่ยังไม่เสร็จและยังไม่เลยกำหนด' : undefined}
                   onClick={() => setSelectedGroup(key)}
                   className="min-h-9 rounded-lg px-1 py-1 text-xs font-medium text-slate-600 transition-colors hover:text-indigo-700 aria-pressed:bg-white aria-pressed:font-semibold aria-pressed:text-indigo-700 aria-pressed:shadow-sm sm:text-sm"
                 >
@@ -319,10 +329,10 @@ export function DashboardPage({
           </div>
 
           {/* Urgent & Review Queue */}
-          <div className="surface order-last min-w-0 p-4 sm:p-5">
+          <div id="review-list" tabIndex={-1} className="surface min-w-0 p-4 sm:p-5">
             <h3 className="section-title mb-3 border-b border-slate-100 pb-3">
               <span className="icon-chip bg-amber-50 text-amber-700"><Bell className="h-5 w-5" /></span>
-              <span>งานเร่งรัด &amp; รอการอนุมัติ</span>
+              <span>งานที่ต้องติดตาม</span>
             </h3>
 
             {urgentQueue.length === 0 ? (
@@ -338,7 +348,7 @@ export function DashboardPage({
                 </Link>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="max-h-80 space-y-2.5 overflow-y-auto p-1">
                 {urgentQueue.map((task) => {
                   const prj = visibleProjects.find((p) => p.id === task.projectId);
                   const assignee = users.find((u) => u.id === task.assigneeId);
@@ -363,11 +373,11 @@ export function DashboardPage({
                       </div>
                       {task.status === 'review' ? (
                         <span className="shrink-0 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900">
-                          อนุมัติงาน
+                          {canReview ? 'ตรวจงาน' : 'รอตรวจสอบ'}
                         </span>
                       ) : (
                         <span className="shrink-0 rounded-lg bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-800">
-                          เร่งรัด
+                          เลยกำหนด
                         </span>
                       )}
                     </button>
@@ -378,7 +388,7 @@ export function DashboardPage({
           </div>
         </div>
 
-        <div className="contents lg:block lg:min-w-0 lg:space-y-4">
+        <div className="contents lg:block lg:min-w-0 lg:space-y-6">
           <DashboardTaskChart counts={counts} />
           {/* Right Col: Visible Projects Progress */}
           <div className="surface min-w-0 p-4 sm:p-5">

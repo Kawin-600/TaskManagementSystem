@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { compareKanbanOrder } from '../../domain/kanban';
 import { STORAGE_KEYS } from '../../config/appConfig';
 import { isTaskOverdue } from '../../domain/dates';
 import { LocalStorageRepository } from '../workspaceRepository';
@@ -6,6 +7,34 @@ import { LocalStorageRepository } from '../workspaceRepository';
 describe('LocalStorageRepository', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it('persists Kanban placement within a module without reordering the source rows', async () => {
+    const repo = new LocalStorageRepository();
+    const original = (await repo.loadAll()).tasks.map(task => task.id);
+    for (const id of ['t101', 't102', 't103']) {
+      await repo.updateTask(id, { module: 'API', status: 'todo' });
+    }
+    const read = async () => (await new LocalStorageRepository().loadAll()).tasks
+      .filter(task => task.module === 'API').sort(compareKanbanOrder).map(task => task.id);
+    await repo.updateTask('t103', { kanbanPlacement: { anchorId: 't101', edge: 'after' } });
+    expect(await read()).toEqual(['t101', 't103', 't102']);
+    await repo.updateTask('t102', { kanbanPlacement: { anchorId: 't101', edge: 'before' } });
+    expect(await read()).toEqual(['t102', 't101', 't103']);
+    await repo.updateTask('t104', { module: 'API', status: 'review' });
+    await repo.updateTask('t104', { status: 'todo', kanbanPlacement: { anchorId: 't103', edge: 'before' } });
+    expect(await read()).toEqual(['t102', 't101', 't104', 't103']);
+    await expect(repo.updateTask('t105', { status: 'todo', kanbanPlacement: { anchorId: 't101', edge: 'after' } }))
+      .rejects.toThrow(/ตำแหน่งการ์ด/);
+    expect((await repo.loadAll()).tasks.map(task => task.id)).toEqual(original);
+  });
+
+  it('discards the old column order on submission and return', async () => {
+    const repo = new LocalStorageRepository();
+    await repo.updateTask('t103', { kanbanPlacement: { anchorId: 't102', edge: 'before' } });
+    expect((await repo.submitTask('t103', 'u3', 'เสร็จแล้ว')).kanbanOrder).toBeUndefined();
+    await repo.updateTask('t103', { kanbanPlacement: { anchorId: 't104', edge: 'after' } });
+    expect((await repo.returnTask('t103', 'u2', 'ปรับสี')).kanbanOrder).toBeUndefined();
   });
 
   it('records when all project tasks become complete and resets when work reopens', async () => {

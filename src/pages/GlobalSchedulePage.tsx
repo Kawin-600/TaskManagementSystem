@@ -64,6 +64,7 @@ export function GlobalSchedulePage({
   } = useWorkspace();
 
   const todayStr = getTodayStr();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [mode, setMode] = useState<'calendar' | 'timeline' | 'roadmap'>('calendar');
   const [roadmapView, setRoadmapView] = useState<'gantt' | 'list' | 'board'>('gantt');
   const [milestoneModal, setMilestoneModal] = useState<{
@@ -140,7 +141,7 @@ export function GlobalSchedulePage({
       {/* Controls & Filters */}
       <div className="surface space-y-3 p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="view-tabs max-sm:grid max-sm:w-full">
+          <div className="view-tabs max-sm:grid max-sm:w-full max-sm:grid-cols-3 max-sm:[&>button]:px-1 max-sm:[&>button>svg]:hidden">
             <button
               type="button"
               onClick={() => setMode('calendar')}
@@ -151,7 +152,7 @@ export function GlobalSchedulePage({
               }`}
             >
               <CalendarIcon className="h-3.5 w-3.5" />
-              <span>มุมมองปฏิทิน (Calendar)</span>
+              <span>ปฏิทิน</span>
             </button>
             <button
               type="button"
@@ -163,7 +164,7 @@ export function GlobalSchedulePage({
               }`}
             >
               <GanttChart className="h-3.5 w-3.5" />
-              <span>มุมมองไทม์ไลน์ (Gantt Chart)</span>
+              <span>ไทม์ไลน์</span>
             </button>
             <button
               type="button"
@@ -175,7 +176,7 @@ export function GlobalSchedulePage({
               }`}
             >
               <MapIcon className="h-3.5 w-3.5" />
-              <span>แผนงาน (Roadmap)</span>
+              <span>แผนงาน <span className="max-sm:sr-only">(Roadmap)</span></span>
             </button>
           </div>
 
@@ -213,7 +214,12 @@ export function GlobalSchedulePage({
           </div>
         </div>
 
-        <div className="filter-controls">
+        <button type="button" className="btn-secondary w-full sm:hidden" aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen(open => !open)}>
+          <Filter size={16} /> ตัวกรอง
+          {(projectFilter !== 'all' || (!isRoadmap && (statusFilter !== 'all' || assigneeFilter !== 'all'))) && ' •'}
+        </button>
+        <div className={`filter-controls ${filtersOpen ? '' : 'max-sm:hidden'}`}>
           <span className="flex items-center gap-1.5 font-semibold text-slate-500">
             <span className="icon-chip h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600"><Filter className="h-3.5 w-3.5" /></span>
             ตัวกรอง:

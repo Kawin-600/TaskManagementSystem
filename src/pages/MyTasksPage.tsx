@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Calendar, Plus, Filter, CheckSquare, FolderOpen, RotateCcw } from 'lucide-react';
 import { readOnboardingState, updateOnboardingState } from '../domain/onboarding';
 import {
+  addDays,
   calculateDaysBetween,
   formatThaiDateShort,
   getTodayStr,
@@ -15,7 +16,7 @@ import type { TaskPriority, TaskStatus } from '../types/models';
 import { PriorityBadge, StatusBadge } from '../components/ui/Badges';
 import { WorkspaceSkeleton } from '../components/ui/Loading';
 
-type MyTasksFilter = 'all' | TaskStatus | 'overdue';
+type MyTasksFilter = 'all' | TaskStatus | 'overdue' | 'today' | 'week';
 
 interface MyTasksPageProps {
   onOpenTaskDetail: (taskId: string) => void;
@@ -36,6 +37,8 @@ const VALID_FILTERS: MyTasksFilter[] = [
   'review',
   'completed',
   'overdue',
+  'today',
+  'week',
 ];
 
 export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageProps) {
@@ -47,6 +50,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
   const statusFilter: MyTasksFilter =
     paramFilter && VALID_FILTERS.includes(paramFilter) ? paramFilter : 'all';
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'dueDate' | 'priority'>('dueDate');
 
@@ -64,9 +68,12 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
   );
 
   const filteredTasks = useMemo(() => {
+    const weekEnd = addDays(todayStr, 7);
     return myTasks
       .filter((t) => {
         if (projectFilter !== 'all' && t.projectId !== projectFilter) return false;
+        if (statusFilter === 'today') return t.status !== 'completed' && t.dueDate === todayStr;
+        if (statusFilter === 'week') return t.status !== 'completed' && t.dueDate > todayStr && t.dueDate <= weekEnd;
         if (statusFilter === 'overdue') return isTaskOverdue(t, todayStr);
         if (statusFilter !== 'all' && t.status !== statusFilter) return false;
         return true;
@@ -133,6 +140,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
               <button
                 key={tab.id}
                 type="button"
+                aria-pressed={statusFilter === tab.id}
                 onClick={() => handleFilterClick(tab.id)}
                 className={`view-tab ${
                   statusFilter === tab.id
@@ -146,21 +154,18 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
               </button>
             ))}
           </div>
-
-          {canCreateTask(currentUser) && (
-            <button
-              type="button"
-              disabled={visibleProjects.length === 0}
-              onClick={() => onOpenCreateTask()}
-              className="btn-primary px-3.5 text-xs"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>เพิ่มงานใหม่</span>
-            </button>
-          )}
         </div>
 
-        <div className="filter-controls">
+        {(statusFilter === 'today' || statusFilter === 'week') && (
+          <button className="btn-secondary" onClick={() => handleFilterClick('all')}>
+            {statusFilter === 'today' ? 'ครบกำหนดวันนี้' : 'ครบกำหนดใน 7 วันถัดไป'} · ล้างตัวกรอง
+          </button>
+        )}
+        <button type="button" className="btn-secondary w-full sm:hidden" aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen(open => !open)}>
+          <Filter size={16} /> ตัวกรองและการเรียงลำดับ {projectFilter !== 'all' || sortBy !== 'dueDate' ? '•' : ''}
+        </button>
+        <div className={`filter-controls ${filtersOpen ? '' : 'max-sm:hidden'}`}>
           <span className="flex items-center gap-1.5 font-semibold text-slate-500">
             <span className="icon-chip h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600"><Filter className="h-3.5 w-3.5" /></span>
             กรองเพิ่มเติม:
@@ -263,12 +268,11 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
             {groupedTasks.map(([key, group]) => (
               <section key={key}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-4 border-indigo-500 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-950 [overflow-wrap:anywhere] sm:px-4">
-                  <span>{group[0].module?.trim() || 'ไม่ได้ระบุ Module'}</span>
+                  {group[0].module?.trim() && <span>{group[0].module}</span>}
                   <span className="text-[13px] font-medium text-indigo-800">{visibleProjects.find((p) => p.id === group[0].projectId)?.name ?? '-'} · {group.length} งาน</span>
                 </div>
                 <div className="divide-y divide-slate-100">
             {group.map((task) => {
-              const prj = visibleProjects.find((p) => p.id === task.projectId);
               const overdue = isTaskOverdue(task, todayStr);
               const days = calculateDaysBetween(task.startDate, task.dueDate);
 
@@ -281,10 +285,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm ring-2 ring-white"
-                        style={{ backgroundColor: prj?.color ?? '#4f46e5' }}
-                      />
+
                       <span
                         className={`min-w-0 break-words text-sm font-semibold leading-relaxed ${
                           overdue ? 'text-rose-600' : 'text-slate-800 group-hover:text-indigo-700'
@@ -293,8 +294,8 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
                         {task.title}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-[18px] text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
-                      <span>{prj?.name ?? '-'}</span>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-relaxed text-slate-600 [overflow-wrap:anywhere]">
+
                       {task.feature?.trim() && task.feature.trim() !== task.title.trim() && <span>Feature: {task.feature}</span>}
                       <span className="flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
@@ -303,7 +304,7 @@ export function MyTasksPage({ onOpenTaskDetail, onOpenCreateTask }: MyTasksPageP
                       </span>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 pl-[18px] sm:shrink-0 sm:pl-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:pl-0">
                     {overdue && (
                       <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700 ring-1 ring-rose-200">
                         เลยกำหนด

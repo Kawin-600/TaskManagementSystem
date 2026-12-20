@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -38,10 +38,14 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
     localStorage.clear();
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it('GlobalSchedulePage switches Calendar/Gantt, filters strictly by visible projects, and navigates months', async () => {
     const user = userEvent.setup();
     const onOpenTaskDetail = vi.fn();
 
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T10:00:00'));
     // Supervisor u2 sees only p1 and p2 (NOT p3)
     await mountWithUser(
       'u2',

@@ -28,6 +28,7 @@ export function CalendarBoard({
   onTaskClick,
   onAddTaskOnDate,
 }: CalendarBoardProps) {
+  const [listView, setListView] = useState(() => window.matchMedia?.('(max-width: 767px)').matches ?? false);
   const [overflowWeek, setOverflowWeek] = useState<{ label: string; tasks: Task[] } | null>(null);
 
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -40,7 +41,37 @@ export function CalendarBoard({
     }));
   }, [yearMonth, todayStr, tasks]);
 
+  const agenda = listView ? tasks.filter(task =>
+    task.startDate.slice(0, 7) <= yearMonth && task.dueDate.slice(0, 7) >= yearMonth
+  ).sort((a, b) => a.dueDate.localeCompare(b.dueDate)) : [];
+
   return (
+    <>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="section-title">{listView ? 'เรียงตามกำหนดส่ง' : 'ปฏิทินรายเดือน'}</h3>
+        <button type="button" className="btn-secondary text-xs" onClick={() => setListView(value => !value)}>
+          {listView ? 'ดูแบบตาราง' : 'ดูแบบรายการ'}
+        </button>
+      </div>
+      {listView ? (
+        <div className="divide-y divide-slate-100">
+          {!agenda.length && <div className="empty-state">ไม่พบงานในเดือนนี้ ลองเปลี่ยนเดือนหรือตัวกรอง</div>}
+          {agenda.map(task => (
+            <button type="button" key={task.id} onClick={() => onTaskClick(task.id)}
+              className="block w-full space-y-1.5 rounded-xl px-3 py-4 text-left transition-colors hover:bg-indigo-50">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className={isTaskOverdue(task, todayStr) ? 'font-medium text-rose-700' : 'text-slate-600'}>
+                  {isTaskOverdue(task, todayStr) ? 'เลยกำหนด · ' : ''}
+                  {formatThaiDateShort(task.startDate)} – {formatThaiDateShort(task.dueDate)}
+                </span>
+                <StatusBadge status={task.status} />
+              </div>
+              <div className="break-words text-sm font-semibold">{task.title}</div>
+              <div className="break-words text-xs text-slate-600">{projectMap.get(task.projectId)?.name}</div>
+            </button>
+          ))}
+        </div>
+      ) : (
     <div className="scroll-edges overflow-x-auto">
       <div className="min-w-[760px] select-none overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         {/* Weekday Headers */}
@@ -224,5 +255,7 @@ export function CalendarBoard({
         </div>
       </Modal>
     </div>
+      )}
+    </>
   );
 }

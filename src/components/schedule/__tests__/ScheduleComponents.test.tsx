@@ -29,6 +29,23 @@ const makeTask = (id: string, title: string, startDate: string, dueDate: string,
 });
 
 describe('ScheduleComponents (CalendarBoard & TimelineGantt)', () => {
+  it('lists overlapping tasks by due date and opens the chosen task', async () => {
+    const user = userEvent.setup();
+    const onTaskClick = vi.fn();
+    render(<CalendarBoard yearMonth="2026-11" todayStr="2026-11-10" projects={projects}
+      tasks={[
+        makeTask('a', 'ปลายเดือน', '2026-11-29', '2026-12-02'),
+        makeTask('b', 'ต้นเดือน', '2026-10-25', '2026-11-02'),
+        makeTask('c', 'เดือนอื่น', '2026-12-01', '2026-12-03'),
+      ]} onTaskClick={onTaskClick} canAddTaskOnDate={false} onAddTaskOnDate={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'ดูแบบรายการ' }));
+    const rows = screen.getAllByRole('button', { name: /Mobile Banking/ });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('ต้นเดือน');
+    await user.click(rows[0]);
+    expect(onTaskClick).toHaveBeenCalledWith('b');
+  });
+
   it('CalendarBoard packs non-overlapping tasks into one lane row, shows overflow modal for >3 lanes, and respects canAddTaskOnDate', async () => {
     const user = userEvent.setup();
     const onTaskClick = vi.fn();

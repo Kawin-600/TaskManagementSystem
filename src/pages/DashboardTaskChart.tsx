@@ -1,8 +1,9 @@
 import { useState } from 'react';
 
 export const taskGroups = {
-  overdue: { label: 'เลยกำหนด', color: '#f43f5e' },
-  active: { label: 'กำลังทำ', color: '#6366f1' },
+  todo: { label: 'รอดำเนินการ', color: '#94a3b8' },
+  review: { label: 'รอตรวจสอบ', color: '#d97706' },
+  in_progress: { label: 'กำลังทำ', color: '#6366f1' },
   completed: { label: 'เสร็จสิ้น', color: '#10b981' },
 };
 
@@ -10,8 +11,8 @@ export type TaskGroup = keyof typeof taskGroups;
 
 export function DashboardTaskChart({ counts }: { counts: Record<TaskGroup, number> }) {
   const [highlight, setHighlight] = useState<TaskGroup | null>(null);
-  const total = counts.completed + counts.overdue + counts.active;
-  const order: TaskGroup[] = ['completed', 'overdue', 'active'];
+  const order: TaskGroup[] = ['todo', 'in_progress', 'review', 'completed'];
+  const total = order.reduce((sum, key) => sum + counts[key], 0);
   const gap = order.filter(key => counts[key] > 0).length > 1 ? 0.7 : 0;
   let offset = 0;
   const segments = order.map(key => {
@@ -33,7 +34,7 @@ export function DashboardTaskChart({ counts }: { counts: Record<TaskGroup, numbe
         onMouseLeave={() => setHighlight(null)}
         onKeyDown={event => { if (event.key === 'Escape') setHighlight(null); }}
       >
-        <div className="relative w-[45%] max-w-40 shrink-0">
+        <div className="relative w-[40%] max-w-40 shrink-0">
           <svg viewBox="0 0 120 120" aria-hidden="true" className="block w-full">
             <g transform="rotate(-90 60 60)" fill="none" strokeWidth="17">
               {!total && <circle cx="60" cy="60" r="49" stroke="#e2e8f0" />}
