@@ -30,6 +30,35 @@
   min-height: 2rem;
 }
 
+.kanban-filters,
+.kanban-filters label,
+.kanban-filters select {
+  min-width: 0;
+}
+.kanban-filters select {
+  max-width: 10rem;
+  text-overflow: ellipsis;
+}
+.kanban-filters svg {
+  flex-shrink: 0;
+}
+.kanban-filters label:focus-within {
+  border-color: var(--accent);
+}
+@media (max-width: 767px) {
+  .kanban-filters {
+    width: 100%;
+  }
+  .kanban-filters label {
+    flex: 1;
+    min-height: 40px;
+  }
+  .kanban-filters select {
+    width: 100%;
+    max-width: none;
+  }
+}
+
 .kanban-options > label {
   display: block;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { LocalStorageRepository } from '../../services/workspaceRepository';
 import { LocalAuthService } from '../../services/authService';
@@ -39,6 +39,22 @@ describe("DashboardPage counts only the signed-in person's own work", () => {
     vi.setSystemTime(new Date('2026-11-20T10:00:00'));
   });
   afterEach(() => vi.useRealTimers());
+
+  it('starts on today even with no deadlines, then lets the user switch days and return from the week', async () => {
+    await mountDashboard('u1');
+    const panel = within(screen.getByText('กำหนดส่งของฉัน').closest('section')!);
+    const days = panel.getAllByRole('button', { name: /มี \d+ งาน/ });
+    expect(days).toHaveLength(7);
+    expect(days[0]).toHaveAttribute('aria-current', 'date');
+    expect(days[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(panel.queryByText('สรุปเล่มรายงานวิจัยส่งผู้บริหาร')).toBeNull();
+    fireEvent.click(days[6]);
+    expect(days[0]).toHaveAttribute('aria-pressed', 'false');
+    expect(panel.getByText('สรุปเล่มรายงานวิจัยส่งผู้บริหาร')).toBeVisible();
+    fireEvent.click(panel.getByText('ดูทั้งสัปดาห์'));
+    fireEvent.click(panel.getByText('กลับมาวันนี้'));
+    expect(days[0]).toHaveAttribute('aria-pressed', 'true');
+  });
 
   it('counts the actual sender separately from a participating collaborator', async () => {
     await mountDashboard('u1', async (repo) => {

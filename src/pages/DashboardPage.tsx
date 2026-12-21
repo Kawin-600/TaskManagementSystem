@@ -3,7 +3,9 @@ import { reviewSender, submittedBy } from '../domain/taskReview';
 import { Link } from 'react-router-dom';
 import {
   ArrowUpRight,
+  CalendarClock,
   CalendarDays,
+  CalendarRange,
   CheckCheck,
   Circle,
   CircleCheck,
@@ -11,10 +13,11 @@ import {
   CircleDot,
   ClipboardCheck,
   Clock3,
+  ClockAlert,
   ListChecks,
 } from 'lucide-react';
 import { canApproveOrRejectTask, canCreateProject, participatesInTask } from '../domain/rbac';
-import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue, parseDateStr } from '../domain/dates';
+import { addDays, calculateDaysBetween, formatThaiDateShort, getTodayStr, isTaskOverdue, parseDateStr } from '../domain/dates';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { getThaiStatusName, getThaiRoleName } from '../components/ui/Badges';
@@ -33,6 +36,7 @@ interface DashboardPageProps {
 const icons = { todo: Circle, in_progress: CircleDot, review: Clock3, completed: CircleCheck };
 const statuses = Object.keys(icons) as TaskStatus[];
 const urgency = { urgent: 0, high: 1, medium: 2, low: 3 };
+const shortDate = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short' });
 const byDue = (a: Task, b: Task) =>
   a.dueDate.localeCompare(b.dueDate) || urgency[a.priority] - urgency[b.priority];
 
@@ -46,7 +50,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
     isLoading,
   } = useWorkspace();
   const [filter, setFilter] = useState<TaskStatus | null>(null);
-  const [day, setDay] = useState('');
+  const [day, setDay] = useState(() => getTodayStr());
   const [allReviews, setAllReviews] = useState(false);
   const [ownOnly, setOwnOnly] = useState(false);
   if (!user) return null;
@@ -57,7 +61,32 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
   const openTasks = mine.filter((t) => t.status !== 'completed');
   const overdue = openTasks.filter((t) => isTaskOverdue(t, today));
   const due = openTasks.filter((t) => t.dueDate === today);
-  const next = openTasks.filter((t) => t.dueDate > today && t.dueDate <= addDays(today, 7));
+  const weekEnd = addDays(today, 7);
+  const next = openTasks.filter((t) => t.dueDate > today && t.dueDate <= weekEnd);
+  const summaries = [
+    {
+      id: 'tasks', title: 'งานของฉัน', count: mine.length, icon: ListChecks,
+      detail: `เสร็จแล้ว ${mine.length - openTasks.length} งาน`,
+      to: '/my-tasks',
+    },
+    {
+      id: 'overdue', title: 'เลยกำหนด', count: overdue.length, icon: ClockAlert,
+      detail: overdue.length
+        ? `นานสุด ${calculateDaysBetween(overdue[0].dueDate, today) - 1} วัน`
+        : 'ไม่มีงานเกินกำหนด',
+      to: '/my-tasks?filter=overdue',
+    },
+    {
+      id: 'today', title: 'ครบกำหนดวันนี้', count: due.length, icon: CalendarClock,
+      detail: formatThaiDateShort(today),
+      to: '/my-tasks?filter=today',
+    },
+    {
+      id: 'week', title: '7 วันถัดไป', count: next.length, icon: CalendarRange,
+      detail: `${shortDate.format(parseDateStr(addDays(today, 1)))} – ${shortDate.format(parseDateStr(weekEnd))}`,
+      to: '/my-tasks?filter=week',
+    },
+  ];
   const manager = user.role === 'admin' || user.role === 'supervisor';
   const staff = user.role === 'staff';
   const submitted = tasks.filter((t) => submittedBy(t, user.id));
@@ -114,23 +143,30 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
           })}
         </time>
       </div>
-      <div className="dash-summary">
-        <Link data-testid="kpi-tasks" to="/my-tasks">
-          <b>{mine.length}</b>
-          <span>
-            งานของฉัน<small>เสร็จแล้ว {mine.length - openTasks.length} งาน</small>
-          </span>
-        </Link>
-        <Link data-testid="kpi-overdue" to="/my-tasks?filter=overdue">
-          <b className={overdue.length ? 'text-rose-700' : ''}>{overdue.length}</b>เลยกำหนด
-        </Link>
-        <Link aria-label={'ครบกำหนดวันนี้ ' + due.length} to="/my-tasks?filter=today">
-          <b>{due.length}</b>ครบกำหนดวันนี้
-        </Link>
-        <Link aria-label={'7 วันถัดไป ' + next.length} to="/my-tasks?filter=week">
-          <b>{next.length}</b>7 วันถัดไป
-        </Link>
-      </div>
+      <SetupChecklist
+        key={user.id}
+        user={user}
+        projects={projects}
+        tasks={tasks}
+        userCount={users.length}
+        onCreateProject={onOpenCreateProject}
+      />
+      <nav className="dash-summary" aria-label="สรุปงานของฉัน">
+        {summaries.map(({ id, title, count, icon: Icon, detail, to }) => (
+          <Link key={id} data-testid={`kpi-${id}`} className={`dash-stat stat-${id}`} to={to}>
+            <span className="stat-title">
+              <Icon size={18} aria-hidden />
+              {title}
+              <ArrowUpRight size={16} aria-hidden />
+            </span>
+            <span className="stat-value">
+              <b className={id === 'overdue' && count ? 'text-rose-700' : undefined}>{count}</b>
+              <span className="sr-only">งาน</span>
+              <small>{detail}</small>
+            </span>
+          </Link>
+        ))}
+      </nav>
       <div className="dash-columns">
         <div className="dash-stack">
           {manager && (
@@ -233,7 +269,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
                     aria-label={formatThaiDateShort(date) + ' มี ' + n + ' งาน'}
                     aria-current={date === today ? 'date' : undefined}
                     aria-pressed={date === day}
-                    onClick={() => setDay(day === date ? '' : date)}
+                    onClick={() => setDay(date)}
                   >
                     <span>{['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][d.getDay()]}</span>
                     <strong>{d.getDate()}</strong>
@@ -243,11 +279,13 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
               })}
             </div>
             <div className="dash-period">
-              {day ? formatThaiDateShort(day) : '7 วันถัดไป'}
-              {day && <button onClick={() => setDay('')}>ดูทั้งสัปดาห์</button>}
+              {day ? (day === today ? 'วันนี้ · ' : '') + formatThaiDateShort(day) : '7 วันถัดไป'}
+              <button onClick={() => setDay(day ? '' : today)}>{day ? 'ดูทั้งสัปดาห์' : 'กลับมาวันนี้'}</button>
             </div>
             {upcoming.slice(0, 4).map((t) => row(t))}
-            {!upcoming.length && <p className="dash-empty">ไม่มีงานครบกำหนดในช่วงนี้</p>}
+            {!upcoming.length && (
+              <p className="dash-empty">{day === today ? 'วันนี้ไม่มีงานครบกำหนด' : 'ไม่มีงานครบกำหนดในช่วงนี้'}</p>
+            )}
             {upcoming.length > 4 && (
               <Link
                 className="dash-more"
@@ -312,14 +350,6 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
           </section>
         </div>
       </div>
-      <SetupChecklist
-        key={user.id}
-        user={user}
-        projects={projects}
-        tasks={tasks}
-        userCount={users.length}
-        onCreateProject={onOpenCreateProject}
-      />
     </div>
   );
 }

@@ -81,9 +81,9 @@ it('enforces the board limit before filtering and creates tasks directly in the 
   fireEvent.click(screen.getByLabelText('ตั้งค่าบอร์ด'));
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2' } });
   fireEvent.click(screen.getByText('ดูบอร์ด'));
-  fireEvent.click(screen.getByText('กรอง'));
-  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('ความสำคัญ'), { target: { value: 'low' } });
-  fireEvent.click(screen.getByText('ดูบอร์ด'));
+  expect(screen.getByLabelText('กรองผู้รับผิดชอบ')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('กรองความสำคัญ'), { target: { value: 'low' } });
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByTestId('kanban-card-t102')).toBeNull();
   expect(screen.getByLabelText('เพิ่มงานด่วนในกำลังทำ')).toBeDisabled();
   fireEvent.contextMenu(screen.getByTestId('kanban-card-t105'));

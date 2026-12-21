@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowDownWideNarrow, Columns3, Filter, Maximize2, Minimize2, Plus, Rows3, SlidersHorizontal, UserRound } from 'lucide-react';
+import { ArrowDownWideNarrow, Columns3, Flag, Maximize2, Minimize2, Plus, Rows3, SlidersHorizontal, UserRound, Users } from 'lucide-react';
 import { addDays, getTodayStr } from '../../domain/dates';
 import { getAssignableMembers } from '../../domain/rbac';
 import { useWorkspace } from '../../state/WorkspaceContext';
@@ -26,10 +26,9 @@ export function KanbanTools({
   filters, setFilters, prefs, change, sort, setSort, members, hasModules,
   fullscreen, toggleFullscreen, onAdd,
 }: ToolsProps) {
-  const [panel, setPanel] = useState<'filters' | 'settings' | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const FullIcon = fullscreen ? Minimize2 : Maximize2;
   const fullLabel = fullscreen ? 'ออกจากโหมดเต็มจอ' : 'บอร์ดเต็มจอ';
-  const active = Number(Boolean(filters.priority)) + Number(Boolean(filters.assignee));
   const views = <>
     {hasModules && <label><Rows3 size={15} /><select aria-label="จัดกลุ่ม Module" value={prefs.grouping}
       onChange={event => change({ grouping: event.target.value as BoardPreferences['grouping'] })}>
@@ -51,15 +50,31 @@ export function KanbanTools({
   </>;
   return <>
     <div className="kanban-tools flex flex-wrap items-center gap-1.5 text-[13px] text-slate-700">
-      <button type="button" data-filter aria-pressed={active > 0} onClick={() => setPanel('filters')}>
-        <Filter size={15} /> กรอง {active || ''}
-      </button>
+      <div className="kanban-views kanban-filters flex gap-1.5" role="group" aria-label="ตัวกรองบอร์ด">
+        <label>
+          <Users size={15} />
+          <select data-filter aria-label="กรองผู้รับผิดชอบ" value={filters.assignee}
+            onChange={e => setFilters({ ...filters, assignee: e.target.value })}>
+            <option value="">ทุกคน</option>
+            <option value="unassigned">ยังไม่มอบหมาย</option>
+            {members.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
+          </select>
+        </label>
+        <label>
+          <Flag size={15} />
+          <select aria-label="กรองความสำคัญ" value={filters.priority}
+            onChange={e => setFilters({ ...filters, priority: e.target.value })}>
+            <option value="">ทุกระดับ</option>
+            {Object.entries(priorities).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+          </select>
+        </label>
+      </div>
       <button type="button" aria-label="เฉพาะงานของฉัน" title="เฉพาะงานของฉัน" aria-pressed={filters.mine}
         onClick={() => setFilters({ ...filters, mine: !filters.mine })}>
         <UserRound size={15} /><span className="hidden xl:inline">งานของฉัน</span>
       </button>
       <div className="kanban-views hidden gap-1.5 md:flex">{views}</div>
-      <button type="button" aria-label="ตั้งค่าบอร์ด" title="ตั้งค่าบอร์ด" onClick={() => setPanel('settings')}>
+      <button type="button" aria-label="ตั้งค่าบอร์ด" title="ตั้งค่าบอร์ด" onClick={() => setSettingsOpen(true)}>
         <SlidersHorizontal size={16} />
         {prefs.hidden.length > 0 && <span>ซ่อน {prefs.hidden.length}</span>}
       </button>
@@ -70,50 +85,32 @@ export function KanbanTools({
         <Plus size={16} /> เพิ่มงาน
       </button>}
     </div>
-    <Modal isOpen={!!panel} title={panel === 'filters' ? 'กรองงานบนบอร์ด' : 'ตั้งค่าบอร์ด'}
-      size="md" onClose={() => setPanel(null)}>
+    <Modal isOpen={settingsOpen} title="ตั้งค่าบอร์ด" size="md" onClose={() => setSettingsOpen(false)}>
       <div className="kanban-options space-y-4 text-sm text-slate-700">
-        {panel === 'filters' ? <>
-          <label>ผู้รับผิดชอบ
-            <select value={filters.assignee} onChange={e => setFilters({ ...filters, assignee: e.target.value })}>
-              <option value="">ทุกคน</option>
-              <option value="unassigned">ยังไม่มอบหมาย</option>
-              {members.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
-            </select>
-          </label>
-          <label>ความสำคัญ
-            <select value={filters.priority} onChange={e => setFilters({ ...filters, priority: e.target.value })}>
-              <option value="">ทุกระดับ</option>
-              {Object.entries(priorities).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-            </select>
-          </label>
-          <button type="button" className="btn-secondary" onClick={() => setFilters(emptyFilters)}>ล้างตัวกรอง</button>
-        </> : <>
-          <div className="kanban-views flex flex-wrap gap-2 md:hidden">{views}</div>
-          <fieldset className="grid grid-cols-2 gap-3">
-            <legend className="mb-2 font-semibold">คอลัมน์ที่แสดง</legend>
-            {statuses.map(id => {
-              const hidden = prefs.hidden.includes(id);
-              return <label key={id} className="flex items-center gap-2">
-                <input type="checkbox" checked={!hidden} disabled={!hidden && prefs.hidden.length === statuses.length - 1}
-                  onChange={() => change({
-                    hidden: hidden ? prefs.hidden.filter(key => key !== id) : [...prefs.hidden, id],
-                    collapsed: false,
-                  })} />
-                {getThaiStatusName(id)}
-              </label>;
-            })}
-          </fieldset>
-          <label>จำนวนงานที่กำลังทำพร้อมกันสูงสุด
-            <input type="number" min="1" step="1" value={prefs.wip || ''} placeholder="ไม่จำกัด"
-              onChange={e => {
-                const wip = Number(e.target.value);
-                if (Number.isSafeInteger(wip) && wip >= 0) change({ wip });
-              }} />
-          </label>
-          <p className="text-[13px] text-slate-600">จำกัดการเพิ่มและย้ายงานบนบอร์ดของคุณในอุปกรณ์นี้ โดยนับงานที่คุณเห็นก่อนกรอง</p>
-        </>}
-        <button type="button" className="btn-primary w-full" onClick={() => setPanel(null)}>ดูบอร์ด</button>
+        <div className="kanban-views flex flex-wrap gap-2 md:hidden">{views}</div>
+        <fieldset className="grid grid-cols-2 gap-3">
+          <legend className="mb-2 font-semibold">คอลัมน์ที่แสดง</legend>
+          {statuses.map(id => {
+            const hidden = prefs.hidden.includes(id);
+            return <label key={id} className="flex items-center gap-2">
+              <input type="checkbox" checked={!hidden} disabled={!hidden && prefs.hidden.length === statuses.length - 1}
+                onChange={() => change({
+                  hidden: hidden ? prefs.hidden.filter(key => key !== id) : [...prefs.hidden, id],
+                  collapsed: false,
+                })} />
+              {getThaiStatusName(id)}
+            </label>;
+          })}
+        </fieldset>
+        <label>จำนวนงานที่กำลังทำพร้อมกันสูงสุด
+          <input type="number" min="1" step="1" value={prefs.wip || ''} placeholder="ไม่จำกัด"
+            onChange={e => {
+              const wip = Number(e.target.value);
+              if (Number.isSafeInteger(wip) && wip >= 0) change({ wip });
+            }} />
+        </label>
+        <p className="text-[13px] text-slate-600">จำกัดการเพิ่มและย้ายงานบนบอร์ดของคุณในอุปกรณ์นี้ โดยนับงานที่คุณเห็นก่อนกรอง</p>
+        <button type="button" className="btn-primary w-full" onClick={() => setSettingsOpen(false)}>ดูบอร์ด</button>
       </div>
     </Modal>
   </>;

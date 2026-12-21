@@ -13,7 +13,7 @@
 .dash-greeting time,
 .dash h2 a,
 .dash-foot a,
-.dash-summary a {
+.stat-title {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -54,7 +54,7 @@
   gap: 20px;
   min-width: 0;
 }
-.dash-summary,
+.dash-stat,
 .dash-panel {
   background: var(--paper, white);
   border: 1px solid var(--line, #e4e7ec);
@@ -88,27 +88,66 @@
 }
 .dash-summary {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 16px 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
-.dash-summary a {
-  padding: 2px 1.6vw;
-  line-height: 1.4;
+.dash-stat {
+  --stat-color: var(--accent);
+  display: grid;
+  gap: 14px;
+  padding: clamp(14px, 1.6cqw, 20px);
+  background-image: radial-gradient(ellipse at 100% 100%, color-mix(in srgb, var(--stat-color) 7%, transparent), transparent 72%);
+  box-shadow: 0 2px 4px #10182805, 0 5px 16px #10182805;
+  transition: box-shadow .18s ease, border-color .18s ease, transform .18s ease;
 }
-.dash-summary a + a {
-  border-left: 1px solid var(--line, #e4e7ec);
+.stat-overdue { --stat-color: #e11d48; }
+.stat-today { --stat-color: #b45309; }
+.stat-week { --stat-color: #0f766e; }
+[data-theme='dark'] .stat-overdue { --stat-color: #fda4af; }
+[data-theme='dark'] .stat-today { --stat-color: #fbbf24; }
+[data-theme='dark'] .stat-week { --stat-color: #5eead4; }
+.stat-title {
+  font-weight: 550;
 }
-.dash-summary b {
-  font-size: 28px;
-  font-weight: 600;
+.stat-title svg:first-child {
+  box-sizing: content-box;
+  padding: 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--stat-color) 10%, transparent);
+  color: var(--stat-color);
+  flex: none;
+}
+.stat-title svg:last-child {
+  margin-left: auto;
+  color: var(--muted);
+  transition: transform .18s ease;
+}
+.stat-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.stat-value b {
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: 650;
   letter-spacing: -0.03em;
 }
-.dash-summary small {
-  display: block;
-}
-.dash-summary a:hover,
 .dash a:hover {
   color: var(--accent, #4f46e5);
+}
+.dash .dash-stat:is(:hover, :focus-visible) {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--stat-color) 42%, var(--line));
+  box-shadow: 0 6px 18px #10182810;
+}
+.dash-stat:is(:hover, :focus-visible) .stat-title svg:last-child {
+  color: var(--stat-color);
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .dash-stat:hover { transform: translateY(-2px); }
+  .dash-stat:hover .stat-title svg:last-child { transform: translate(2px, -2px); }
 }
 .dash-review em,
 .review-action {
@@ -265,23 +304,22 @@
   font-weight: 550;
   color: var(--accent, #4f46e5);
 }
+@container (max-width: 940px) {
+  .dash-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .dash-stat {
+    gap: 10px;
+    font-size: 13px;
+  }
+  .stat-value b {
+    font-size: 26px;
+  }
+}
 @container (max-width: 850px) {
   .dash-columns {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .dash-summary {
-    grid-template-columns: 1fr 1fr;
-    row-gap: 12px;
-  }
-  .dash-summary a {
-    padding: 0 14px;
-    font-size: 13px;
-  }
-  .dash-summary a:nth-child(3) {
-    border: 0;
-  }
-  .dash-summary b {
-    font-size: 22px;
   }
   .dash,
   .dash-columns,
@@ -305,11 +343,25 @@
 }
 @container (max-width:480px) {
   .dash-summary {
-    padding: 10px 0;
-    row-gap: 6px;
+    gap: 10px;
   }
-  .dash-summary small {
-    display: none;
+  .dash-stat {
+    padding: 12px;
+  }
+  .stat-title {
+    gap: 6px;
+  }
+  .stat-title svg:first-child {
+    width: 16px;
+    height: 16px;
+    padding: 5px;
+    border-radius: 8px;
+  }
+  .stat-value {
+    column-gap: 8px;
+  }
+  .stat-value small {
+    font-size: 12px;
   }
   .dash-row {
     gap: 7px;
@@ -326,4 +378,10 @@
   .dash-greeting p {
     font-size: 13px;
   }
+}
+@container (max-width: 385px) {
+  .dash-stat { padding: 10px 8px; }
+  .stat-title { gap: 4px; font-size: 12px; }
+  .stat-title svg:last-child { display: none; }
+  .stat-value { display: grid; }
 }

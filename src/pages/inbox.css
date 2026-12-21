@@ -59,6 +59,37 @@
 .portfolio th {
   white-space: nowrap;
 }
+.inbox-tabs {
+  width: fit-content;
+}
+.inbox-filters select {
+  min-height: 40px;
+  min-width: 0;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  transition: border-color .15s;
+}
+.inbox .inbox-filters select[data-filter] {
+  max-width: 16rem;
+}
+.inbox .inbox-filters select:enabled:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+}
+.inbox-filters select:disabled {
+  opacity: .6;
+  cursor: default;
+}
+.inbox-filters .btn-secondary {
+  padding-inline: 10px;
+  font-size: 13px;
+}
+@container (max-width: 960px) {
+  .inbox .inbox-tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 @container (max-width:760px) {
   .inbox-row > div:first-child {
     flex: 1 1 100%;
@@ -71,22 +102,26 @@
     grid-auto-flow: row;
   }
   .inbox .view-tab {
-    padding-inline: 8px;
+    padding-inline: 4px;
+    line-height: 1.3;
+  }
+  .inbox .inbox-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .inbox-layout,
+  .inbox .inbox-filters select[data-filter] {
+    grid-column: 1 / -1;
+    max-width: 100%;
+  }
+  .inbox-layout button {
+    flex: 1;
+  }
+  .inbox-filters .btn-secondary {
+    padding-inline: 4px;
   }
 }
 @media (max-width: 639px) {
-  .inbox-filters {
-    position: fixed;
-    inset: auto 0 0;
-    border-radius: 20px 20px 0 0;
-    box-shadow: 0 0 0 100vh #11182755;
-    z-index: 45;
-    max-height: 80dvh;
-    overflow: auto;
-  }
-  .inbox-filters select {
-    width: 100%;
-  }
   .workload :is(th, td):nth-child(n + 3):not(:last-child) {
     display: none;
   }

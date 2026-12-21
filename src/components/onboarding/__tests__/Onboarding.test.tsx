@@ -237,7 +237,9 @@ describe('Role-aware empty states with CTAs', () => {
       <DashboardPage onOpenTaskDetail={vi.fn()} onOpenCreateProject={onOpenCreateProject} />,
     );
 
-    expect(await screen.findByTestId('setup-checklist')).toBeInTheDocument();
+    const checklist = await screen.findByTestId('setup-checklist');
+    expect(checklist.compareDocumentPosition(screen.getByTestId('kpi-tasks')) &
+      Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const createBtn = screen.getByRole('button', { name: /สร้างโปรเจคแรก/ });
     await user.click(createBtn);
     expect(onOpenCreateProject).toHaveBeenCalledTimes(1);
@@ -318,7 +320,7 @@ describe('Role-aware empty states with CTAs', () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText(/กรองเพิ่มเติม/);
+    expect(await screen.findByLabelText('กรองตามโปรเจค')).toBeVisible();
     expect(eventListener).not.toHaveBeenCalled();
     expect(setItemSpy).not.toHaveBeenCalledWith(getOnboardingStorageKey('u3'), expect.anything());
 

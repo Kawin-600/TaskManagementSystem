@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { submittedBy } from '../domain/taskReview';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Filter, GripVertical, Bookmark, RotateCcw } from 'lucide-react';
+import { GripVertical, Bookmark, RotateCcw } from 'lucide-react';
 import { canCreateTask, canEditTask, participatesInTask, validateTaskStatusTransition } from '../domain/rbac';
 import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { readOnboardingState, updateOnboardingState } from '../domain/onboarding';
@@ -49,7 +49,6 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
   const [saved, save] = usePreference<View[]>('inbox.saved', []);
   const [manual, setManual] = usePreference<string[]>('inbox.order', []);
   const [picked, pick] = useState<string[]>([]);
-  const [panel, setPanel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [collapsed, fold] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -262,10 +261,10 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
     ));
   return (
     <div className="inbox space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="view-tabs">{tabs(filters.slice(0, 4))}</div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="view-tabs">
+      <div className="space-y-3" role="group" aria-label="ตัวกรองงานของฉัน">
+        <div className="view-tabs inbox-tabs">{tabs(filters)}</div>
+        <div className="inbox-filters flex flex-wrap items-center gap-2">
+          <div className="view-tabs inbox-layout">
             {['รายการ', 'ตาราง', 'บอร์ด'].map((layout) => (
               <button
                 key={layout}
@@ -277,26 +276,8 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
               </button>
             ))}
           </div>
-          <button
-            data-filter
-            className="btn-secondary"
-            aria-expanded={panel}
-            onClick={() => setPanel(!panel)}
-          >
-            <Filter size={15} /> ตัวกรอง<span className="sr-only">กรองเพิ่มเติม</span>{' '}
-            {Number(view.project !== 'all') + Number(filter !== 'all') || ''}
-          </button>
-        </div>
-      </div>
-      {panel && (
-        <div
-          className="inbox-filters surface flex flex-wrap gap-3 p-3"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') setPanel(false);
-          }}
-        >
-          <div className="view-tabs">{tabs(filters.slice(4))}</div>
           <select
+            data-filter
             aria-label="กรองตามโปรเจค"
             value={view.project}
             onChange={(e) => {
@@ -336,7 +317,6 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
             onClick={() => {
               choose('in_progress');
               change({ ...view, group: 'none', layout: 'รายการ' });
-              setPanel(false);
             }}
           >
             โฟกัสงานที่กำลังทำ
@@ -353,11 +333,8 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
             <Bookmark size={15} />
             บันทึกมุมมอง
           </button>
-          <button className="btn-primary" onClick={() => setPanel(false)}>
-            เสร็จสิ้น
-          </button>
         </div>
-      )}
+      </div>
       {!!saved.length && (
         <div className="flex flex-wrap gap-2">
           {saved.map((v, i) => (

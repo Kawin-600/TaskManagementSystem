@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
-  Filter,
   ListChecks,
   Map as MapIcon,
   Plus,
@@ -67,7 +66,6 @@ export function GlobalSchedulePage({
 
   const editing = useScheduleEditing(currentUser, visibleProjects, updateTask);
   const todayStr = getTodayStr();
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [mode, setMode] = useState<'calendar' | 'timeline' | 'roadmap'>('calendar');
   const [roadmapView, setRoadmapView] = useState<'gantt' | 'list' | 'board' | 'summary'>('gantt');
   const [milestoneModal, setMilestoneModal] = useState<{
@@ -154,17 +152,14 @@ export function GlobalSchedulePage({
             {label}{key === 'roadmap' && <span className="sr-only"> (Roadmap)</span>}
           </button>
         ))}
-        <button type="button" className="schedule-control ml-auto gap-1.5 text-[13px]" aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen(open => !open)}>
-          <Filter size={15} /> ตัวกรอง{filterCount > 0 && ' (' + filterCount + ')'}
-        </button>
       </div>
-      <div className={`filter-controls border-t-0 pt-0 ${filtersOpen ? '' : 'hidden'}`}>
+      <div className="filter-controls border-t-0 pt-0" role="group" aria-label="ตัวกรองตารางงาน">
           <select
+            data-filter
             aria-label="กรองโปรเจค"
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700 sm:max-w-xs"
           >
             <option value="all">ทุกโปรเจคของฉัน</option>
             {visibleProjects.map((p) => (
@@ -180,7 +175,7 @@ export function GlobalSchedulePage({
             aria-label="กรองสถานะ"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700"
+            className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700 sm:flex-none"
           >
             <option value="all">ทุกสถานะ</option>
             <option value="todo">รอดำเนินการ</option>
@@ -193,7 +188,7 @@ export function GlobalSchedulePage({
             aria-label="กรองผู้รับผิดชอบ"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700"
+            className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700 sm:max-w-xs sm:flex-none"
           >
             <option value="all">ทุกคนในทีม</option>
             {visibleTeamUsers.map((u) => (
@@ -204,7 +199,7 @@ export function GlobalSchedulePage({
           </select>
             </>
           )}
-          {filterCount > 0 && <button type="button" className="schedule-control text-indigo-700" onClick={() => {
+          {filterCount > 0 && <button type="button" className="schedule-control w-full text-indigo-700 sm:w-auto" onClick={() => {
             setProjectFilter('all');
             if (!isRoadmap) {
               setStatusFilter('all');

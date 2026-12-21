@@ -53,6 +53,8 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
     );
 
     const projectSelect = (await screen.findByLabelText(/กรองโปรเจค/i)) as HTMLSelectElement;
+    expect(projectSelect).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'ตัวกรอง' })).toBeNull();
     expect(within(projectSelect).getByText(/Mobile Banking/)).toBeInTheDocument();
     expect(within(projectSelect).queryByText(/วิจัยการตลาด/)).not.toBeInTheDocument();
 
@@ -62,6 +64,8 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
 
     expect(await screen.findByTestId('gantt-bar-t104')).toBeInTheDocument();
     expect(screen.queryByTestId('gantt-bar-t103')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+    expect(screen.getByLabelText('กรองสถานะ')).toHaveValue('all');
 
     await user.click(screen.getByRole('button', { name: /เดือนถัดไป/i }));
     await user.click(screen.getByRole('button', { name: /เดือนนี้/i }));

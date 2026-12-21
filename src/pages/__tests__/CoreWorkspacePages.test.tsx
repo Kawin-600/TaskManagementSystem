@@ -84,6 +84,28 @@ describe('Core Workspace Pages', () => {
     expect(onOpenTaskDetail).toHaveBeenCalledWith('t104');
   });
 
+  it.each([
+    ['tasks', 'ทั้งหมด', 6],
+    ['overdue', 'เลยกำหนด', 1],
+    ['today', 'วันนี้', 0],
+    ['week', '7 วันถัดไป', 3],
+  ] as const)('opens the matching My Tasks filter and count from the %s card', async (id, tab, count) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T10:00:00'));
+    const user = userEvent.setup();
+    const { container } = await mountWithUser('u3', ['/'], (
+      <Routes>
+        <Route path="/" element={<DashboardPage onOpenTaskDetail={vi.fn()} />} />
+        <Route path="/my-tasks" element={<MyTasksPage onOpenTaskDetail={vi.fn()} onOpenCreateTask={vi.fn()} />} />
+      </Routes>
+    ));
+    const card = await screen.findByTestId('kpi-' + id);
+    expect(card.querySelector('b')).toHaveTextContent(String(count));
+    await user.click(card);
+    expect(await screen.findByRole('button', { name: `${tab} (${count})`, pressed: true })).toBeVisible();
+    expect(container.querySelectorAll('[data-task-id]')).toHaveLength(count);
+  });
+
   it('MyTasksPage lists only current user tasks and honors ?filter=overdue query param', async () => {
     const user = userEvent.setup();
     await mountWithUser(
@@ -94,6 +116,13 @@ describe('Core Workspace Pages', () => {
 
     // t102 is u3's overdue task; t101 is completed; t104 belongs to u4
     expect(await screen.findByText(/ออกแบบ DB และ API Architecture/)).toBeInTheDocument();
+    expect(screen.getByLabelText('จัดกลุ่ม')).toBeVisible();
+    expect(screen.getByLabelText('เรียงลำดับ')).toBeVisible();
+    await user.selectOptions(screen.getByLabelText('กรองตามโปรเจค'), 'p3');
+    expect(screen.queryByText(/ออกแบบ DB และ API Architecture/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /ล้างตัวกรอง/ }));
+    expect(screen.getByLabelText('กรองตามโปรเจค')).toHaveValue('all');
+    await user.click(screen.getByRole('button', { name: /เลยกำหนด \(/ }));
     await user.click(screen.getByRole('button',{name:'ตาราง'}));
     expect(screen.getByRole('table')).toBeVisible();
     expect(screen.queryByLabelText(/กำหนดส่งของ/)).toBeNull();

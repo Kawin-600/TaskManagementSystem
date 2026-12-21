@@ -74,29 +74,29 @@ export function SetupChecklist({
     <section
       data-testid="setup-checklist"
       aria-label="รายการเริ่มต้นใช้งาน"
-      className="surface overflow-hidden p-5 md:p-6"
+      className="surface min-w-0 p-4 md:p-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="icon-chip bg-indigo-50 text-indigo-600">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <span className="icon-chip hidden bg-indigo-50 text-indigo-600 sm:inline-flex">
             <Rocket className="h-5 w-5" />
           </span>
           <div>
             <h3 className="text-base font-bold text-slate-800">เริ่มต้นใช้งาน TaskFlow Pro</h3>
             <p className="mt-0.5 text-xs text-slate-500">
-              ทำตามขั้นตอนด้านล่างเพื่อตั้งค่าพื้นที่ทำงานของคุณ ({completedCount}/{totalCount} เสร็จแล้ว)
+              เสร็จแล้ว {completedCount} จาก {totalCount} ขั้นตอน
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700">
+          <span className="hidden rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 sm:inline">
             {progressPct}%
           </span>
           <button
             type="button"
             onClick={handleDismiss}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
           >
             <X className="h-3.5 w-3.5" />
             <span>ซ่อน</span>
@@ -110,7 +110,7 @@ export function SetupChecklist({
         aria-valuenow={progressPct}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="mt-4 h-2 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner"
+        className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100"
       >
         <div
           className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-300"
@@ -118,11 +118,13 @@ export function SetupChecklist({
         />
       </div>
 
-      <ul className="mt-4 space-y-2.5">
+      <ul className={`mt-3 grid gap-2 md:grid-cols-2 ${
+        totalCount === 3 ? 'xl:grid-cols-3' : totalCount === 4 ? '2xl:grid-cols-4' : ''
+      }`}>
         {steps.map((step) => (
           <li
             key={step.id}
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-3 transition ${
+            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 transition ${
               step.done
                 ? 'border-emerald-100 bg-emerald-50/40'
                 : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white'
