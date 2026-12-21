@@ -146,17 +146,18 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(await screen.findByTestId('contextual-subpanel')).toBeInTheDocument();
   });
 
-  it('toggles the rail via blank space and branding without intercepting search or account clicks', async () => {
+  it('keeps search in the topbar only and toggles via blank space or branding', async () => {
     const user = userEvent.setup();
     await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
     renderApp(['/']);
     const rail = await screen.findByRole('complementary', { name: 'แถบนำทางหลัก' });
     const menu = within(rail);
+    expect(menu.queryByRole('button', { name: 'ค้นหา' })).toBeNull();
+    expect(screen.getByRole('searchbox')).toBeInTheDocument();
     await user.click(menu.getByRole('button', { name: 'TaskFlow Pro' }));
     expect(rail).toHaveAttribute('data-compact', 'true');
-    await user.click(menu.getByRole('button', { name: 'ค้นหา' }));
-    expect(screen.getByRole('searchbox')).toHaveFocus();
-    expect(rail).toHaveAttribute('data-compact', 'true');
+    expect(menu.queryByRole('button', { name: 'ค้นหา' })).toBeNull();
+    expect(menu.queryByRole('separator')).toBeNull();
     await user.click(rail.querySelector('.rail-scroll')!);
     expect(rail).toHaveAttribute('data-compact', 'false');
     await user.click(menu.getByRole('button', { name: 'บัญชีผู้ใช้' }));
@@ -165,6 +166,30 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(rail).toHaveAttribute('data-compact', 'true');
     await user.click(menu.getByRole('button', { name: 'ขยายเมนูหลัก' }));
     expect(rail).toHaveAttribute('data-compact', 'false');
+  });
+
+  it('starts at the narrowest expanded width, respects limits and retains the size when toggled', async () => {
+    const user = userEvent.setup();
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
+    renderApp(['/']);
+    const grip = await screen.findByRole('separator', { name: 'ปรับความกว้างเมนูหลัก' });
+    const min = Number(grip.getAttribute('aria-valuemin'));
+    const max = Number(grip.getAttribute('aria-valuemax'));
+    expect(grip).toHaveAttribute('aria-valuenow', String(min));
+    grip.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(grip).toHaveAttribute('aria-valuenow', String(min));
+    await user.keyboard('{ArrowRight}');
+    expect(Number(grip.getAttribute('aria-valuenow'))).toBeGreaterThan(min);
+    await user.keyboard('{End}{ArrowRight}');
+    expect(grip).toHaveAttribute('aria-valuenow', String(max));
+    await user.click(screen.getByRole('button', { name: 'ย่อเมนูหลัก' }));
+    await user.click(screen.getByRole('button', { name: 'ขยายเมนูหลัก' }));
+    const reopened = screen.getByRole('separator', { name: 'ปรับความกว้างเมนูหลัก' });
+    expect(reopened).toHaveAttribute('aria-valuenow', String(max));
+    reopened.focus();
+    await user.keyboard('{Home}');
+    expect(reopened).toHaveAttribute('aria-valuenow', String(min));
   });
 
   it('keeps the main menu preference across navigation and reloads independently of the project panel', async () => {

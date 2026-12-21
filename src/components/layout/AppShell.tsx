@@ -27,7 +27,6 @@ export function AppShell({
   const [subPanelCollapsed, setSubPanelCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  const searchInput = useRef<HTMLInputElement>(null);
   const drawer = useRef<HTMLDialogElement>(null);
   const closeDrawer = () => setMobileDrawerOpen(false);
 
@@ -58,7 +57,7 @@ export function AppShell({
     <div className="flex h-dvh overflow-hidden">
       {/* Desktop Dual-Rail */}
       <div className="hidden h-full shrink-0 lg:flex">
-        <IconRail onSearch={() => searchInput.current?.focus()} hasSubPanel={subPanelMode !== null} />
+        <IconRail hasSubPanel={subPanelMode !== null} />
         {subPanelMode && !subPanelCollapsed && (
           <ContextualSubPanel
             mode={subPanelMode}
@@ -98,7 +97,6 @@ export function AppShell({
       {/* Main Content Area */}
       <div className="workspace-pane flex min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar
-          searchInput={searchInput}
           hasSubPanelRoute={subPanelMode !== null}
           isSubPanelCollapsed={subPanelCollapsed}
           onExpandSubPanel={() => setSubPanelCollapsed(false)}

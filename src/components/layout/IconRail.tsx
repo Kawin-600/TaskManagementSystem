@@ -1,12 +1,11 @@
 import { participatesInTask } from '../../domain/rbac';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ListChecks,
   ClipboardList,
   Layers,
   PanelLeft,
-  Search,
   ChevronsUpDown,
   X,
   LayoutDashboard,
@@ -24,6 +23,47 @@ import { useWorkspace } from '../../state/WorkspaceContext';
 import { AvatarCircle, RoleBadge, getThaiRoleName } from '../ui/Badges';
 
 const preferenceKey = 'taskflow.navigation.collapsed';
+const minRailWidth = 200;
+const maxRailWidth = 320;
+
+function RailResizeHandle({ width, onResize }: { width: number; onResize: (width: number) => void }) {
+  const [drag, setDrag] = useState<{ id: number; offset: number } | null>(null);
+  const resize = (value: number) => onResize(Math.max(minRailWidth, Math.min(maxRailWidth, Math.round(value))));
+
+  return (
+    <div
+      className="rail-resizer"
+      role="separator"
+      tabIndex={0}
+      aria-label="ปรับความกว้างเมนูหลัก"
+      aria-orientation="vertical"
+      aria-controls="primary-navigation"
+      aria-valuemin={minRailWidth}
+      aria-valuemax={maxRailWidth}
+      aria-valuenow={width}
+      data-dragging={!!drag}
+      onPointerDown={event => {
+        if (event.button !== 0 || drag) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        setDrag({ id: event.pointerId, offset: event.clientX - width });
+      }}
+      onPointerMove={event => {
+        if (drag?.id === event.pointerId) resize(event.clientX - drag.offset);
+      }}
+      onLostPointerCapture={() => setDrag(null)}
+      onKeyDown={event => {
+        switch (event.key) {
+          case 'ArrowLeft': resize(width - 8); break;
+          case 'ArrowRight': resize(width + 8); break;
+          case 'Home': resize(minRailWidth); break;
+          case 'End': resize(maxRailWidth); break;
+          default: return;
+        }
+        event.preventDefault();
+      }}
+    />
+  );
+}
 
 function readPreference() {
   try {
@@ -36,12 +76,11 @@ function readPreference() {
 
 interface IconRailProps {
   hasSubPanel?: boolean;
-  onSearch?: () => void;
   onNavigate?: () => void;
   children?: ReactNode;
 }
 
-export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }: IconRailProps) {
+export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRailProps) {
   const { currentUser, logout } = useAuth();
   const { visibleTasks } = useWorkspace();
   const location = useLocation();
@@ -50,8 +89,10 @@ export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }
   const popoverRef = useRef<HTMLDivElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
   const [preference, setPreference] = useState(readPreference);
+  const [width, setWidth] = useState(minRailWidth);
   const mobile = Boolean(onNavigate);
   const compact = !mobile && (preference ?? hasSubPanel);
+  const resizable = !mobile && !compact;
   const toggleLabel = compact ? 'ขยายเมนูหลัก' : 'ย่อเมนูหลัก';
 
   function toggleRail() {
@@ -139,6 +180,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }
       aria-label="แถบนำทางหลัก"
       className="app-rail"
       data-compact={compact}
+      style={resizable ? { '--rail-width': `${width}px` } as CSSProperties : undefined}
       onClick={event => {
         // Only the rail's own empty space toggles, never a link, menu or popover.
         if (mobile || !(event.target instanceof HTMLElement)) return;
@@ -149,13 +191,8 @@ export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }
         {mobile ? (
           <Link to="/" onClick={onNavigate} className="rail-brand">TaskFlow Pro</Link>
         ) : !compact && (
-          <>
-            <button type="button" className="rail-brand" aria-label="TaskFlow Pro" onClick={toggleRail}
-              aria-controls="primary-navigation" aria-expanded="true">TaskFlow Pro</button>
-            <button type="button" aria-label="ค้นหา" title="ค้นหา" className="rail-search" onClick={onSearch}>
-              <Search size={18} />
-            </button>
-          </>
+          <button type="button" className="rail-brand" aria-label="TaskFlow Pro" onClick={toggleRail}
+            aria-controls="primary-navigation" aria-expanded="true">TaskFlow Pro</button>
         )}
         {mobile ? (
           <button type="button" aria-label="ปิดเมนู" onClick={onNavigate}
@@ -188,11 +225,6 @@ export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }
         <nav aria-label="เมนูหลัก" id={mobile ? undefined : 'primary-navigation'}>
           {navItems.map(({ to, label, Icon, badge, match }) => (
             <Fragment key={to}>
-              {compact && to === '/checklist' && (
-                <button type="button" className="rail-item" aria-label="ค้นหา" onClick={onSearch}>
-                  <Search size={18} /><span className="rail-label">ค้นหา</span>
-                </button>
-              )}
               {(to === '/drafts' || (to === '/projects' && !hasDrafts)) &&
                 <span className="rail-section">พื้นที่ทำงาน</span>}
               {to.startsWith('/admin') && <span className="rail-section">การจัดการ</span>}
@@ -274,6 +306,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, onSearch, children }
           </div>
         )}
       </div>
+      {resizable && <RailResizeHandle width={width} onResize={setWidth} />}
     </aside>
   );
 }

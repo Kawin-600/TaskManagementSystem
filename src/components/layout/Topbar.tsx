@@ -1,6 +1,6 @@
 import { TaskAssistant } from './TaskAssistant';
 import { participatesInTask } from '../../domain/rbac';
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -19,7 +19,6 @@ import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 
 interface TopbarProps {
-  searchInput: RefObject<HTMLInputElement>;
   hasSubPanelRoute: boolean;
   isSubPanelCollapsed: boolean;
   onExpandSubPanel: () => void;
@@ -29,7 +28,6 @@ interface TopbarProps {
 }
 
 export function Topbar({
-  searchInput,
   hasSubPanelRoute,
   isSubPanelCollapsed,
   onExpandSubPanel,
@@ -45,10 +43,11 @@ export function Topbar({
   const [searchFocused, setSearchFocused] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [mobileSearch, setMobileSearch] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (mobileSearch) searchInput.current?.focus();
-  }, [mobileSearch, searchInput]);
+  }, [mobileSearch]);
   const searchRef = useRef<HTMLDivElement>(null);
   const reviewRef = useRef<HTMLDivElement>(null);
 
