@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import DraftsPage from './DraftsPage';
 import { reviewSender } from '../domain/taskReview';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../state/AuthContext';
@@ -40,7 +41,7 @@ function Changes({ task }: { task: Task }) {
   );
 }
 
-export function ReviewCenter({ children }: { children: ReactNode }) {
+export function ReviewCenter({ onSaveError }: { onSaveError: (message: string) => void }) {
   const { currentUser } = useAuth();
   const { visibleTasks, visibleProjects, users } = useWorkspace();
   const [params, setParams] = useSearchParams();
@@ -48,26 +49,25 @@ export function ReviewCenter({ children }: { children: ReactNode }) {
   const queue = visibleTasks
     .filter((t) => currentUser && canApproveOrRejectTask(currentUser, t))
     .sort((a, b) => submittedAt(a) - submittedAt(b) || a.dueDate.localeCompare(b.dueDate));
-  const reviewing = params.get('queue') === 'tasks';
+  const view = params.get('queue');
+  const tab = view === 'tasks' || view === 'jobs' || view === 'sheets' ? view : 'drafts';
   const active = queue.find((t) => t.id === selected) ?? queue[0];
   return (
     <div className="space-y-4 text-sm">
-      <div className="view-tabs w-fit">
-        <button
-          className={'view-tab ' + (reviewing ? 'view-tab-active' : 'view-tab-idle')}
-          onClick={() => setParams({ queue: 'tasks' })}
-        >
-          งานที่ส่งตรวจ ({queue.length})
-        </button>
-        <button
-          className={'view-tab ' + (!reviewing ? 'view-tab-active' : 'view-tab-idle')}
-          onClick={() => setParams({})}
-        >
-          ร่างโครงการ การมอบหมาย และชีต
-        </button>
+      <div role="group" aria-label="เลือกรายการรอตรวจ" className="view-tabs w-fit max-sm:grid max-sm:w-full max-sm:grid-cols-2">
+        {(['tasks', 'drafts', 'jobs', 'sheets'] as const).map(key => (
+          <button
+            key={key}
+            aria-pressed={tab === key}
+            className={'view-tab ' + (tab === key ? 'view-tab-active' : 'view-tab-idle')}
+            onClick={() => setParams(key === 'drafts' ? {} : { queue: key })}
+          >
+            {{ tasks: `งานที่ส่งตรวจ (${queue.length})`, drafts: 'ร่างโครงการ', jobs: 'งานรอผู้รับผิดชอบ', sheets: 'ชีตรออนุมัติ' }[key]}
+          </button>
+        ))}
       </div>
-      {!reviewing ? (
-        children
+      {tab !== 'tasks' ? (
+        <DraftsPage key={tab} initialTab={tab} onSaveError={onSaveError} />
       ) : !active ? (
         <div className="empty-state">ตรวจงานครบแล้ว</div>
       ) : (
@@ -85,14 +85,14 @@ export function ReviewCenter({ children }: { children: ReactNode }) {
                   <button
                     aria-pressed={active.id === t.id}
                     onClick={() => select(t.id)}
-                    className="w-full p-4 text-left hover:bg-slate-50 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-800"
+                    className="w-full border-l-[3px] border-transparent p-4 text-left aria-pressed:border-indigo-500 hover:bg-slate-50 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-800"
                   >
                     <strong className="block break-words">{t.title}</strong>
                     <span className="block truncate">
                       {users.find((u) => u.id === sender)?.name ?? 'ไม่ระบุผู้ส่ง'} ·{' '}
                       {visibleProjects.find((p) => p.id === t.projectId)?.name}
                     </span>
-                    <small>
+                    <small className="text-xs text-slate-500">
                       {at
                         ? 'รอ ' + (minutes >= 60 ? Math.floor(minutes / 60) + ' ชม.' : minutes + ' นาที')
                         : 'กำหนดส่ง ' + formatThaiDateShort(t.dueDate)}

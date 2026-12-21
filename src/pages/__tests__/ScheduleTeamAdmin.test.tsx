@@ -123,6 +123,25 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
     });
   });
 
+  it('filters members by name without changing their account', async () => {
+    const user = userEvent.setup();
+    await mountWithUser('u1', <AdminUsersPage onOpenCreateUser={vi.fn()} />);
+    const input = await screen.findByRole('searchbox', { name: 'ค้นหาผู้ใช้' });
+    await user.type(input, 'นพดล');
+    expect(screen.getByLabelText(/เปลี่ยนบทบาท นพดล/)).toBeDisabled();
+    expect(screen.queryByLabelText(/เปลี่ยนบทบาท สมชาย/)).toBeNull();
+    await user.clear(input);
+    expect(screen.getByLabelText(/เปลี่ยนบทบาท สมชาย/)).toBeInTheDocument();
+  });
+
+  it('switches between a single role and the full matrix', async () => {
+    render(<AdminRbacPage />);
+    const picker = screen.getByRole('combobox', { name: /ดูสิทธิ์ของ/ });
+    expect(screen.getByRole('table')).toHaveAttribute('data-role', 'staff');
+    await userEvent.selectOptions(picker, 'all');
+    expect(screen.getByRole('table')).toHaveAttribute('data-role', 'all');
+  });
+
   it('AdminRbacPage documents Member-Scoped visibility and Staff completed-task lock', () => {
     render(<AdminRbacPage />);
     expect(screen.getAllByText(/Member-Scoped/).length).toBeGreaterThan(0);

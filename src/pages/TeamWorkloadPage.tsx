@@ -122,7 +122,8 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
               >
                 <td>
                   <button
-                    className="flex items-center gap-2 text-left"
+                    aria-pressed={memberId === s.user.id}
+                    className="flex items-center gap-2 text-left hover:underline aria-pressed:font-semibold aria-pressed:text-indigo-700"
                     onClick={() => {
                       setParams(memberId === s.user.id ? {} : { member: s.user.id });
                       setMode('all');
@@ -133,7 +134,14 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
                   </button>
                 </td>
                 <td>
-                  <progress className="mr-2 h-2 w-12 accent-indigo-600 lg:w-24" max={max} value={s[sort]} />
+                  {sort === 'open' ? (
+                    <span className="mr-2 inline-flex h-2 w-14 overflow-hidden rounded-full bg-slate-100 sm:w-24 lg:w-32"
+                      role="img" aria-label={`รอเริ่ม ${s.todo} กำลังทำ ${s.doing} รอตรวจ ${s.review}`}>
+                      <span className="bg-slate-400" style={{ width: s.todo / max * 100 + '%' }} />
+                      <span className="bg-indigo-500" style={{ width: s.doing / max * 100 + '%' }} />
+                      <span className="bg-amber-500" style={{ width: s.review / max * 100 + '%' }} />
+                    </span>
+                  ) : <progress className="mr-2 h-2 w-14 sm:w-24 lg:w-32" max={max} value={s[sort]} />}
                   {s[sort]}
                 </td>
                 <td data-testid="total-tasks">{s.list.length} งาน</td>
@@ -149,7 +157,7 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
         {!stats.length && <p className="empty-state">ยังไม่มีข้อมูลสมาชิกในขอบเขตโปรเจคของคุณ</p>}
       </div>
       <p className="text-xs text-slate-500">
-        นับทั้งผู้รับผิดชอบและผู้ร่วมงาน งานล่าช้ารวมอยู่ในงานค้างแล้ว{' '}
+        แถบเปรียบเทียบกับค่าสูงสุดในทีม · นับทั้งผู้รับผิดชอบและผู้ร่วมงาน งานล่าช้ารวมอยู่ในงานค้างแล้ว{' '}
         {sort === 'hours' && ' · รวมชั่วโมงเฉพาะงานค้างที่ระบุค่าประมาณ'}
       </p>
       <div className="flex flex-wrap items-center justify-between gap-3">

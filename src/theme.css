@@ -205,3 +205,68 @@ html[data-theme='dark'] {
     animation-iteration-count: 1 !important;
   }
 }
+
+.btn-primary, .btn-secondary, .view-tab {
+  transition: background-color .16s, color .16s, border-color .16s, box-shadow .16s;
+}
+.btn-primary:enabled:hover {
+  box-shadow: 0 4px 12px rgb(67 56 202 / 18%);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn-primary:enabled {
+    transition-property: transform, background-color, box-shadow;
+  }
+  .btn-primary:enabled:hover { transform: translateY(-1px); }
+  .btn-primary:enabled:active { transform: translateY(0); }
+}
+:is(.btn-primary, .btn-secondary)[aria-busy='true'] { cursor: progress; }
+[aria-busy='true']:is(.btn-primary, .btn-secondary)::before {
+  content: '';
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+
+@media (max-width: 767px) {
+  .project-task-list, .project-task-list tbody { display: block; }
+  .project-task-list thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .project-task-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 14px;
+    overflow-wrap: anywhere;
+  }
+  .project-task-list td { padding: 0; }
+  .project-task-list td[rowspan], .project-task-list td[colspan],
+  .project-task-list td:nth-last-child(8), .project-task-list td:nth-last-child(7) { grid-column: 1 / -1; }
+  .project-task-list td[rowspan] { padding: 8px; border: 0; border-radius: 6px; }
+  .project-task-list td[rowspan] span { margin: 0 6px 0 0; }
+  .project-task-list td:nth-last-child(8) { font-size: 14px; line-height: 1.5; }
+  .project-task-list td:nth-last-child(2) { grid-column: 2; grid-row: 3; }
+  .project-task-list tr:has([rowspan]) td:nth-last-child(2) { grid-row: 4; }
+  .project-task-list td:last-child { text-align: right; }
+}
+
+[data-theme='dark'] :is(.kanban-stack, .kanban-cell):not(.drag-over, .drag-blocked) {
+  background: #141922;
+}
+[data-theme='dark'] :is(.kanban-card, .kanban-drag-image) {
+  background-color: #202633;
+  border-color: #343e50;
+}
+
+.permission-table thead { position: sticky; top: 0; z-index: 11; }
+@media (max-width: 767px) {
+  .permission-table:not([data-role="all"]) { min-width: 0; table-layout: fixed; }
+  .permission-table :is(th, td) { padding: 12px; }
+  .permission-table :is(th, td):first-child { width: 40vw; }
+  .permission-table[data-role="admin"] tr > :nth-child(n+3),
+  .permission-table[data-role="executive"] tr > :not(:first-child, :nth-child(3)),
+  .permission-table[data-role="supervisor"] tr > :not(:first-child, :nth-child(4)),
+  .permission-table[data-role="staff"] tr > :not(:first-child, :nth-child(5)) { display: none; }
+}

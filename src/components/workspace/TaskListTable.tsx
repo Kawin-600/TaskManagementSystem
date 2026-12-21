@@ -94,7 +94,7 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
         </div>
       </div>
       <div className="scroll-edges overflow-x-auto">
-        <table className="w-full text-left text-xs">
+        <table className="project-task-list w-full text-left text-xs">
           <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs font-semibold text-slate-500">
             <tr>
               <th className="whitespace-nowrap px-4 py-3">Module</th>
@@ -138,11 +138,11 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
                       <span>{task.module?.trim() || 'ไม่ได้ระบุ Module'}</span>
                       <span className="mt-1.5 inline-block rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500 ring-1 ring-slate-200">{count} งาน</span>
                     </td>}
-                    <td className={`px-4 py-3.5 font-semibold ${overdue ? 'text-rose-600' : 'text-slate-800'}`}>
+                    <td className="px-4 py-3.5 font-semibold text-slate-800">
                       <div className="flex items-center gap-2">
-                        <span>{task.title}</span>
+                        <button className="min-w-0 text-left hover:underline">{task.title}</button>
                         {overdue && (
-                          <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
+                          <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
                             เลยกำหนด
                           </span>
                         )}
@@ -155,7 +155,7 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
                     </td>
                     <td className="px-4 py-3">
                       {task.feature?.trim() ? (
-                        <span className="inline-block rounded-lg bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-700 ring-1 ring-indigo-100">
+                        <span className="text-slate-600">
                           {task.feature.trim()}
                         </span>
                       ) : (

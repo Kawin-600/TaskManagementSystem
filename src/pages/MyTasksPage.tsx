@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { submittedBy } from '../domain/taskReview';
 import { Link, useSearchParams } from 'react-router-dom';
-import { GripVertical, Bookmark, RotateCcw } from 'lucide-react';
+import { LayoutList, Table2, Columns3, GripVertical, Bookmark, RotateCcw } from 'lucide-react';
 import { canCreateTask, canEditTask, participatesInTask, validateTaskStatusTransition } from '../domain/rbac';
 import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { readOnboardingState, updateOnboardingState } from '../domain/onboarding';
@@ -16,15 +16,8 @@ import './inbox.css';
 const ranks = { urgent: 0, high: 1, medium: 2, low: 3 };
 const statuses: TaskStatus[] = ['todo', 'in_progress', 'review', 'completed'];
 const filters = [
-  'all',
-  'today',
-  'in_progress',
-  'overdue',
-  'todo',
-  'review',
-  'completed',
-  'week',
-  'submitted',
+  'all', 'today', 'week', 'overdue', 'submitted',
+  'todo', 'in_progress', 'review', 'completed',
 ] as const;
 const labels = {
   all: 'ทั้งหมด',
@@ -252,6 +245,7 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
     keys.map((k) => (
       <button
         key={k}
+        data-filter-key={k}
         aria-pressed={filter === k}
         className={'view-tab ' + (filter === k ? 'view-tab-active' : 'view-tab-idle')}
         onClick={() => choose(k)}
@@ -265,14 +259,16 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
         <div className="view-tabs inbox-tabs">{tabs(filters)}</div>
         <div className="inbox-filters flex flex-wrap items-center gap-2">
           <div className="view-tabs inbox-layout">
-            {['รายการ', 'ตาราง', 'บอร์ด'].map((layout) => (
+            {Object.entries({ รายการ: LayoutList, ตาราง: Table2, บอร์ด: Columns3 }).map(([layout, Icon]) => (
               <button
                 key={layout}
+                title={layout}
+                aria-label={layout}
                 aria-pressed={layout === view.layout}
                 className={'view-tab ' + (layout === view.layout ? 'view-tab-active' : 'view-tab-idle')}
                 onClick={() => change({ ...view, layout })}
               >
-                {layout}
+                <Icon size={16} aria-hidden /> <span>{layout}</span>
               </button>
             ))}
           </div>
@@ -357,7 +353,7 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
       )}
       {(filter !== 'all' || view.project !== 'all') && (
         <button
-          className="flex items-center gap-2 text-indigo-700"
+          className="flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
           onClick={() => {
             change(defaults);
             choose('all');

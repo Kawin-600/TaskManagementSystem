@@ -23,6 +23,33 @@ const calendar = { ...props, canAddTaskOnDate: false, onAddTaskOnDate: vi.fn() }
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Schedule planning', () => {
+  it('shows earlier and upcoming tasks together in due-date order on phones', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const earlier = { ...task, id: 'old', title: 'Older work', dueDate: '2026-12-04' };
+    render(<CalendarBoard {...calendar} tasks={[task, earlier]} />);
+    const rows = screen.getAllByRole('button', { name: /Release/ });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(earlier.title);
+    expect(rows[0]).toBeVisible();
+    expect(rows[1]).toHaveTextContent(task.title);
+    expect(screen.queryByText(/ก่อนวันนี้/)).toBeNull();
+  });
+
+  it('keeps full project color and total duration across week boundaries', () => {
+    const onTaskClick = vi.fn();
+    render(<CalendarBoard {...calendar} onTaskClick={onTaskClick} />);
+    const bars = screen.getAllByRole('button', { name: /Check copy/ });
+    expect(bars).toHaveLength(2);
+    for (const bar of bars) {
+      expect(bar).toHaveStyle({ backgroundColor: project.color });
+      expect(bar).toHaveTextContent('7 วัน');
+    }
+    expect(bars[0]).toHaveClass('rounded-l-lg', 'rounded-r-none');
+    expect(bars[1]).toHaveClass('rounded-l-none', 'rounded-r-lg');
+    fireEvent.click(bars[1]);
+    expect(onTaskClick).toHaveBeenCalledWith(task.id);
+  });
+
   it('defaults to agenda on phones, then selects a day or a week without losing the date', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const onMonthChange = vi.fn();

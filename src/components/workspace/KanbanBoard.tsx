@@ -234,7 +234,7 @@ export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardP
         <UndoIcon size={15} />{history.redo ? 'ทำซ้ำการย้าย' : 'ย้อนการย้าย'}
       </button>}
     </div>
-    <div ref={scroll} data-kanban-board className="kanban-scroll" onDragStart={event => event.preventDefault()}>
+    <div ref={scroll} data-kanban-board data-dragging={!!dragged} className="kanban-scroll" onDragStart={event => event.preventDefault()}>
       <div className="kanban-mobile-tabs">
         {visible.map(id => <button type="button" key={id} data-column={id}
           className={`kanban-col ${dropClass(id)}`} aria-pressed={active === id}

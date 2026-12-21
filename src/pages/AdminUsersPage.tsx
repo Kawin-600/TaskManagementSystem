@@ -20,6 +20,9 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
     newRole: UserRole;
     supervisedProjectNames: string[];
   } | null>(null);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const matches = users.filter(user => [user.name, user.email].some(value => value.toLowerCase().includes(query)));
   const [pendingDelete, setPendingDelete] = useState<User | null>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
@@ -86,9 +89,15 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
             <span>เพิ่มผู้ใช้งานใหม่</span>
           </button>
         </div>
-
+        <div className="border-b px-4 py-3 sm:px-6">
+          <input type="search" className="min-h-10 w-full border bg-slate-50 px-3 text-sm sm:max-w-sm"
+            aria-label="ค้นหาผู้ใช้" placeholder="ค้นหาชื่อหรืออีเมล" value={search}
+            onChange={e => setSearch(e.target.value)} />
+          {query && <span role="status" className="ml-3 text-xs text-slate-500">พบ {matches.length} คน</span>}
+        </div>
         <div className="divide-y divide-slate-100/80">
-          {users.map((u) => {
+          {!matches.length && <p className="empty-state">ไม่พบผู้ใช้ ลองค้นหาด้วยชื่อหรืออีเมลอื่น</p>}
+          {matches.map((u) => {
             const isSelf = u.id === currentUser.id;
             const roleEditable = canModifyUserRole(currentUser, u.id);
             const deletable = canDeleteUser(currentUser, u.id);
@@ -98,11 +107,11 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
                 key={u.id}
                 className="group flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 transition-colors hover:bg-indigo-50/40"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <AvatarCircle avatar={u.avatar} color={u.color} size="md" />
-                  <div>
+                  <div className="min-w-0 break-words">
                     <p className="text-sm font-semibold text-slate-800 transition-colors group-hover:text-indigo-700">{u.name}</p>
-                    <p className="text-xs text-slate-400">{u.email}</p>
+                    <p className="break-all text-xs text-slate-500">{u.email}</p>
                   </div>
                 </div>
 
@@ -131,7 +140,7 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
                         aria-label={`ลบผู้ใช้ ${u.name}`}
                         title="ลบผู้ใช้งาน"
                         onClick={() => setPendingDelete(u)}
-                        className="rounded-xl p-2 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 hover:ring-1 hover:ring-rose-100"
+                        className="rounded-xl p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 hover:ring-1 hover:ring-rose-100"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

@@ -59,6 +59,7 @@ export function ProjectWorkspacePage({
 
   const todayStr = getTodayStr();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('kanban');
+  const [recenter, setRecenter] = useState(0);
   const [yearMonth, setYearMonth] = useState<string>(getMonthYearStr(todayStr));
   const [zoom, setZoom] = useState<TimelineZoom>('normal');
   const [colorMode, setColorMode] = useState<TimelineColorMode>('project');
@@ -160,7 +161,10 @@ export function ProjectWorkspacePage({
               </button>
               <button
                 type="button"
-                onClick={() => setYearMonth(getMonthYearStr(todayStr))}
+                onClick={() => {
+                  setYearMonth(getMonthYearStr(todayStr));
+                  setRecenter(value => value + 1);
+                }}
                 className="rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
               >
                 เดือนนี้
@@ -181,6 +185,7 @@ export function ProjectWorkspacePage({
       )}
       {activeTab === 'timeline' && (
         <TimelineGantt
+          recenter={recenter}
           editing={editing}
           milestones={visibleMilestones.filter(m => m.projectId === project.id)}
           yearMonth={yearMonth}

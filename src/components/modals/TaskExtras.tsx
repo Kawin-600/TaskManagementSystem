@@ -50,12 +50,14 @@ export function TaskExtras({
   }
   return (
     <div className="task-extra">
-      <div className="mb-2 flex justify-between font-medium">
-        <span>งานย่อย</span>
-        <span>
-          {checklist.filter((i) => i.done).length}/{checklist.length}
-        </span>
-      </div>
+      {(editable || checklist.length > 0) && (
+        <div className="mb-2 flex justify-between font-medium">
+          <span>งานย่อย</span>
+          {checklist.length > 0 && <span className="tabular-nums text-slate-600">
+            {checklist.filter((i) => i.done).length}/{checklist.length}
+          </span>}
+        </div>
+      )}
       {checklist.map((item) => (
         <div key={item.id} className="flex items-center justify-between gap-2">
           <label className="min-w-0 break-words">

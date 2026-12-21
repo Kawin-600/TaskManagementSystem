@@ -67,14 +67,14 @@ export function FacebookSettings({ userId }: { userId: string }) {
     }
     finally { setBusy(false); }
   }
-  return <section className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">
+  return <section className="surface relative space-y-3 overflow-hidden p-4 sm:p-5">
     <h2 className="section-title border-l-4 border-blue-600 pl-3">Facebook Messenger</h2>
-    {configured !== undefined && <p className="text-sm leading-relaxed text-slate-600">{configured ? 'เชื่อมต่อ Facebook Messenger แล้ว' : 'ยังไม่ได้เชื่อมต่อ Facebook Messenger'}</p>}
+    {configured !== undefined && <p className={configured ? "text-sm font-medium text-emerald-700" : "text-sm text-slate-600"}>{configured ? 'เชื่อมต่อ Facebook Messenger แล้ว' : 'ยังไม่ได้เชื่อมต่อ Facebook Messenger'}</p>}
     {!botConfigured && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ผู้ดูแลต้องตั้งค่า Facebook Page บนเซิร์ฟเวอร์ก่อน</p>}
     {configured && <p className="text-sm leading-relaxed text-slate-600">แชทส่วนตัวกับ Page ใน Messenger เพื่อถามเรื่องงานของคุณได้</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-500 to-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-blue-600/25 transition hover:from-blue-400 hover:to-blue-600 disabled:cursor-not-allowed disabled:opacity-50">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ Facebook Messenger'}</button>
-      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-100/70 disabled:cursor-not-allowed disabled:opacity-50">สแกน QR Code</button>
+      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="btn-primary">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ Facebook Messenger'}</button>
+      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="btn-secondary">สแกน QR Code</button>
       {configured && <button type="button" disabled={busy || !botConfigured} onClick={() => void update('test')} className="btn-secondary">ส่งข้อความทดสอบ</button>}
       {configured && <button type="button" disabled={busy} onClick={() => void update('clear')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100/70 disabled:cursor-not-allowed disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button>}
     </div>

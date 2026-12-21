@@ -123,7 +123,7 @@
   cursor: default;
 }
 .draft-shell button.primary {
-  background: var(--blue);
+  background: #4547c8;
   color: white;
   border-color: transparent;
 }
@@ -246,7 +246,7 @@
 .mod-head .draft-link,
 .feature-head .draft-link:first-child {
   font-weight: 600;
-  color: #263864;
+  color: var(--ink);
 }
 .mod-head .draft-link svg:nth-child(2) {
   color: var(--blue);
@@ -262,7 +262,7 @@
   gap: 12px;
   align-items: center;
   padding: 10px 18px 10px 48px;
-  border-top: 1px solid #edf0f6;
+  border-top: 1px solid var(--edge);
   box-shadow: inset 4px 0 var(--mark, transparent);
   background: var(--shade, var(--paper, #fff));
 }
@@ -506,14 +506,14 @@
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
 }
 .draft-ready {
-  padding:18px 20px; margin-top:18px; border:1px solid #d9dff7; border-radius:16px;
+  padding:12px 16px; margin-top:12px; border:1px solid #d9dff7; border-radius:16px;
   background:linear-gradient(110deg,#fff,#eef1ff); --progress:#4547c8;
 }
 .draft-ready[data-ready=true] {background:#edfaf5;border-color:#bfead8;--progress:#067457}
 .draft-ready div {flex:1 1 260px}
-.draft-ready strong {display:block;font-size:18px}
+.draft-ready strong {display:block;font-size:16px}
 .draft-ready span,.draft-guide {color:#53637c;font-size:13px}
-.draft-ready progress {display:block;width:100%;max-width:430px;height:9px;margin-top:7px;accent-color:var(--progress)}
+.draft-ready progress {display:block;width:100%;max-width:430px;height:6px;margin-top:7px;accent-color:var(--progress)}
 .draft-ready button {color:var(--blue);font-weight:600}
 .draft-shell .draft-stats {display:flex;flex-wrap:wrap;gap:7px;margin:14px 0}
 .draft-shell .draft-stats button {flex-direction:row;align-items:center;padding:6px 12px;gap:8px;border-radius:22px;font-size:14px}
@@ -540,3 +540,23 @@
   .draft-shell footer .draft-line {flex-wrap:wrap}
   .draft-shell footer .primary {flex-grow:1}
 }
+
+[data-theme=dark] .draft-shell :is(.draft-alert, .draft-pill, .draft-row .review) {
+  background: #392c20;
+  color: #fcd38a;
+}
+[data-theme=dark] .draft-shell :is(.draft-alert.success, .draft-row .completed) {
+  background: #14352e;
+  color: #70e1ba;
+}
+[data-theme=dark] .draft-shell :is(.draft-stats button[aria-pressed=true], .selection, .draft-row .in_progress) {
+  background: var(--tint);
+  color: var(--accent);
+}
+[data-theme=dark] .draft-shell .draft-saved { color: #70e1ba; }
+[data-theme=dark] .draft-shell :is(.danger, .draft-icon:hover) { color: #fda4af; }
+[data-theme=dark] .draft-shell .draft-row select[data-unassigned=true] { color: #fcd38a; }
+[data-theme=dark] .draft-shell button:not(.primary, .danger):hover:enabled { color: var(--accent); }
+[data-theme=dark] .draft-shell [data-kind='added'] { --mark: #70e1ba; }
+[data-theme=dark] .draft-shell [data-kind='removed'] { --mark: #fda4af; }
+[data-theme=dark] .draft-shell :is([data-kind='updated'], [data-kind='missing']) { --mark: #fcd38a; }

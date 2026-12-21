@@ -239,7 +239,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
                 <Icon size={18} strokeWidth={1.7} className="shrink-0" />
                 <span className="rail-label">{label}</span>
                 {badge !== undefined && badge > 0 && (
-                  <span className="rail-count">{badge > 99 ? '99+' : badge}</span>
+                  <span className="rail-count" title="งานรอเริ่มและกำลังทำ">{badge > 99 ? '99+' : badge}</span>
                 )}
               </Link>
             </Fragment>

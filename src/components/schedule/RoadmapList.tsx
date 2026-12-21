@@ -32,7 +32,7 @@ export function RoadmapList({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] text-left text-xs">
+      <table className="roadmap-list w-full md:min-w-[820px] text-left text-xs">
         <thead>
           <tr className="border-b border-slate-200/80 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
             <th className="px-4 py-3 font-semibold">เฟส</th>

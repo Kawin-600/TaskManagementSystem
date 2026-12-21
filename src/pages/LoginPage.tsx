@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Spinner } from '../components/ui/Loading';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Layers, Lock, Mail, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -93,8 +93,8 @@ export function LoginPage() {
       <div className="relative flex flex-1 items-center justify-center p-4 sm:p-8">
         <div className="pointer-events-none absolute right-0 top-0 h-72 w-72 rounded-full bg-indigo-200/40 blur-3xl lg:hidden" />
       <div className="surface relative w-full max-w-md animate-scale-in p-5 sm:p-9">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white">
+        <div className="mb-5 flex flex-col items-center text-center">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white">
             <Layers className="h-7 w-7" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -182,6 +182,10 @@ export function LoginPage() {
           </button>
         </form>
 
+        <p className="mt-4 text-center text-sm text-slate-600">
+          ยังไม่มีบัญชีใช่ไหม{' '}
+          <Link to="/register" className="font-semibold text-indigo-700 hover:underline">สมัครสมาชิก</Link>
+        </p>
         <DemoQuickLogin
           users={users}
           isSubmitting={isSubmitting}

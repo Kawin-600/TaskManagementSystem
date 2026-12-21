@@ -71,7 +71,7 @@ export function KanbanTools({
       </div>
       <button type="button" aria-label="เฉพาะงานของฉัน" title="เฉพาะงานของฉัน" aria-pressed={filters.mine}
         onClick={() => setFilters({ ...filters, mine: !filters.mine })}>
-        <UserRound size={15} /><span className="hidden xl:inline">งานของฉัน</span>
+        <UserRound size={15} /><span className="hidden 2xl:inline">งานของฉัน</span>
       </button>
       <div className="kanban-views hidden gap-1.5 md:flex">{views}</div>
       <button type="button" aria-label="ตั้งค่าบอร์ด" title="ตั้งค่าบอร์ด" onClick={() => setSettingsOpen(true)}>

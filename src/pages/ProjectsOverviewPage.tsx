@@ -265,26 +265,29 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
                 className={
                   'group cursor-pointer gap-4 p-4 hover:bg-slate-50 ' +
                   (grid
-                    ? 'surface flex flex-col max-sm:gap-2'
+                    ? 'project-card surface flex flex-col max-sm:gap-3'
                     : 'grid min-w-[700px] grid-cols-[2fr_2fr_1fr_auto] items-center border-b')
                 }
               >
                 <div className="min-w-0">
                   <Link to={url} className="flex items-center gap-2 break-words font-semibold">
-                    <i className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
-                    {p.name}
+                    <span className="relative grid h-9 w-9 shrink-0 place-items-center" style={{ color: p.color }}>
+                      <span className="absolute inset-0 rounded-xl bg-current opacity-10" />
+                      <FolderOpen size={20} aria-hidden />
+                    </span>
+                    <span className="min-w-0">{p.name}</span>
                   </Link>
-                  {grid && p.description && (
-                    <p className="mt-2 line-clamp-2 text-sm text-slate-500 max-sm:hidden">{p.description}</p>
+                  {grid && (
+                    <p className="mt-2 line-clamp-2 min-h-10 text-sm text-slate-500 max-sm:hidden">{p.description}</p>
                   )}
-                  <div className="mt-3 flex items-center gap-3">
-                    <progress className="h-2 w-full accent-indigo-600" value={pct} max={100} />
+                  <div className="mt-3 flex items-center gap-3 text-sm font-semibold tabular-nums">
+                    <progress className="h-1.5 min-w-0 flex-1" aria-label={`ความคืบหน้า ${p.name}`} style={{ color: p.color }} value={pct} max={100} />
                     {pct}%
                   </div>
                 </div>
                 <div className="space-y-1 text-[13px]">
                   <p>
-                    ค้าง {pending.length} จาก {tasks.length} งาน {review > 0 && ' · รอตรวจ ' + review}{' '}
+                    {tasks.length ? `เสร็จแล้ว ${tasks.length - pending.length} จาก ${tasks.length} งาน` : 'ยังไม่มีงาน'} {review > 0 && ' · รอตรวจ ' + review}{' '}
                     {late > 0 && <strong className="text-rose-700"> · เลยกำหนด {late}</strong>}
                   </p>
                   {layout === 'พอร์ตโฟลิโอ' && (
@@ -304,15 +307,16 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
                     </>
                   )}
                 </div>
-                <div className="mt-auto flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                <div className={grid ? 'mt-auto flex items-center gap-2 border-t pt-3' : 'contents'}>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-slate-500">
                   <AvatarGroup members={members} />
                   <span>
                     {members.length} คน · หัวหน้า {users.find((u) => u.id === p.supervisorId)?.name ?? '—'}
                   </span>
                 </div>
-                <div className="flex items-center justify-end gap-3">
+                <div className="flex items-center justify-end gap-1">
                   <button
-                    className="mr-auto p-1 text-indigo-600"
+                    className={`rounded-lg p-2 hover:bg-indigo-50 ${pin ? 'text-amber-600' : 'text-slate-500'}`}
                     aria-label={'ปักหมุด ' + p.name}
                     aria-pressed={pin}
                     onClick={() => setPins(pin ? pins.filter((id) => id !== p.id) : [p.id, ...pins])}
@@ -329,6 +333,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
                       •••
                     </button>
                   )}
+                </div>
                 </div>
                 {manageable && menu === p.id && (
                   <div className="col-span-full flex flex-wrap gap-3 border-t pt-3 text-[13px]">

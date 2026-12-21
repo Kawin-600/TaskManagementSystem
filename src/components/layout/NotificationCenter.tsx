@@ -173,11 +173,12 @@ export function NotificationCenter({ openTask }: { openTask: (id: string) => voi
                       openTask(n.id);
                     }}
                   >
-                    <span className="block text-xs text-indigo-700">
-                      {!read.includes(n.key) && '● '}
+                    <span className="flex items-center gap-2 text-xs text-slate-500">
+                      {!read.includes(n.key) && <span className="h-2 w-2 rounded-full bg-indigo-500" aria-label="ยังไม่อ่าน" />}
                       {kinds[n.kind]}
+                      {n.date.includes('T') && <time className="ml-auto" dateTime={n.date}>{n.date.slice(11, 16)}</time>}
                     </span>
-                    <span className="block truncate font-medium">{n.title}</span>
+                    <strong className="my-0.5 block truncate font-semibold">{n.title}</strong>
                     <span className="block truncate text-xs text-slate-500">{n.detail}</span>
                   </button>
                 </div>

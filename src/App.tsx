@@ -80,9 +80,7 @@ function DraftsRoute() {
     return <Navigate to="/" replace />;
   }
   return (
-    <ReviewCenter>
-      <DraftsPage onSaveError={(message) => showToast(message, 'error')} />
-    </ReviewCenter>
+    <ReviewCenter onSaveError={(message) => showToast(message, 'error')} />
   );
 }
 

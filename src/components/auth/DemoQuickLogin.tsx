@@ -19,25 +19,25 @@ const ROLE_BUTTON_META: Array<{
   {
     role: 'admin',
     label: 'Admin',
-    style: 'border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100',
+    style: 'text-purple-700',
     Icon: Shield,
   },
   {
     role: 'supervisor',
     label: 'หัวหน้างาน',
-    style: 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100',
+    style: 'text-indigo-700',
     Icon: UserCheck,
   },
   {
     role: 'executive',
     label: 'ผู้บริหาร',
-    style: 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100',
+    style: 'text-sky-700',
     Icon: Briefcase,
   },
   {
     role: 'staff',
     label: 'เจ้าหน้าที่',
-    style: 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100',
+    style: 'text-emerald-700',
     Icon: User,
   },
 ];
@@ -46,7 +46,7 @@ export function DemoQuickLogin({ users, isSubmitting, onQuickLogin }: DemoQuickL
   if (!ENABLE_DEMO_AUTH) return null;
 
   return (
-    <div className="mt-6 border-t border-dashed border-slate-200 pt-5">
+    <div className="mt-4 border-t border-slate-200 pt-4">
       <p className="mb-2.5 text-center text-xs font-medium text-slate-500">
         ทดลองเข้าใช้งานด่วน (Demo Mode · รหัสผ่านเริ่มต้น: 1234)
       </p>
@@ -60,9 +60,9 @@ export function DemoQuickLogin({ users, isSubmitting, onQuickLogin }: DemoQuickL
               type="button"
               disabled={isSubmitting}
               onClick={() => onQuickLogin(sample?.id ?? DEMO_EXECUTIVE_USER_ID)}
-              className={`flex flex-col items-center gap-1 rounded-2xl border px-2 py-3 text-xs font-semibold shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:opacity-50 ${style}`}
+              className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-200 hover:bg-indigo-50 disabled:opacity-50"
             >
-              <Icon className="h-4 w-4" />
+              <Icon className={`h-4 w-4 ${style}`} />
               <span>{label}</span>
               <span className="max-w-full truncate text-[10px] font-normal opacity-75">
                 {sample?.name.split(' ')[0] ?? 'บัญชีตัวอย่าง'}

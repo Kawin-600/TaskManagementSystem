@@ -54,7 +54,7 @@ export function ChecklistPage({ onConvert }: { onConvert?: Convert } = {}) {
   return (
     <div className="notebook mx-auto max-w-4xl space-y-4 pb-16">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">เช็กลิสต์</h1>
+        <h1 className="sr-only">เช็กลิสต์</h1>
         <div className="view-tabs" role="group" aria-label="แหล่งรายการ">
           {['ส่วนตัว', 'งาน', 'รวม'].map((name, i) => (
             <button
@@ -211,9 +211,9 @@ function ChecklistPanel({ uid, work, onConvert }: { uid: string; work: boolean; 
           </p>
         </div>
         {data && (
-          <div className="text-[13px] text-slate-600">
+          <div role="status" className="min-w-24 text-[13px] font-medium tabular-nums text-slate-600">
             เสร็จแล้ว {done} จาก {filtered.length}
-            <div className="mt-1 h-1 rounded bg-slate-100">
+            <div className="mt-1 h-1.5 rounded bg-slate-100">
               <div
                 className="h-full rounded bg-emerald-600 transition-all"
                 style={{ width: (filtered.length ? (100 * done) / filtered.length : 0) + '%' }}
@@ -546,7 +546,7 @@ function PersonalGroup({
                 </button>
               )}
               {finished ? (
-                <CheckCircle2 size={21} className="mx-2 shrink-0 text-emerald-700" />
+                <CheckCircle2 size={21} className="mx-2 shrink-0 text-emerald-700 motion-safe:animate-fade-up" />
               ) : (
                 <button
                   className="notebook-icon"

@@ -41,9 +41,10 @@ export function RoadmapBoard({
   const todayPct = getTodayLinePct(todayStr, weeks);
 
   return <>
-    <p className="px-4 py-2 text-xs text-slate-600">
-      แผนประมาณจากสัดส่วนวันที่ผ่านไปถึง {formatThaiDateShort(todayStr)} เทียบกับความคืบหน้าจริงเฉลี่ยของแต่ละเฟส
-    </p>
+    <details className="px-4 py-2 text-xs text-slate-600">
+      <summary className="w-fit hover:text-indigo-700">วิธีคำนวณความคืบหน้า</summary>
+      <p className="mt-2">แผนประมาณจากสัดส่วนวันที่ผ่านไปถึง {formatThaiDateShort(todayStr)} เทียบกับความคืบหน้าจริงเฉลี่ยของแต่ละเฟส</p>
+    </details>
     <div className="overflow-x-auto">
       <div className={summary ? 'text-sm' : 'min-w-[1000px] text-xs'}>
         {!summary && <div className="flex border-b border-slate-200 bg-slate-50">
@@ -66,8 +67,12 @@ export function RoadmapBoard({
               </h3>
               {phases.map(phase => {
                 const items = projectMilestones.filter(m => m.phase === phase);
+                return { phase, items, ...phaseProgress(items, todayStr) };
+              }).sort((a, b) => summary
+                ? Number(!!b.late) - Number(!!a.late) || (b.expected - b.actual) - (a.expected - a.actual)
+                : 0
+              ).map(({ phase, items, actual, expected, warning, late }) => {
                 const label = phase === null ? 'ยังไม่จัด Phase' : 'Phase ' + phase;
-                const { actual, expected, warning, late } = phaseProgress(items, todayStr);
                 return <div key={phase ?? 'unassigned'} className="border-b border-slate-200">
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 font-medium tabular-nums">
                     <strong className="text-indigo-800">{label}</strong>

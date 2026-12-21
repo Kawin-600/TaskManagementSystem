@@ -79,7 +79,7 @@ export function AppShell({ onOpenCreateTask, onOpenTaskDetail, onOpenCreateProje
     : null;
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="app-shell flex h-dvh overflow-hidden">
       {/* Desktop Dual-Rail */}
       <div className="hidden h-full shrink-0 lg:flex">
         <IconRail hasSubPanel={subPanelMode !== null} />

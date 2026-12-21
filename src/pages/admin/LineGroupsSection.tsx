@@ -21,9 +21,18 @@ export function LineGroupsSection({ pollIntervalMs }: { pollIntervalMs?: number 
   return (
     <div className="space-y-6">
       <section className="surface space-y-3 p-5">
-        <h2 className="text-lg font-semibold text-slate-900">กลุ่ม LINE</h2>
-        <p className="text-sm leading-relaxed text-slate-600">เชื่อมต่อแล้ว {status?.count ?? 0} กลุ่ม · เชิญบอทเข้ากลุ่ม LINE ก่อน (เปิด "Allow bot to join group chats" ใน LINE Official Account Manager) แล้วส่งคำสั่งด้านล่างในกลุ่ม ในกลุ่มให้แท็กบอท ตอบกลับข้อความของบอท หรือพิมพ์ "บอท" นำหน้าข้อความ และพิมพ์ /members เพื่อดูรายชื่อสมาชิก</p>
-        {status && (!status.botConfigured || !status.aiConfigured) && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ตั้งค่า {!status.botConfigured ? 'LINE Channel Access Token' : ''}{!status.botConfigured && !status.aiConfigured ? ' และ ' : ''}{!status.aiConfigured ? 'Aimian (AIMIAN_ASSISTANT_ID และ AIMIAN_API_KEY)' : ''} ในเซิร์ฟเวอร์ก่อนใช้งาน</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-slate-900">กลุ่ม LINE</h2>
+          <span className="text-sm font-medium text-slate-600">{status ? `เชื่อมต่อแล้ว ${status.count} กลุ่ม` : 'กำลังตรวจสอบ…'}</span>
+        </div>
+        {status && (!status.botConfigured || !status.aiConfigured) && (
+          <p className="text-sm text-amber-800">ให้ผู้ดูแลตั้งค่าการเชื่อมต่อบนเซิร์ฟเวอร์ก่อนใช้งาน</p>
+        )}
+        <details className="space-y-2 text-sm text-slate-600">
+          <summary className="font-medium text-indigo-700">วิธีเชื่อมกลุ่มและตั้งค่าบอท</summary>
+          <p className="text-sm leading-relaxed text-slate-600">เชิญบอทเข้ากลุ่ม LINE ก่อน (เปิด "Allow bot to join group chats" ใน LINE Official Account Manager) แล้วส่งคำสั่งด้านล่างในกลุ่ม ในกลุ่มให้แท็กบอท ตอบกลับข้อความของบอท หรือพิมพ์ "บอท" นำหน้าข้อความ และพิมพ์ /members เพื่อดูรายชื่อสมาชิก</p>
+          {status && (!status.botConfigured || !status.aiConfigured) && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ตั้งค่า {!status.botConfigured ? 'LINE Channel Access Token' : ''}{!status.botConfigured && !status.aiConfigured ? ' และ ' : ''}{!status.aiConfigured ? 'Aimian (AIMIAN_ASSISTANT_ID และ AIMIAN_API_KEY)' : ''} ในเซิร์ฟเวอร์ก่อนใช้งาน</p>}
+        </details>
         <ConnectCommandPanel command={command} feedback={feedback} busy={busy} connectLabel="สร้างคำสั่งเชื่อมกลุ่ม LINE" copiedText="คัดลอกแล้ว นำไปส่งในกลุ่ม LINE" onConnect={() => void connect()} onFeedback={setFeedback} />
       </section>
       {status?.groups.map((group) => <BotGroupCard key={group.id} group={group} projects={status.projects} saving={savingGroups.has(group.id)} membersHint={membersHint}

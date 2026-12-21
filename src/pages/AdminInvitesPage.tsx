@@ -53,6 +53,8 @@ export function AdminInvitesPage() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
 
+  const [formOpen, setFormOpen] = useState<boolean>();
+  const showForm = formOpen ?? (!isLoading && !invites.length && !search && statusFilter === 'all');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<UserRole>('staff');
   const [expiresInHours, setExpiresInHours] = useState(168);
@@ -107,6 +109,7 @@ export function AdminInvitesPage() {
       } else {
         showToast(`สร้างและส่งรหัส ${result.invite.code} ไปยัง ${result.invite.email} เรียบร้อยแล้ว`, 'success');
       }
+      setFormOpen(false);
       setEmail('');
       setNote('');
       await loadInvites();
@@ -181,7 +184,7 @@ export function AdminInvitesPage() {
             จัดการรหัสเชิญ (Email Invite ID)
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            สร้างรหัสลงทะเบียนแบบสุ่มปลอดภัย ส่งให้ผู้รับทางอีเมล ติดตามสถานะ ส่งซ้ำ ยกเลิก และลบได้จากหลังบ้าน (รหัสที่หมดอายุเกิน 1 วันจะถูกลบอัตโนมัติ)
+            ส่งรหัสเชิญทางอีเมลและติดตามสถานะการสมัคร
           </p>
         </div>
 
@@ -206,8 +209,11 @@ export function AdminInvitesPage() {
         </div>
       </div>
 
-      {/* Create Form */}
-      <form
+      <button type="button" className={showForm ? 'btn-secondary' : 'btn-primary'}
+        aria-controls="invite-form" aria-expanded={showForm} onClick={() => setFormOpen(!showForm)}>
+        {showForm ? 'ซ่อนแบบฟอร์ม' : 'สร้างคำเชิญ'}
+      </button>
+      <form id="invite-form" hidden={!showForm} onFocus={() => setFormOpen(true)}
         onSubmit={handleCreate}
         className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
       >
@@ -361,6 +367,7 @@ export function AdminInvitesPage() {
                 invites.map((item) => {
                   const badge = STATUS_BADGE[item.status];
                   const isBusy = busyCode === item.code;
+                  const hoursLeft = Math.ceil((new Date(item.expiresAt).getTime() - Date.now()) / 3600000);
                   return (
                     <tr key={item.code} className="hover:bg-slate-50/70">
                       <td className="py-3 pr-4 font-mono font-bold text-slate-800">
@@ -410,6 +417,11 @@ export function AdminInvitesPage() {
                           dateStyle: 'short',
                           timeStyle: 'short',
                         })}
+                        {item.status === 'pending' && hoursLeft > 0 && (
+                          <div className={hoursLeft <= 24 ? 'font-medium text-amber-700' : 'text-xs'}>
+                            เหลือ {hoursLeft <= 24 ? `${hoursLeft} ชม.` : `${Math.floor(hoursLeft / 24)} วัน`}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -418,7 +430,7 @@ export function AdminInvitesPage() {
                             onClick={() => void handleCopy(item.registerUrl, `${item.code}-link`)}
                             className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
                           >
-                            คัดลอกลิงก์
+                            {copiedCode === item.code + '-link' ? 'คัดลอกแล้ว' : 'คัดลอกลิงก์'}
                           </button>
                           {item.status === 'pending' && (
                             <>

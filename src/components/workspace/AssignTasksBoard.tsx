@@ -19,6 +19,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
   const { users, updateTask } = useWorkspace();
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverMemberId, setDragOverMemberId] = useState<string | null>(null);
+  const [selectedMember, setSelectedMember] = useState<string>();
   const todayStr = getTodayStr();
 
   if (
@@ -38,12 +39,19 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
     setDraggedTaskId(null);
     if (!taskId) return;
 
+    await assign(taskId, memberId);
+  };
+
+  const assign = async (taskId: string, memberId: string) => {
     const task = tasks.find((item) => item.id === taskId);
     if (!task || task.assigneeId === memberId || !canEditTask(currentUser, task, project)) return;
     await updateTask(task.id, { assigneeId: memberId });
   };
 
   const unassignedTasks = tasks.filter((task) => !task.assigneeId);
+  const activeMember = selectedMember === '' || members.some(m => m.id === selectedMember)
+    ? selectedMember
+    : unassignedTasks.length ? '' : members.find(m => tasks.some(t => t.assigneeId === m.id))?.id ?? '';
   const renderTaskCard = (task: Task) => {
     const draggable = canEditTask(currentUser, task, project);
     const overdue = isTaskOverdue(task, todayStr);
@@ -93,13 +101,28 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
           </span>
           <StatusBadge status={task.status} />
         </div>
+        {draggable && (
+          <select className="min-h-10 w-full text-sm md:hidden" aria-label={`มอบหมาย ${task.title}`}
+            value={task.assigneeId || ''} onClick={e => e.stopPropagation()}
+            onChange={e => void assign(task.id, e.target.value)}>
+            <option value="">ยังไม่มอบหมาย</option>
+            {members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        )}
       </article>
     );
   };
 
   return (
-    <div className="flex items-start gap-4 overflow-x-auto pb-4">
-      <section
+    <div className="assignment-board flex flex-col items-start gap-4 overflow-x-auto pb-4 md:flex-row">
+      <select className="min-h-10 w-full md:hidden" aria-label="ดูงานตามผู้รับผิดชอบ"
+        value={activeMember} onChange={e => setSelectedMember(e.target.value)}>
+        <option value="">ยังไม่มอบหมาย ({unassignedTasks.length})</option>
+        {members.map(m => <option key={m.id} value={m.id}>
+          {m.name} ({tasks.filter(t => t.assigneeId === m.id).length})
+        </option>)}
+      </select>
+      <section data-active={activeMember === ''}
         data-testid="assign-column-unassigned"
         onDragOver={(e) => {
           e.preventDefault();
@@ -107,7 +130,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
         }}
         onDragLeave={() => setDragOverMemberId(null)}
         onDrop={(e) => void handleDrop(e, '')}
-        className={`relative flex min-h-[460px] w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
+        className={`relative flex w-full md:min-h-[280px] md:w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
           dragOverMemberId === ''
             ? 'border-indigo-400 bg-indigo-50 shadow-glow'
             : 'border-dashed border-slate-300 bg-slate-50/80'
@@ -138,6 +161,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
         return (
           <section
             key={member.id}
+            data-active={activeMember === member.id}
             data-testid={`assign-column-${member.id}`}
             onDragOver={(e) => {
               e.preventDefault();
@@ -145,7 +169,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
             }}
             onDragLeave={() => setDragOverMemberId(null)}
             onDrop={(e) => void handleDrop(e, member.id)}
-            className={`relative flex min-h-[460px] w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
+            className={`relative flex w-full md:min-h-[280px] md:w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
               isOver ? 'border-indigo-400 bg-indigo-50 shadow-glow' : 'border-slate-200/70 bg-slate-100/70'
             }`}
           >

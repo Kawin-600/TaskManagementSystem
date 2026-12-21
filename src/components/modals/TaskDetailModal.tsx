@@ -24,7 +24,7 @@ import {
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import type { TaskPriority, TaskStatus } from '../../types/models';
-import { AvatarCircle, PriorityBadge } from '../ui/Badges';
+import { AvatarCircle, PriorityBadge, StatusBadge } from '../ui/Badges';
 import { TaskPanel } from './TaskPanel';
 import { TaskExtras } from './TaskExtras';
 
@@ -88,6 +88,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
   const [showSubmission, setShowSubmission] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [returnReason, setReturnReason] = useState('');
+  const [approving, setApproving] = useState(false);
   const [returning, setReturning] = useState(false);
   const [returnImage, setReturnImage] = useState('');
   const [returnImageName, setReturnImageName] = useState('');
@@ -213,6 +214,21 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
     </section>
   );
 
+  const owner = users.find(u => u.id === task.assigneeId);
+  const summary = (
+    <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-b pb-4 text-sm text-slate-600">
+      <StatusBadge status={task.status} />
+      <span className="flex min-w-0 items-center gap-2">
+        <AvatarCircle avatar={owner?.avatar ?? '?'} color={owner?.color} size="xs" />
+        <span className="truncate">{owner?.name ?? 'ยังไม่มอบหมาย'}</span>
+      </span>
+      {task.dueDate ? (
+        <time className={`flex items-center gap-1.5 ${isTaskOverdue(task) ? 'font-medium text-rose-700' : ''}`} dateTime={task.dueDate}>
+          <CalendarDays size={15} aria-hidden /> กำหนดส่ง {formatThaiDateShort(task.dueDate)}
+        </time>
+      ) : <span>กำหนดส่ง · ยังไม่ระบุ</span>}
+    </div>
+  );
   const extras = (
     <TaskExtras
       key={task.id}
@@ -419,26 +435,31 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
       ...(priorityEditable && { priority }),
       ...(datesEditable && { startDate, dueDate }),
     };
-    if (prepareSubmission) {
-      const dirty = Object.entries(fields).some(([key, value]) => {
-        const original =
-          task[key as keyof typeof task] ??
-          (key === 'collaboratorIds' ? [] : key === 'milestoneId' ? null : '');
-        return JSON.stringify(original) !== JSON.stringify(value);
-      });
-      if (dirty) {
-        setSubmitting(true);
-        const saved = await updateTask(task.id, fields);
-        setSubmitting(false);
-        if (!saved) return;
-      }
-      setShowSubmission(true);
-    } else if (await updateTask(task.id, fields)) onClose();
+    setSubmitting(true);
+    try {
+      if (prepareSubmission) {
+        const dirty = Object.entries(fields).some(([key, value]) => {
+          const original =
+            task[key as keyof typeof task] ??
+            (key === 'collaboratorIds' ? [] : key === 'milestoneId' ? null : '');
+          return JSON.stringify(original) !== JSON.stringify(value);
+        });
+        if (dirty && !(await updateTask(task.id, fields))) return;
+        setShowSubmission(true);
+      } else if (await updateTask(task.id, fields)) onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleApprove = async () => {
-    const ok = await approveTask(task.id);
-    if (ok) onClose();
+    if (approving || returning) return;
+    setApproving(true);
+    try {
+      if (await approveTask(task.id)) onClose();
+    } finally {
+      setApproving(false);
+    }
   };
 
   const handleReject = async () => {
@@ -511,12 +532,9 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
       reader.readAsDataURL(file);
     };
     return (
-      <TaskPanel {...panel} title="ตรวจสอบงาน" subtitle={`${task.title} · ${project?.name ?? ''}`}>
-        {extras}
+      <TaskPanel {...panel} title="ตรวจสอบงาน" subtitle={embedded ? project?.name : `${task.title} · ${project?.name ?? ''}`}>
+        {summary}
         <div className="space-y-5 text-sm">
-          <p className="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-4 py-3 text-indigo-900">
-            งานนี้กำลังรอการตรวจสอบ
-          </p>
           <section aria-label="ผลงานที่ส่ง" className="space-y-3">
             <h4 className="flex items-center gap-2 text-sm font-bold text-slate-800 before:h-4 before:w-1 before:rounded-full before:bg-gradient-to-b before:from-indigo-500 before:to-violet-500 before:content-['']">
               ผลงานที่ส่ง
@@ -622,7 +640,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
               <div className="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
-                  disabled={returning || readingReturnImage}
+                  disabled={approving || returning || readingReturnImage}
                   onClick={handleReject}
                   className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -631,16 +649,17 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                 </button>
                 <button
                   type="button"
-                  disabled={returning}
+                  disabled={approving || returning}
                   onClick={handleApprove}
                   className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-emerald-400 hover:to-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  อนุมัติงาน
+                  {approving ? 'กำลังอนุมัติ…' : 'อนุมัติงาน'}
                 </button>
               </div>
             </div>
           )}
+          {extras}
         </div>
       </TaskPanel>
     );
@@ -676,7 +695,12 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
     startDate && dueDate && dueDate >= startDate ? calculateDaysBetween(startDate, dueDate) : 0;
 
   return (
-    <TaskPanel {...panel} title={task.title} subtitle={project?.name}>
+    <TaskPanel {...panel} title={task.title} subtitle={project?.name}
+      onEditTitle={editable ? () => {
+        setCompletedTab('details');
+        requestAnimationFrame(() => document.getElementById('edit-task-title')?.focus());
+      } : undefined}>
+      {summary}
       {task.status === 'in_progress' &&
         commentable &&
         validateTaskStatusTransition(currentUser, task, 'review', project).allowed && (
@@ -857,19 +881,6 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                   <div className="grid items-center gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_11rem]">
                     <dl className="flex flex-wrap items-center gap-x-6 gap-y-3">
                       <div>
-                        <dt className="flex items-center gap-1.5 font-medium text-slate-600">
-                          <CalendarDays aria-hidden="true" className="h-4 w-4 text-indigo-600" />
-                          กำหนดส่ง
-                        </dt>
-                        <dd className="mt-1 text-base font-bold tracking-tight text-slate-900">
-                          {task.dueDate ? (
-                            <time dateTime={task.dueDate}>{formatThaiDateShort(task.dueDate)}</time>
-                          ) : (
-                            'ยังไม่ระบุ'
-                          )}
-                        </dd>
-                      </div>
-                      <div className="border-l border-slate-200 pl-4">
                         <dt className="font-medium text-slate-600">ความสำคัญ</dt>
                         <dd className="mt-1">
                           <PriorityBadge priority={task.priority} />
@@ -880,7 +891,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                   </div>
                   {!!task.collaboratorIds?.length && (
                     <div className="space-y-1 border-t border-slate-100 bg-slate-50/70 px-4 py-3 leading-relaxed text-slate-600">
-                      <p>ผู้รับผิดชอบหลัก · {users.find((u) => u.id === task.assigneeId)?.name}</p>
+
                       <p>
                         ผู้ร่วมงาน ·{' '}
                         {users
@@ -1080,8 +1091,8 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                       </button>
                     )}
                     {editable && (
-                      <button type="submit" className="btn-primary px-5">
-                        บันทึกการแก้ไข
+                      <button type="submit" disabled={submitting} aria-busy={submitting} className="btn-primary px-5">
+                        {submitting ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}
                       </button>
                     )}
                   </div>

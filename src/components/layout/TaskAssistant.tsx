@@ -116,7 +116,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail, enableAI = false }: {
               <X className="h-4 w-4" />
             </button>
           </header>
-          <div ref={historyRef} role="log" aria-label="บทสนทนา" className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-slate-50/80 to-white p-4 text-sm">
+          <div ref={historyRef} role="log" data-empty={!messages.length && !pendingQuestion} aria-label="บทสนทนา" className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-slate-50/80 to-white p-4 text-sm">
             <p className="rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2.5 text-slate-600 shadow-sm">ถามเรื่องกำหนดส่ง สถานะ หรือให้ช่วยจัดลำดับงานได้เลย{enableAI && visibleTasks.length > 60 && ` · ส่งข้อมูลให้ Aimian สูงสุด 60 จาก ${visibleTasks.length} งาน`}</p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((question) => (

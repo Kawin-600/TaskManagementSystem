@@ -9,6 +9,7 @@ import {
   Link2,
   Maximize2,
   Minimize2,
+  Pencil,
   Star,
   X,
 } from 'lucide-react';
@@ -23,13 +24,14 @@ type Props = {
   task: Task;
   title: string;
   subtitle?: string;
+  onEditTitle?: () => void;
   children: ReactNode;
   onClose: () => void;
   onNavigate?: (id: string) => void;
   onBack?: () => void;
   embedded?: boolean;
 };
-export function TaskPanel({ task, title, subtitle, children, onClose, onNavigate, onBack, embedded }: Props) {
+export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClose, onNavigate, onBack, embedded }: Props) {
   const { visibleTasks, createTask } = useWorkspace();
   const { currentUser } = useAuth();
   const [width, resize] = usePreference('task-panel.width', 560);
@@ -247,7 +249,14 @@ export function TaskPanel({ task, title, subtitle, children, onClose, onNavigate
           <input aria-label="ลิงก์งาน" value={copy} readOnly onFocus={(e) => e.target.select()} />
         )}
         <div className="task-panel-content">
-          <h2 className="break-words text-xl font-semibold">{title}</h2>
+          <h2 className="break-words text-xl font-semibold">
+            {onEditTitle ? (
+              <button type="button" className="max-w-full text-left hover:text-indigo-700"
+                title="แก้ไขชื่องาน" onClick={onEditTitle}>
+                {title} <Pencil size={15} aria-hidden className="inline text-slate-500" />
+              </button>
+            ) : title}
+          </h2>
           <p className="mb-4 break-words text-sm text-slate-500">{subtitle}</p>
           {children}
         </div>

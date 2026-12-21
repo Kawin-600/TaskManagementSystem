@@ -183,9 +183,11 @@ export function CalendarBoard({
                   <div className="pointer-events-none relative space-y-1 px-0.5 pb-2 pt-9">
                     {lanes.slice(0, limit).map((lane, index) => (
                       <div key={index} data-testid="calendar-lane" className="grid grid-cols-7">
-                        {lane.map(({ task, startCol, spanCols }) => {
+                        {lane.map(({ task, startCol, spanCols, isStartInWeek, isEndInWeek }) => {
                           const color = projectMap.get(task.projectId)?.color ?? '#4f46e5';
                           const overdue = isTaskOverdue(task, todayStr);
+                          const duration = calculateDaysBetween(task.startDate, task.dueDate);
+                          const label = task.title + (task.feature?.trim() ? ' · ' + task.feature.trim() : '');
                           return <button key={task.id} type="button" draggable={!!editing?.canChange(task)}
                             onDragStart={event => {
                               event.dataTransfer.effectAllowed = 'move';
@@ -194,11 +196,20 @@ export function CalendarBoard({
                             }}
                             onDragEnd={() => { setDragId(null); setTarget(''); }}
                             onClick={() => onTaskClick(task.id)}
-                            title={`${task.title} · ${calculateDaysBetween(task.startDate, task.dueDate)} วัน · ${formatThaiDateShort(task.dueDate)}`}
-                            style={{ gridColumn: `${startCol + 1} / span ${spanCols}`, borderColor: color, backgroundColor: `color-mix(in srgb, ${color} 12%, var(--paper))` }}
-                            className={`mx-0.5 h-6 truncate rounded border-l-[3px] px-1.5 text-left text-xs font-medium text-slate-800 hover:underline ${dragging ? '' : 'pointer-events-auto'}`}>
-                            {overdue && <span className="font-bold text-rose-700">! </span>}
-                            {task.title}{task.feature?.trim() && ' · ' + task.feature}
+                            title={`${label} · ${duration} วัน · ${formatThaiDateShort(task.dueDate)}`}
+                            style={{ gridColumn: `${startCol + 1} / span ${spanCols}`, backgroundColor: color }}
+                            className={`mx-0.5 flex h-6 min-w-0 items-center justify-between overflow-hidden bg-gradient-to-b from-white/15 to-transparent px-2 text-left text-[11px] font-medium text-white shadow-md shadow-slate-900/10 transition hover:shadow-lg hover:brightness-110 motion-safe:hover:-translate-y-px
+                              ${isStartInWeek ? 'rounded-l-lg' : 'rounded-l-none'} ${isEndInWeek ? 'rounded-r-lg' : 'rounded-r-none'}
+                              ${overdue ? 'ring-2 ring-rose-500 ring-offset-1 ring-offset-[var(--paper)]' : ''}
+                              ${dragging ? '' : 'pointer-events-auto'}`}>
+                            {overdue && <span className="sr-only">เลยกำหนด </span>}
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/90" />
+                              <span className="truncate">{label}</span>
+                            </span>
+                            <span className="ml-1 shrink-0 rounded-md bg-black/20 px-1 py-0.5 text-[10px] tabular-nums">
+                              {duration} วัน
+                            </span>
                           </button>;
                         })}
                       </div>

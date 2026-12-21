@@ -57,13 +57,13 @@ function LineSettings({ userId }: { userId: string }) {
     } catch { tab?.close(); setFeedback('ติดต่อระบบ LINE ไม่สำเร็จ'); }
     finally { setBusy(false); }
   }
-  return <section className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">
+  return <section className="surface relative space-y-3 overflow-hidden p-4 sm:p-5">
     <h2 className="section-title border-l-4 border-green-500 pl-3">LINE</h2>
-    <p className="text-sm leading-relaxed text-slate-600">{configured ? 'เชื่อมต่อ LINE แล้ว' : 'ยังไม่ได้เชื่อมต่อ LINE'}</p>
+    <p className={configured ? "text-sm font-medium text-emerald-700" : "text-sm text-slate-600"}>{configured ? 'เชื่อมต่อ LINE แล้ว' : 'ยังไม่ได้เชื่อมต่อ LINE'}</p>
     {!ready && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ผู้ดูแลต้องตั้งค่า LINE Login และ Messaging API บนเซิร์ฟเวอร์ก่อน</p>}
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy || !ready} onClick={() => void update('connect')} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-green-500 to-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-md shadow-emerald-600/25 transition hover:from-green-400 hover:to-emerald-500 disabled:cursor-not-allowed disabled:opacity-50">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ LINE'}</button>
-      <button type="button" disabled={busy || !ready || !qrReady} onClick={() => void update('qr')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-green-200 bg-green-50/60 px-4 py-2 text-sm font-semibold text-green-700 transition hover:bg-green-100/70 disabled:cursor-not-allowed disabled:opacity-50">สแกน QR Code</button>
+      <button type="button" disabled={busy || !ready} onClick={() => void update('connect')} className="btn-primary">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ LINE'}</button>
+      <button type="button" disabled={busy || !ready || !qrReady} onClick={() => void update('qr')} className="btn-secondary">สแกน QR Code</button>
       {configured && <><button type="button" disabled={busy} onClick={() => void update('test')} className="btn-secondary">ส่งข้อความทดสอบ</button>
       <button type="button" disabled={busy} onClick={() => void update('clear')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100/70 disabled:cursor-not-allowed disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button></>}
     </div>
@@ -118,13 +118,13 @@ function TelegramSettings({ userId }: { userId: string }) {
     } catch (error) { tab?.close(); setFeedback(error instanceof Error ? error.message : 'เกิดข้อผิดพลาด'); }
     finally { setBusy(false); }
   }
-  return <div className="surface relative space-y-4 overflow-hidden p-5 transition hover:shadow-card-hover"><h2 className="section-title border-l-4 border-sky-500 pl-3">Telegram</h2>
-    <p className="text-sm leading-relaxed text-slate-600">{configured === undefined ? 'กำลังตรวจสอบ…' : configured ? 'เชื่อมต่อ Telegram แล้ว' : 'ยังไม่ได้เชื่อมต่อ Telegram'}</p>
+  return <div className="surface relative space-y-3 overflow-hidden p-4 sm:p-5"><h2 className="section-title border-l-4 border-sky-500 pl-3">Telegram</h2>
+    <p className={configured ? "text-sm font-medium text-emerald-700" : "text-sm text-slate-600"}>{configured === undefined ? 'กำลังตรวจสอบ…' : configured ? 'เชื่อมต่อ Telegram แล้ว' : 'ยังไม่ได้เชื่อมต่อ Telegram'}</p>
     {configured && <p className="text-sm leading-relaxed text-slate-600">พิมพ์ถาม AI ในแชตส่วนตัวกับบอทได้ โดยต้องตั้งค่า AI บนเซิร์ฟเวอร์</p>}
     {!botConfigured && <p className="rounded-xl border border-amber-200/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-800">ผู้ดูแลต้องตั้งค่า TELEGRAM_BOT_TOKEN บนเซิร์ฟเวอร์ก่อน</p>}
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy || !botConfigured} onClick={() => void update('connect')} className="btn-primary">{configured ? 'เชื่อมต่อบัญชีอื่น' : 'เชื่อมต่อ Telegram'}</button>
-      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-2 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100/70 disabled:cursor-not-allowed disabled:opacity-50">สแกน QR Code</button>
+      <button type="button" disabled={busy || !botConfigured} onClick={() => void update('qr')} className="btn-secondary">สแกน QR Code</button>
       {configured && <><button type="button" disabled={busy} onClick={() => void update('test')} className="btn-secondary">ส่งข้อความทดสอบ</button>
       <button type="button" disabled={busy} onClick={() => void update('clear')} className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/60 px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100/70 disabled:cursor-not-allowed disabled:opacity-50">ยกเลิกการเชื่อมต่อ</button></>}
     </div>
@@ -141,10 +141,10 @@ function TelegramChecklist<T extends string>({ title, options, labels, selected,
   onChange: (values: T[]) => void;
 }) {
   return (
-    <fieldset className="space-y-1.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+    <fieldset className="min-w-0 divide-y divide-slate-100">
       <legend className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-slate-700">{title}</legend>
       {options.map((option) => (
-        <label key={option} className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-transparent px-2.5 py-2 text-sm text-slate-700 transition hover:border-slate-200 hover:bg-white hover:shadow-sm has-[:checked]:border-indigo-100 has-[:checked]:bg-white has-[:checked]:text-indigo-800">
+        <label key={option} className="flex min-h-10 cursor-pointer items-center gap-2.5 px-2 py-2 text-sm text-slate-700 transition-colors hover:bg-slate-50">
           <input type="checkbox" className="h-4 w-4 cursor-pointer rounded accent-indigo-600" checked={selected.includes(option)} onChange={(event) =>
             onChange(event.target.checked ? [...selected, option] : selected.filter((value) => value !== option))
           } />
@@ -195,7 +195,7 @@ function TelegramConditionSettings({ userId }: { userId: string }) {
       } catch {
         setFeedback('บันทึกเงื่อนไขไม่สำเร็จ');
       }
-    }} className="surface relative space-y-4 overflow-hidden p-5 transition hover:shadow-card-hover">
+    }} className="surface relative space-y-3 overflow-hidden p-4 sm:p-5">
       <h2 className="section-title border-l-4 border-indigo-500 pl-3">กำหนดเงื่อนไขการแจ้งเตือน</h2>
       <div className="grid gap-4 sm:grid-cols-2">
         <TelegramChecklist title="แจ้งทันทีเมื่อ" options={telegramTopics}
@@ -208,6 +208,9 @@ function TelegramConditionSettings({ userId }: { userId: string }) {
       <TelegramChecklist title="สรุปรายวัน" options={telegramDigestKinds} labels={telegramDigestLabels}
         selected={preferences.digests} onChange={(digests) => setPreferences({ ...preferences, digests })} />
       <p className="text-sm leading-relaxed text-slate-600">สรุปเฉพาะงานที่คุณรับผิดชอบ ใช้เวลาของเครื่อง และต้องเปิดเว็บพร้อมล็อกอินไว้</p>
+      <p role="status" className="text-sm font-medium text-slate-700">
+        เลือกแจ้งทันที {preferences.topics.length} เหตุการณ์ · {preferences.priorities.length} ระดับความสำคัญ · สรุปรายวัน {preferences.digests.length} รายการ
+      </p>
       <button type="submit" className="btn-primary">
         บันทึกเงื่อนไข
       </button>
@@ -244,12 +247,12 @@ export function TelegramSettingsPage() {
       </header>
       <section className="animate-fade-up space-y-3" aria-labelledby="account-heading">
         <div className="flex items-center gap-2.5"><UserRound size={34} className="rounded-xl bg-indigo-50 p-2 text-indigo-600 ring-1 ring-indigo-100" /><h2 id="account-heading" className="section-title">ข้อมูลบัญชี</h2></div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="surface flex items-center gap-4 p-5">
+        <div className="surface grid items-center divide-y sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          <div className="flex min-w-0 items-center gap-4 p-5">
             <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="lg" />
             <div className="min-w-0 space-y-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold text-slate-900">{currentUser.name}</h3><RoleBadge role={currentUser.role} /></div><p className="break-all text-sm text-slate-500">{currentUser.email}</p></div>
           </div>
-          <form onSubmit={(event) => { event.preventDefault(); void updateExcelAlias(alias); }} className="surface relative space-y-3 overflow-hidden p-5 transition hover:shadow-card-hover">
+          <form onSubmit={(event) => { event.preventDefault(); void updateExcelAlias(alias); }} className="min-w-0 space-y-3 p-5">
             <div><label htmlFor="excel-alias" className="mb-1.5 block text-xs font-semibold text-slate-700">ชื่อเล่นที่ใช้ใน Excel</label><p className="mt-1 text-xs text-slate-500">ใช้จับคู่กับคอลัมน์ Owner ตอนนำเข้างาน</p></div>
             <div className="flex flex-col gap-2 sm:flex-row"><input id="excel-alias" value={alias} onChange={(event) => setAlias(event.target.value)} maxLength={100} placeholder="ระบุชื่อที่ใช้ใน Excel" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" /><button type="submit" className="btn-primary">บันทึกชื่อ</button></div>
           </form>
@@ -257,7 +260,7 @@ export function TelegramSettingsPage() {
       </section>
       <section className="animate-fade-up space-y-3" aria-labelledby="notifications-heading">
         <div><div className="flex items-center gap-2.5"><Bell size={34} className="rounded-xl bg-violet-50 p-2 text-violet-600 ring-1 ring-violet-100" /><h2 id="notifications-heading" className="section-title">การแจ้งเตือน</h2></div><p className="mt-1.5 text-sm text-slate-500">เชื่อมต่อแชตส่วนตัวเพื่อรับการแจ้งเตือนงานของ {currentUser.name}</p></div>
-        <div className="grid items-start gap-4">
+        <div className="grid min-w-0 items-start gap-4">
           <TelegramSettings key={currentUser.id} userId={currentUser.id} />
           <LineSettings key={`line-${currentUser.id}`} userId={currentUser.id} />
           <FacebookSettings key={`facebook-${currentUser.id}`} userId={currentUser.id} />

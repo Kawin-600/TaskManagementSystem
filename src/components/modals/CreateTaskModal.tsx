@@ -223,6 +223,7 @@ export function CreateTaskModal({
                 const draft = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
                 if (draft) {
                   setTitle(draft.title);
+                  setExpanded(true);
                   setDescription(draft.description);
                   setModule(draft.module);
                   setFeature(draft.feature);
@@ -253,6 +254,7 @@ export function CreateTaskModal({
               setTemplate(e.target.value);
               if (t) {
                 setTitle(t.title);
+                setExpanded(true);
                 setDescription(t.description);
                 setPriority(t.priority);
                 setModule(t.module ?? '');
@@ -315,63 +317,7 @@ export function CreateTaskModal({
           />
         </div>
 
-        <button
-          type="button"
-          className="btn-secondary sm:hidden"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? 'ซ่อนรายละเอียดเพิ่มเติม' : 'เพิ่มรายละเอียดและผู้ร่วมงาน'}
-        </button>
-        <div className={expanded ? 'space-y-4' : 'hidden space-y-4 sm:block'}>
-          <div>
-            <label htmlFor="create-task-module" className="mb-1.5 block text-xs font-semibold text-slate-700">
-              Module
-            </label>
-            <input
-              id="create-task-module"
-              value={module}
-              onChange={(e) => setModule(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-            />
-          </div>
 
-          <div>
-            <label
-              htmlFor="create-task-feature"
-              className="mb-1.5 block text-xs font-semibold text-slate-700"
-            >
-              Feature
-            </label>
-            <input
-              id="create-task-feature"
-              type="text"
-              value={feature}
-              onChange={(e) => setFeature(e.target.value)}
-              placeholder="เช่น สมัครใช้งาน หรือ หน้าการเงิน"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-            />
-          </div>
-
-          <p className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-indigo-800">
-            เมื่อสร้างงาน ระบบจะสร้าง Milestone ชื่อเดียวกันและวางไว้ใน “ยังไม่จัด Phase” เพื่อให้ย้ายไป Phase
-            ที่ต้องการได้ทันที
-          </p>
-
-          <div>
-            <label htmlFor="create-task-desc" className="mb-1.5 block text-xs font-semibold text-slate-700">
-              เพิ่มเติม
-            </label>
-            <textarea
-              id="create-task-desc"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="อธิบายรายละเอียดขอบเขตงาน..."
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-            />
-          </div>
-        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label
@@ -424,14 +370,7 @@ export function CreateTaskModal({
           </div>
         </div>
 
-        <div className={expanded ? '' : 'hidden sm:block'}>
-          <TaskCollaborators
-            members={assignableMembers}
-            ownerId={effectiveAssigneeId}
-            selected={collaboratorIds}
-            onChange={setCollaboratorIds}
-          />
-        </div>
+
         <div className="space-y-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/60 p-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -480,12 +419,77 @@ export function CreateTaskModal({
           </div>
         </div>
 
-        <div className="sticky -bottom-5 flex justify-end gap-2.5 border-t border-slate-100 bg-white py-3 sm:static sm:pb-0 sm:pt-5">
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'ซ่อนรายละเอียดเพิ่มเติม' : 'เพิ่มรายละเอียดและผู้ร่วมงาน'}
+        </button>
+        <div className={expanded ? 'space-y-4' : 'hidden'}>
+          <div>
+            <label htmlFor="create-task-module" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Module
+            </label>
+            <input
+              id="create-task-module"
+              value={module}
+              onChange={(e) => setModule(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="create-task-feature"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
+              Feature
+            </label>
+            <input
+              id="create-task-feature"
+              type="text"
+              value={feature}
+              onChange={(e) => setFeature(e.target.value)}
+              placeholder="เช่น สมัครใช้งาน หรือ หน้าการเงิน"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+            />
+          </div>
+
+          <p className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-indigo-800">
+            เมื่อสร้างงาน ระบบจะสร้าง Milestone ชื่อเดียวกันและวางไว้ใน “ยังไม่จัด Phase” เพื่อให้ย้ายไป Phase
+            ที่ต้องการได้ทันที
+          </p>
+
+          <div>
+            <label htmlFor="create-task-desc" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              เพิ่มเติม
+            </label>
+            <textarea
+              id="create-task-desc"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="อธิบายรายละเอียดขอบเขตงาน..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+            />
+          </div>
+        </div>
+        <div className={expanded ? '' : 'hidden'}>
+          <TaskCollaborators
+            members={assignableMembers}
+            ownerId={effectiveAssigneeId}
+            selected={collaboratorIds}
+            onChange={setCollaboratorIds}
+          />
+        </div>
+        <div className="sticky -bottom-5 flex justify-end gap-2.5 border-t border-slate-100 bg-white py-3 sm:-bottom-6">
           <button type="button" onClick={onClose} className="btn-secondary">
             ยกเลิก
           </button>
-          <button type="submit" disabled={creating} className="btn-primary px-5">
-            บันทึกสร้างงาน
+          <button type="submit" disabled={creating} aria-busy={creating} className="btn-primary px-5">
+            {creating ? 'กำลังสร้างงาน…' : 'บันทึกสร้างงาน'}
           </button>
         </div>
       </form>

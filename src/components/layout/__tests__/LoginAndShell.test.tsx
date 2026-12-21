@@ -100,12 +100,20 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
   it('keeps the shell mounted while reviewing drafts and returning to the dashboard', async () => {
     const user = userEvent.setup();
     await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u2');
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ drafts: [] }))));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ drafts: [], jobs: [], sheets: [] }))));
     try {
       renderApp(['/']);
       const nav = await screen.findByRole('navigation', { name: 'เมนูหลัก' });
       const link = within(nav).getByRole('link', { name: 'โครงการรอตรวจ' });
       await user.click(link);
+      expect(await screen.findByText('ยังไม่มีโครงการรอตรวจ')).toBeVisible();
+      const switcher = within(screen.getByRole('group', { name: 'เลือกรายการรอตรวจ' }));
+      expect(switcher.getAllByRole('button')).toHaveLength(4);
+      await user.click(switcher.getByRole('button', { name: 'งานรอผู้รับผิดชอบ' }));
+      expect(await screen.findByText('ไม่มีงานรอผู้รับผิดชอบ')).toBeVisible();
+      await user.click(switcher.getByRole('button', { name: 'ชีตรออนุมัติ' }));
+      expect(await screen.findByText('ไม่มีชีตรออนุมัติ')).toBeVisible();
+      await user.click(switcher.getByRole('button', { name: 'ร่างโครงการ' }));
       expect(await screen.findByText('ยังไม่มีโครงการรอตรวจ')).toBeVisible();
       expect(link).toHaveAttribute('aria-current', 'page');
       expect(screen.getAllByRole('main')).toHaveLength(1);

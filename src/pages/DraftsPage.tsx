@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import {
   UserRoundPlus,
   ChevronRight,
@@ -147,10 +147,11 @@ type PendingJob = {
   choices: { id: string; name: string; alias?: string }[];
 };
 
+type DraftTab = 'drafts' | 'jobs' | 'sheets';
 type DraftProps = { onSaveError?: (message: string) => void };
 
-export default function DraftsPage({ onSaveError }: DraftProps) {
-  const [tab, setTab] = useState<'drafts'|'jobs'|'sheets'>('drafts');
+export default function DraftsPage({ onSaveError, initialTab }: DraftProps & { initialTab?: DraftTab }) {
+  const [tab, setTab] = useState<DraftTab>(initialTab ?? 'drafts');
   type Sheet={id:string;name:string;revision:number;items:{n:number;text:string;remove:boolean}[]};
   const [sheets,setSheets]=useState<Sheet[]>([]);
   async function decide(sheet:Sheet,selected:number[],action:'reject'|'approve'|'delete'|'edit',edit?:{field:string;value:string}){
@@ -215,7 +216,10 @@ export default function DraftsPage({ onSaveError }: DraftProps) {
       {isDirectDraft && <header><div className="draft-width"><strong>TaskFlow Pro</strong>
         <ChevronRight size={16} /> โครงการรอตรวจ</div></header>}
       {loading ? (
-        <div role="status" className="draft-empty">กำลังโหลดรายการ…</div>
+        <div role="status" className="draft-width draft-content">
+          <span className="sr-only">กำลังโหลดรายการ…</span>
+          {[1, 2, 3].map(id => <div key={id} className="mb-3 h-16 animate-pulse rounded-xl bg-slate-100" />)}
+        </div>
       ) : model ? (
         <Editor
           model={model}
@@ -231,10 +235,10 @@ export default function DraftsPage({ onSaveError }: DraftProps) {
         <div className="draft-width draft-content">
           {!direct && <>
             <div className="draft-line">
-              <h1>รายการรอตรวจ</h1>
+              {initialTab ? <span className="text-sm text-slate-500">{!error && `${tab === 'sheets' ? sheets.length : tab === 'jobs' ? jobs.length : list.length} รายการ`}</span> : <h1>รายการรอตรวจ</h1>}
               <button disabled={assigning} onClick={() => {setResult('');void load();}}>โหลดใหม่</button>
             </div>
-            <div className="review-switch" role="group" aria-label="เลือกรายการรอตรวจ">
+            {!initialTab && <div className="review-switch" role="group" aria-label="เลือกรายการรอตรวจ">
               {(['drafts','jobs','sheets'] as const).map(view=>(
                 <button key={view} disabled={assigning} aria-pressed={tab===view}
                   onClick={()=>{if(view!==tab){setResult('');void load(undefined,view);}}}>
@@ -243,7 +247,7 @@ export default function DraftsPage({ onSaveError }: DraftProps) {
                   {view===tab&&!error&&<b>{view==='sheets'?sheets.length:view==='drafts'?list.length:jobs.length}</b>}
                 </button>
               ))}
-            </div>
+            </div>}
           </>}
           {result && <div role="status" className="draft-alert success">{result}</div>}
           {error && <div role="alert" className="draft-alert">{error}</div>}
@@ -343,6 +347,36 @@ function AssignmentRow({job,busy,assign}:{job:PendingJob;busy:boolean;assign:(jo
 
 const equal = (x: Row, y: Row) => (Object.keys(y) as (keyof Row)[]).every((k) => (x[k] ?? '') === (y[k] ?? ''));
 function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Model; direct: boolean; close: (message: string) => void }) {
+  const actions = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const footer = actions.current;
+    const shell = footer?.closest<HTMLElement>('.app-shell');
+    const pane = footer?.closest('main');
+    if (!footer || !shell || !pane) return;
+    // Keep the launcher above the sticky actions on desktop. Phones have a dedicated navigation slot.
+    const desktop = window.matchMedia?.('(min-width: 1024px)');
+    const measure = () => {
+      if (desktop && !desktop.matches) {
+        shell.style.removeProperty('--action-clearance');
+        return;
+      }
+      // The page entrance animates the footer, so measure its resting edge from the scroll container.
+      const inset = parseFloat(getComputedStyle(pane).paddingBottom) || 0;
+      const bottom = pane.getBoundingClientRect().bottom - inset;
+      const offset = window.innerHeight - bottom + footer.getBoundingClientRect().height + 16;
+      shell.style.setProperty('--action-clearance', Math.min(offset, window.innerHeight - 68) + 'px');
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(footer);
+    observer?.observe(pane);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+      shell.style.removeProperty('--action-clearance');
+    };
+  }, []);
   const example = model.id === 'demo';
   const [form, setForm] = useState<Form>({ name: model.name, rows: model.rows });
   const { name, rows } = form;
@@ -807,7 +841,7 @@ function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Mod
           </section>
         );
       })}
-      <footer>
+      <footer ref={actions}>
         <div className="draft-width">
           {error && (
             <div role="alert" className="draft-alert">

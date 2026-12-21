@@ -55,6 +55,8 @@ export function SetupChecklist({
     visitedMyTasks: storageState.visitedMyTasks,
   });
 
+  const [showCompleted, setShowCompleted] = useState(false);
+  const pending = steps.filter((step) => !step.done);
   const completedCount = steps.filter((step) => step.done).length;
   const totalCount = steps.length;
   const allDone = totalCount > 0 && completedCount === totalCount;
@@ -118,15 +120,15 @@ export function SetupChecklist({
         />
       </div>
 
-      <ul className={`mt-3 grid gap-2 md:grid-cols-2 ${
-        totalCount === 3 ? 'xl:grid-cols-3' : totalCount === 4 ? '2xl:grid-cols-4' : ''
-      }`}>
-        {steps.map((step) => (
+      <ul className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+        {(showCompleted ? steps : pending).map((step) => (
           <li
             key={step.id}
             className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 transition ${
               step.done
                 ? 'border-emerald-100 bg-emerald-50/40'
+                : step === pending[0]
+                ? 'border-indigo-200 bg-indigo-50/60'
                 : 'border-slate-100 bg-slate-50/70 hover:border-indigo-200 hover:bg-white'
             }`}
           >
@@ -177,6 +179,12 @@ export function SetupChecklist({
           </li>
         ))}
       </ul>
+      {completedCount > 0 && (
+        <button className="mt-2 py-1 text-sm text-slate-600 hover:text-indigo-700" aria-expanded={showCompleted}
+          onClick={() => setShowCompleted(!showCompleted)}>
+          {showCompleted ? 'ซ่อน' : 'แสดง'}ขั้นตอนที่เสร็จแล้ว ({completedCount})
+        </button>
+      )}
     </section>
   );
 }

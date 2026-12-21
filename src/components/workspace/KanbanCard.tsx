@@ -68,7 +68,7 @@ export function KanbanCard({
 
     {!compact && <div className="flex flex-wrap items-center gap-1.5">
       <PriorityBadge priority={task.priority} />
-      {task.module?.trim() && <span className="truncate" title={task.module}>{task.module}</span>}
+
     </div>}
     {detailed && <>
       {task.feature?.trim() && task.feature.trim() !== task.title.trim() &&
@@ -105,15 +105,17 @@ export function KanbanCard({
         {detailed && `${formatThaiDateShort(task.startDate)} – `}
         {formatThaiDateShort(task.dueDate)}
       </span>
-      {overdue && <span className="text-xs font-medium text-rose-700">เลยกำหนด</span>}
+      {overdue && !compact && <span className="text-xs font-medium text-rose-700">เลยกำหนด</span>}
       {locked && <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
         <Lock size={12} />ล็อก
       </span>}
-      <span className="ml-auto flex items-center gap-1" aria-label={`${task.comments.length} ความคิดเห็น`}>
-        <MessageSquare size={13} />{task.comments.length}
-      </span>
+      {task.comments.length > 0 && (
+        <span className="ml-auto flex items-center gap-1" aria-label={`${task.comments.length} ความคิดเห็น`}>
+          <MessageSquare size={13} />{task.comments.length}
+        </span>
+      )}
       {draggable && <span data-grip title="ลากเพื่อเรียงใน Module หรือเปลี่ยนสถานะ"
-        className="-m-2 touch-none p-2 text-slate-500 group-hover:text-indigo-600">
+        className={`-my-2 -mr-2 touch-none p-2 text-slate-500 group-hover:text-indigo-600 ${task.comments.length ? '' : 'ml-auto'}`}>
         <GripVertical aria-hidden size={16} />
       </span>}
     </div>

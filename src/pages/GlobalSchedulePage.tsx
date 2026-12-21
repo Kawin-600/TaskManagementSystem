@@ -67,13 +67,15 @@ export function GlobalSchedulePage({
   const editing = useScheduleEditing(currentUser, visibleProjects, updateTask);
   const todayStr = getTodayStr();
   const [mode, setMode] = useState<'calendar' | 'timeline' | 'roadmap'>('calendar');
-  const [roadmapView, setRoadmapView] = useState<'gantt' | 'list' | 'board' | 'summary'>('gantt');
+  const [roadmapView, setRoadmapView] = useState<'gantt' | 'list' | 'board' | 'summary'>(() =>
+    window.matchMedia?.('(max-width: 767px)').matches ? 'list' : 'gantt');
   const [milestoneModal, setMilestoneModal] = useState<{
     isOpen: boolean;
     milestone: Milestone | null;
     projectId?: string;
     phase?: number;
   }>({ isOpen: false, milestone: null });
+  const [recenter, setRecenter] = useState(0);
   const [yearMonth, setYearMonth] = useState<string>(getMonthYearStr(todayStr));
   const [zoom, setZoom] = useState<TimelineZoom>('normal');
   const [colorMode, setColorMode] = useState<TimelineColorMode>('project');
@@ -218,7 +220,10 @@ export function GlobalSchedulePage({
           <button type="button" className="schedule-control" aria-label="เดือนถัดไป"
             onClick={() => setYearMonth(m => shiftMonth(m, 1))}><ChevronRight size={16} /></button>
           <button type="button" className="schedule-control text-indigo-700"
-            onClick={() => setYearMonth(getMonthYearStr(todayStr))}>เดือนนี้</button>
+            onClick={() => {
+                  setYearMonth(getMonthYearStr(todayStr));
+                  setRecenter(value => value + 1);
+                }}>เดือนนี้</button>
         </div>
       )}
 
@@ -366,6 +371,7 @@ export function GlobalSchedulePage({
           />
         ) : (
           <TimelineGantt
+          recenter={recenter}
             editing={editing}
             milestones={roadmapMilestones}
             yearMonth={yearMonth}

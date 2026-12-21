@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type DragEvent } from 'react';
+import { Fragment, useLayoutEffect, useRef, useMemo, useState, type DragEvent } from 'react';
 import { ChevronDown, ChevronRight, Diamond } from 'lucide-react';
 import { calculateDaysBetween, formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
 import { computeGanttBarBounds } from '../../domain/scheduleLayout';
@@ -12,6 +12,7 @@ export type TimelineZoom = 'compact' | 'normal' | 'wide';
 export type TimelineColorMode = 'project' | 'status';
 
 interface TimelineGanttProps {
+  recenter?: number;
   yearMonth: string;
   todayStr: string;
   tasks: Task[];
@@ -35,10 +36,12 @@ const STATUS_BAR_COLORS: Record<TaskStatus, string> = {
 };
 
 export function TimelineGantt({
-  yearMonth, todayStr, tasks, projects, users, zoom, colorMode, onZoomChange, onColorModeChange,
+  recenter, yearMonth, todayStr, tasks, projects, users, zoom, colorMode, onZoomChange, onColorModeChange,
   onTaskClick, milestones = [], editing,
 }: TimelineGanttProps) {
-  const [scale, setScale] = useState<Scale>('day');
+  const [scale, setScale] = useState<Scale>(() => window.matchMedia?.('(max-width: 767px)').matches ? 'week' : 'day');
+  const viewport = useRef<HTMLDivElement>(null);
+  const [showMarkers, setShowMarkers] = useState(() => !window.matchMedia?.('(max-width: 767px)').matches);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [drag, setDrag] = useState<{ id: string; field: DateField } | null>(null);
   const [target, setTarget] = useState('');
@@ -59,6 +62,12 @@ export function TimelineGantt({
   }, [tasks]);
   const withModules = new Set(tasks.filter(task => task.module?.trim()).map(task => task.projectId));
   const todayIndex = days.findIndex(day => day.isToday);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const labelWidth = el.querySelector<HTMLElement>('.timeline-label')?.offsetWidth ?? 0;
+    el.scrollLeft = todayIndex < 0 ? 0 : (todayIndex + 0.5) * width - (el.clientWidth - labelWidth) / 2;
+  }, [todayIndex, yearMonth, width, recenter]);
   const markers = milestones.filter(m => m.endDate >= days[0].dateStr && m.endDate <= days[days.length - 1].dateStr);
   const dayIndex = (date: string) => days.findIndex(day => day.dateStr === date);
 
@@ -101,7 +110,7 @@ export function TimelineGantt({
       </div>
     </div>
 
-    <div className="overflow-auto rounded-lg border border-slate-200">
+    <div ref={viewport} className="overflow-auto rounded-lg border border-slate-200">
       <div className="relative w-max [--label:160px] md:[--label:260px]">
         <div className="pointer-events-none absolute inset-y-0 left-[var(--label)] flex">
           {headers.map((header, index) => <span key={index} style={{ width: header.count * width }}
@@ -116,11 +125,21 @@ export function TimelineGantt({
             {header.label}
           </div>)}
         </div>
-        {markers.map(m => <div key={m.id} className="relative flex items-center border-b border-slate-100">
+        {markers.length > 0 && (
+          <div className="flex border-b">
+            <button type="button" className="timeline-label text-sm font-medium hover:text-indigo-700"
+              aria-expanded={showMarkers} onClick={() => setShowMarkers(!showMarkers)}>
+              {showMarkers ? <ChevronDown size={14} /> : <ChevronRight size={14} />} หมุดหมาย ({markers.length})
+            </button>
+          </div>
+        )}
+        {showMarkers && markers.map(m => <div key={m.id} className="relative flex items-center border-b border-slate-100">
           <div className="timeline-label" title={projectMap.get(m.projectId)?.name + ' · ' + m.title}>
             <Diamond size={12} className="shrink-0 fill-indigo-600 text-indigo-600" />
-            <span className="truncate">{m.title}</span>
-            <time className="ml-auto shrink-0 text-[11px]">{formatThaiDateShort(m.endDate)}</time>
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-2 break-words">{m.title}</span>
+              <time className="block text-[11px] text-slate-500">{formatThaiDateShort(m.endDate)}</time>
+            </span>
           </div>
           <div className="relative h-9">
             <Diamond size={14} aria-label={'Milestone ' + m.title} className="absolute top-3 fill-indigo-600 text-indigo-600"
@@ -153,10 +172,10 @@ export function TimelineGantt({
               const summary = progress === null ? getThaiStatusName(task.status) : progress + '%';
               const editable = editing?.canChange(task);
               const dependencies = (task.dependsOn || []).map(id => taskMap.get(id)).filter((t): t is Task => !!t && t.id !== task.id);
-              return <div key={task.id} className="relative flex border-b border-slate-100">
+              return <div key={task.id} className="timeline-row relative flex border-b border-slate-100">
                 <div className="timeline-label flex-col !items-stretch">
                   <button type="button" className="flex min-w-0 items-center gap-2 text-left hover:underline"
-                    title={task.title} onClick={() => onTaskClick(task.id)}>
+                    title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)}`} onClick={() => onTaskClick(task.id)}>
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: project?.color }} />
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate font-medium ${overdue ? 'text-rose-700' : ''}`}>{task.title}</span>

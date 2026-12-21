@@ -29,8 +29,8 @@ const PRIORITY_NAMES: Record<TaskPriority, string> = {
 };
 
 const PRIORITY_STYLES: Record<TaskPriority, string> = {
-  low: 'bg-slate-100 text-slate-600 ring-slate-200',
-  medium: 'bg-sky-50 text-sky-700 ring-sky-200',
+  low: 'bg-transparent text-slate-500 ring-transparent',
+  medium: 'bg-slate-50 text-slate-600 ring-slate-200',
   high: 'bg-amber-50 text-amber-700 ring-amber-200',
   urgent: 'bg-rose-50 text-rose-700 ring-rose-200',
 };

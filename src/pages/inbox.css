@@ -109,11 +109,10 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .inbox-layout,
-  .inbox .inbox-filters select[data-filter] {
-    grid-column: 1 / -1;
-    max-width: 100%;
-  }
+  .inbox .inbox-filters select[data-filter] { max-width: 100%; }
+  .inbox-layout span { display: none; }
+  .inbox-filters select { font-size: 13px; padding-inline: 6px; }
+  .inbox-tabs .view-tab { font-size: 12px; padding: 2px; }
   .inbox-layout button {
     flex: 1;
   }
@@ -127,5 +126,40 @@
   }
   .workload :is(th, td) {
     padding: 8px;
+  }
+}
+
+.inbox-tabs [data-filter-key='todo'] { --dot: #94a3b8; }
+.inbox-tabs [data-filter-key='in_progress'] { --dot: #6366f1; }
+.inbox-tabs [data-filter-key='review'] { --dot: #d97706; }
+.inbox-tabs [data-filter-key='completed'] { --dot: #059669; }
+@container (min-width: 761px) {
+  .inbox-tabs .view-tab { padding-inline: 8px; }
+  .inbox-tabs .view-tab:nth-last-child(-n+4)::before {
+    content: '';
+    border-radius: 50%;
+    width: 6px;
+    height: 6px;
+    background: var(--dot);
+  }
+}
+
+@container (min-width: 961px) {
+  .inbox-tabs .view-tab[data-filter-key="todo"] {
+    margin-left: 10px;
+    position: relative;
+  }
+  .inbox-tabs .view-tab[data-filter-key="todo"]::after {
+    content: '';
+    position: absolute;
+    left: -7px;
+    height: 18px;
+    border-left: 1px solid var(--line);
+  }
+}
+@container (max-width: 760px) {
+  .inbox .inbox-tabs .view-tab {
+    padding-inline: 2px;
+    line-height: 1.45;
   }
 }

@@ -129,8 +129,11 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
           <h1>สวัสดี, {user.name.split(' ')[0]}</h1>
           <p>
             {due.length ? 'วันนี้มีงานครบกำหนด ' + due.length + ' งาน' : 'วันนี้ไม่มีงานครบกำหนด'}
-            {manager && review.length > 0 && ' · รอคุณตรวจอีก ' + review.length + ' งาน'}
-            {overdue.length > 0 && ' · เลยกำหนด ' + overdue.length + ' งาน'}
+            {manager && review.length > 0 && (
+              <Link className="ml-2 font-medium text-indigo-700 hover:underline" to="/drafts?queue=tasks">
+                รอคุณตรวจอีก {review.length} งาน →
+              </Link>
+            )}
           </p>
         </div>
         <time dateTime={today}>
@@ -284,7 +287,14 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
             </div>
             {upcoming.slice(0, 4).map((t) => row(t))}
             {!upcoming.length && (
-              <p className="dash-empty">{day === today ? 'วันนี้ไม่มีงานครบกำหนด' : 'ไม่มีงานครบกำหนดในช่วงนี้'}</p>
+              <div className="dash-empty">
+                <p>{day === today ? 'วันนี้ไม่มีงานครบกำหนด' : 'ไม่มีงานครบกำหนดในช่วงนี้'}</p>
+                {day === today && next.length > 0 && (
+                  <button className="mt-2 font-medium text-indigo-700 hover:underline" onClick={() => setDay(next[0].dueDate)}>
+                    ดูวันส่งถัดไป · {formatThaiDateShort(next[0].dueDate)} →
+                  </button>
+                )}
+              </div>
             )}
             {upcoming.length > 4 && (
               <Link

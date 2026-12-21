@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Check, Minus, X, ShieldCheck } from 'lucide-react';
 
 interface MatrixRow {
@@ -87,7 +88,7 @@ const ROWS: MatrixRow[] = [
 function Cell({ item }: { item: { type: 'allow' | 'partial' | 'deny'; text: string } }) {
   if (item.type === 'allow') {
     return (
-      <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-emerald-800">
+      <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-slate-700">
         <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-1 ring-emerald-200/70"><Check className="h-3 w-3" strokeWidth={3} /></span>
         <span>{item.text}</span>
       </span>
@@ -95,14 +96,14 @@ function Cell({ item }: { item: { type: 'allow' | 'partial' | 'deny'; text: stri
   }
   if (item.type === 'partial') {
     return (
-      <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-amber-800">
+      <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-slate-700">
         <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600 ring-1 ring-amber-200/70"><Minus className="h-3 w-3" strokeWidth={3} /></span>
         <span>{item.text}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-rose-700">
+    <span className="inline-flex items-start gap-2 font-medium leading-relaxed text-slate-700">
       <span aria-hidden="true" className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-100 text-rose-500 ring-1 ring-rose-200/70"><X className="h-3 w-3" strokeWidth={3} /></span>
       <span>{item.text}</span>
     </span>
@@ -110,29 +111,40 @@ function Cell({ item }: { item: { type: 'allow' | 'partial' | 'deny'; text: stri
 }
 
 export function AdminRbacPage() {
+  const [role, setRole] = useState('staff');
   return (
     <div className="surface animate-fade-up overflow-hidden">
       <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/40 px-6 py-5">
         <span className="icon-chip bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100"><ShieldCheck className="h-5 w-5" /></span>
         <div>
           <h3 className="section-title">
-            ตารางเปรียบเทียบสิทธิ์การใช้งาน (Member-Scoped RBAC Matrix)
+            ตารางเปรียบเทียบสิทธิ์การใช้งาน
           </h3>
           <p className="mt-0.5 text-xs text-slate-500">
-            สิทธิ์ทั้งหมดถูกควบคุมแบบศูนย์กลางทั้งในระดับหน้าจอ, เส้นทาง URL และชั้นจัดเก็บข้อมูล
+            เลือกดูสิทธิ์และเงื่อนไขของสมาชิกตามบทบาท
           </p>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[880px] border-separate border-spacing-0 text-left text-xs">
+      <label className="flex items-center justify-between gap-2 p-3 text-sm md:hidden">
+        ดูสิทธิ์ของ
+        <select className="min-h-10 border px-3" value={role} onChange={e => setRole(e.target.value)}>
+          <option value="staff">เจ้าหน้าที่</option>
+          <option value="supervisor">หัวหน้างาน</option>
+          <option value="executive">ผู้บริหาร</option>
+          <option value="admin">Admin</option>
+          <option value="all">เปรียบเทียบทุกบทบาท</option>
+        </select>
+      </label>
+      <div className="max-h-[68dvh] overflow-auto">
+        <table data-role={role} className="permission-table w-full min-w-[880px] border-separate border-spacing-0 text-left text-xs">
           <thead>
             <tr className="text-xs font-semibold text-slate-500">
               <th className="sticky left-0 z-10 w-64 border-b border-r border-slate-200/80 bg-slate-50 px-4 py-3.5">ฟังก์ชันการใช้งาน</th>
-              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-purple-700">Admin (ผู้ดูแลระบบ)</th>
-              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-sky-700">ผู้บริหาร (Executive)</th>
-              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-indigo-700">หัวหน้างาน (Supervisor)</th>
-              <th className="border-b border-slate-200/80 bg-slate-50/80 px-4 py-3.5 text-emerald-700">เจ้าหน้าที่ (Staff)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50 px-4 py-3.5 text-purple-700">Admin (ผู้ดูแลระบบ)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50 px-4 py-3.5 text-sky-700">ผู้บริหาร (Executive)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50 px-4 py-3.5 text-indigo-700">หัวหน้างาน (Supervisor)</th>
+              <th className="border-b border-slate-200/80 bg-slate-50 px-4 py-3.5 text-emerald-700">เจ้าหน้าที่ (Staff)</th>
             </tr>
           </thead>
           <tbody>
