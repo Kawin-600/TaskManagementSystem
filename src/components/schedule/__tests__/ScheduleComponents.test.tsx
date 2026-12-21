@@ -46,7 +46,30 @@ describe('ScheduleComponents (CalendarBoard & TimelineGantt)', () => {
     expect(onTaskClick).toHaveBeenCalledWith('b');
   });
 
-  it('CalendarBoard packs non-overlapping tasks into one lane row, shows overflow modal for >3 lanes, and respects canAddTaskOnDate', async () => {
+  it('lets each week expand independently and avoids repeating a feature identical to its title', async () => {
+    const user = userEvent.setup();
+    const tasks = [1, 8].flatMap(day => {
+      const date = '2026-11-' + String(day).padStart(2, '0');
+      return [1, 2, 3, 4].map(i => {
+        const name = `งาน ${day}-${i}`;
+        return { ...makeTask(name, name, date, date), feature: name };
+      });
+    });
+    render(<CalendarBoard yearMonth="2026-11" todayStr="2026-11-01" tasks={tasks}
+      projects={projects} onTaskClick={vi.fn()} canAddTaskOnDate={false} onAddTaskOnDate={vi.fn()} />);
+    const [first, second] = screen.getAllByRole('button', { name: /\+ อีก 1 งาน/ });
+    await user.click(first);
+    expect(first).toHaveAttribute('aria-expanded', 'true');
+    expect(second).toHaveAttribute('aria-expanded', 'false');
+    await user.click(second);
+    await user.click(first);
+    expect(first).toHaveAttribute('aria-expanded', 'false');
+    expect(second).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByTestId('calendar-lane')).toHaveLength(7);
+    expect(screen.getByText('งาน 8-4')).toBeVisible();
+  });
+
+  it('CalendarBoard packs non-overlapping tasks into one lane row, expands extra lanes inline, and respects canAddTaskOnDate', async () => {
     const user = userEvent.setup();
     const onTaskClick = vi.fn();
     const onAddTaskOnDate = vi.fn();
@@ -77,12 +100,18 @@ describe('ScheduleComponents (CalendarBoard & TimelineGantt)', () => {
     expect(lane0).toHaveTextContent('งานปลายสัปดาห์');
     expect(screen.queryByTitle(/เพิ่มงานวันที่/)).not.toBeInTheDocument();
 
-    // Overflow button opens modal showing the 4th lane task
     const overflowBtn = screen.getByRole('button', { name: /\+ อีก 1 งาน/ });
+    expect(overflowBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('งานล้นแถว 4')).toBeNull();
     await user.click(overflowBtn);
-    expect(await screen.findByText('งานล้นแถว 4')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(overflowBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('งานล้นแถว 4').closest('[data-testid="calendar-lane"]')).toBeTruthy();
     await user.click(screen.getByText('งานล้นแถว 4'));
     expect(onTaskClick).toHaveBeenCalledWith('t5');
+    await user.click(screen.getByRole('button', { name: 'ย่อสัปดาห์นี้' }));
+    expect(screen.queryByText('งานล้นแถว 4')).toBeNull();
+    expect(overflowBtn).toHaveAttribute('aria-expanded', 'false');
 
     // When canAddTaskOnDate=true, hover add buttons appear
     rerender(

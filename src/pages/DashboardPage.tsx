@@ -15,12 +15,16 @@ import {
   Clock3,
   ClockAlert,
   ListChecks,
+  Users,
+  FolderKanban,
+  Folder,
+  ChevronRight,
 } from 'lucide-react';
 import { canApproveOrRejectTask, canCreateProject, participatesInTask } from '../domain/rbac';
-import { addDays, calculateDaysBetween, formatThaiDateShort, getTodayStr, isTaskOverdue, parseDateStr } from '../domain/dates';
+import { addDays, calculateDaysBetween, deadlineDates, formatThaiDateShort, getTodayStr, isTaskOverdue, parseDateStr } from '../domain/dates';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
-import { getThaiStatusName, getThaiRoleName } from '../components/ui/Badges';
+import { AvatarCircle, getThaiStatusName } from '../components/ui/Badges';
 import { WorkspaceSkeleton } from '../components/ui/Loading';
 import { SetupChecklist } from '../components/onboarding/SetupChecklist';
 import type { Task, TaskStatus } from '../types/models';
@@ -33,6 +37,7 @@ interface DashboardPageProps {
   onOpenCreateProject?: () => void;
 }
 
+const TASK_PREVIEW_LIMIT = 5;
 const icons = { todo: Circle, in_progress: CircleDot, review: Clock3, completed: CircleCheck };
 const statuses = Object.keys(icons) as TaskStatus[];
 const urgency = { urgent: 0, high: 1, medium: 2, low: 3 };
@@ -59,6 +64,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
   const mine = tasks.filter((t) => participatesInTask(t, user.id)).sort(byDue);
   const myProjects = projects.filter((p) => p.supervisorId === user.id || p.memberIds.includes(user.id));
   const openTasks = mine.filter((t) => t.status !== 'completed');
+  const completion = mine.length ? Math.round((mine.length - openTasks.length) * 100 / mine.length) : 0;
   const overdue = openTasks.filter((t) => isTaskOverdue(t, today));
   const due = openTasks.filter((t) => t.dueDate === today);
   const weekEnd = addDays(today, 7);
@@ -93,30 +99,42 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
   const review = tasks.filter((t) => canApproveOrRejectTask(user, t)).sort(byDue);
   const active = filter ?? openTasks[0]?.status ?? (mine.length ? 'completed' : 'todo');
   const shown = mine.filter((t) => t.status === active);
-  const upcoming = day ? openTasks.filter((t) => t.dueDate === day) : next;
+  const dates = deadlineDates(today);
+  const deadlines = dates.map(date => ({
+    date,
+    items: openTasks.filter(task => task.dueDate === date),
+  }));
+  const upcoming = deadlines.flatMap(({ date, items }) => !day || day === date ? items : []);
+  const nextDue = deadlines.find(({ date, items }) => date > today && items.length)?.date;
   const projectsShown = (staff || ownOnly ? myProjects : projects).filter((p) => !p.archived);
   const team = visibleTeamUsers
-    .map((member) => ({
-      member,
-      count: tasks.filter((t) => t.status !== 'completed' && participatesInTask(t, member.id)).length,
-    }))
+    .map((member) => {
+      const open = tasks.filter(t => t.status !== 'completed' && participatesInTask(t, member.id));
+      return { member, count: open.length, late: open.filter(t => isTaskOverdue(t, today)).length };
+    })
     .sort((a, b) => b.count - a.count);
+  const teamMax = team[0]?.count || 1;
+
   function row(task: Task, checking = false) {
     const Icon = icons[task.status] ?? CircleDashed;
+    const project = projects.find(p => p.id === task.projectId);
+    const late = isTaskOverdue(task, today);
     return (
-      <button key={task.id} data-task-id={task.id} className="dash-row" onClick={() => open(task.id)}>
+      <button key={task.id} data-task-id={task.id} className="dash-row" title={task.title} onClick={() => open(task.id)}>
         <Icon size={18} className={'state-' + task.status} />
         <span className="min-w-0 flex-1">
           <strong className="block truncate">{task.title}</strong>
           <small className="block truncate">
+            {project && <i className="project-dot" style={{ background: project.color }} />}
             {checking &&
               (users.find((u) => u.id === reviewSender(task))?.name ?? task.sheetOwner ?? 'ยังไม่มอบหมาย') +
                 ' · '}
-            {projects.find((p) => p.id === task.projectId)?.name}
+            {project?.name}
           </small>
         </span>
-        <span className={isTaskOverdue(task, today) ? 'text-rose-700' : 'text-slate-500'}>
-          {task.dueDate === today ? 'วันนี้' : formatThaiDateShort(task.dueDate)}
+        <span className={`dash-date ${late ? 'text-rose-700' : ''}`}>
+          {late && <span className="dash-late">เลย {calculateDaysBetween(task.dueDate, today) - 1} วัน</span>}
+          <time dateTime={task.dueDate}>{task.dueDate === today ? 'วันนี้' : formatThaiDateShort(task.dueDate)}</time>
         </span>
         {checking && <span className="review-action">ตรวจงาน</span>}
       </button>
@@ -129,11 +147,15 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
           <h1>สวัสดี, {user.name.split(' ')[0]}</h1>
           <p>
             {due.length ? 'วันนี้มีงานครบกำหนด ' + due.length + ' งาน' : 'วันนี้ไม่มีงานครบกำหนด'}
-            {manager && review.length > 0 && (
-              <Link className="ml-2 font-medium text-indigo-700 hover:underline" to="/drafts?queue=tasks">
-                รอคุณตรวจอีก {review.length} งาน →
+            {manager && (review.length > 0 ? (
+              <Link className="review-link" to="/drafts?queue=tasks">
+                รอคุณตรวจอีก {review.length} งาน <ArrowUpRight size={14} />
               </Link>
-            )}
+            ) : (
+              <Link className="review-link review-done" data-testid="kpi-review" to="/drafts?queue=tasks">
+                <CircleCheck size={15} /> ตรวจครบแล้ว <span className="sr-only">รอฉันตรวจ 0 งาน</span>
+              </Link>
+            ))}
           </p>
         </div>
         <time dateTime={today}>
@@ -166,30 +188,41 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
               <b className={id === 'overdue' && count ? 'text-rose-700' : undefined}>{count}</b>
               <span className="sr-only">งาน</span>
               <small>{detail}</small>
+              {id === 'tasks' && count > 0 && (
+                <span className="stat-ring" aria-label={`เสร็จแล้ว ${completion}%`} role="img">
+                  <svg viewBox="0 0 40 40" aria-hidden>
+                    <circle cx="20" cy="20" r="17" stroke="var(--line)" />
+                    <circle cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
+                      strokeDasharray={`${completion} 100`} />
+                  </svg>
+                  {completion}%
+                </span>
+              )}
             </span>
           </Link>
         ))}
       </nav>
+      {manager && review.length > 0 && (
+        <section className="dash-panel dash-review" data-testid="kpi-review">
+          <h2>
+            <ClipboardCheck size={19} /> <span>รอฉันตรวจ</span> <em>{review.length}</em>
+            <Link to="/drafts?queue=tasks">
+              คิวตรวจงาน <ArrowUpRight size={15} />
+            </Link>
+          </h2>
+          <div className="review-rows">
+            {review.slice(0, allReviews ? undefined : 3).map(t => row(t, true))}
+          </div>
+          {review.length > 3 && (
+            <button className="dash-more" aria-expanded={allReviews} onClick={() => setAllReviews(!allReviews)}>
+              {allReviews ? 'แสดงน้อยลง' : 'ดูทั้งหมด ' + review.length + ' งาน'}
+            </button>
+          )}
+        </section>
+      )}
       <div className="dash-columns">
         <div className="dash-stack">
-          {manager && (
-            <section className="dash-panel dash-review" data-testid="kpi-review">
-              <h2>
-                <ClipboardCheck size={19} /> <span>รอฉันตรวจ</span> <em>{review.length}</em>
-                <Link to="/drafts?queue=tasks">
-                  คิวตรวจงาน <ArrowUpRight size={15} />
-                </Link>
-              </h2>
-              {!review.length && <p className="dash-empty">ตรวจครบแล้ว</p>}
-              {review.slice(0, allReviews ? undefined : 3).map((t) => row(t, true))}
-              {review.length > 3 && (
-                <button className="dash-more" onClick={() => setAllReviews(!allReviews)}>
-                  {allReviews ? 'แสดงน้อยลง' : 'ดูทั้งหมด ' + review.length + ' งาน'}
-                </button>
-              )}
-            </section>
-          )}
-          <section className="dash-panel">
+          <section className="dash-panel dash-tasks">
             <h2>
               <ListChecks size={19} />
               งานของฉัน
@@ -197,18 +230,23 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
                 ดูทั้งหมด <ArrowUpRight size={15} />
               </Link>
             </h2>
-            <div className="dash-tabs">
-              {statuses.map((status) => (
-                <button key={status} aria-pressed={active === status} onClick={() => setFilter(status)}>
-                  {getThaiStatusName(status)} ({mine.filter((t) => t.status === status).length})
-                </button>
-              ))}
+            <div className="dash-tabs" role="group" aria-label="สถานะงานของฉัน">
+              {statuses.map(status => {
+                const count = mine.filter(t => t.status === status).length;
+                const name = getThaiStatusName(status);
+                return (
+                  <button key={status} aria-label={`${name} (${count})`}
+                    aria-pressed={active === status} onClick={() => setFilter(status)}>
+                    {name} <span>{count}</span>
+                  </button>
+                );
+              })}
             </div>
-            {shown.slice(0, 6).map((t) => row(t))}
+            {shown.slice(0, TASK_PREVIEW_LIMIT).map((t) => row(t))}
             {!shown.length && <p className="dash-empty">ไม่มีงานในสถานะนี้</p>}
-            {shown.length > 6 && (
+            {shown.length > TASK_PREVIEW_LIMIT && (
               <Link className="dash-more" to={'/my-tasks?filter=' + active}>
-                ดูอีก {shown.length - 6} งาน
+                ดูอีก {shown.length - TASK_PREVIEW_LIMIT} งาน <ChevronRight size={14} />
               </Link>
             )}
             <div className="dash-foot">
@@ -222,50 +260,57 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
             </div>
           </section>
           {!staff && (
-            <section className="dash-panel">
+            <section className="dash-panel dash-team">
               <h2>
+                <Users size={19} />
                 {user.role === 'supervisor' ? 'ภาระงานของทีม' : 'ภาพรวมองค์กร'}
                 <Link to="/team">
                   ทีมงาน <ArrowUpRight size={15} />
                 </Link>
               </h2>
-              <p className="text-sm text-slate-500">
-                {getThaiRoleName(user.role)} · {projects.length} โปรเจกต์ · งานที่ยังไม่เสร็จแยกตามสมาชิก
-              </p>
+              <div className="team-key">
+                <span>งานที่ยังไม่เสร็จใน {projects.length} โปรเจกต์</span>
+                <span><i />ยังไม่เลยกำหนด</span>
+                <span><i />เลยกำหนด</span>
+              </div>
               {user.role === 'executive' && (
                 <p data-testid="org-review" className="mt-3 flex justify-between font-medium">
                   <span>งานรอตรวจทั้งองค์กร</span>
                   {tasks.filter((t) => t.status === 'review').length} งาน
                 </p>
               )}
-              {team.slice(0, 5).map(({ member, count }) => (
-                <Link
-                  to={'/team?member=' + encodeURIComponent(member.id)}
-                  className="dash-progress"
-                  key={member.id}
-                >
-                  <span className="truncate">{member.name}</span>
-                  <progress max={team[0].count || 1} value={count} />
+              {team.slice(0, 5).map(({ member, count, late }) => (
+                <Link to={'/team?member=' + encodeURIComponent(member.id)} className="dash-progress" key={member.id}>
+                  <span className="member-name">
+                    <AvatarCircle avatar={member.avatar} color={member.color} size="sm" />
+                    <span className="truncate">{member.name}</span>
+                  </span>
+                  <span className="team-bar" role="img" aria-label={`เลยกำหนด ${late} จาก ${count} งาน`}
+                    title={`เลยกำหนด ${late} จาก ${count} งาน`}>
+                    <i style={{ width: (count - late) / teamMax * 100 + '%' }} />
+                    <i style={{ width: late / teamMax * 100 + '%' }} />
+                  </span>
                   <b>{count} งาน</b>
                 </Link>
               ))}
+              {!team.length && <p className="dash-empty">ยังไม่มีสมาชิกในทีม</p>}
               <Insights onOpen={open} />
             </section>
           )}
         </div>
         <div className="dash-stack">
-          <section className="dash-panel">
+          <section className="dash-panel dash-deadlines">
             <h2>
+              <CalendarDays size={19} />
               กำหนดส่งของฉัน
               <Link to="/schedule">
                 ปฏิทิน <ArrowUpRight size={15} />
               </Link>
             </h2>
             <div className="dash-days">
-              {Array.from({ length: 7 }, (_, i) => {
-                const date = addDays(today, i),
-                  d = parseDateStr(date);
-                const n = openTasks.filter((t) => t.dueDate === date).length;
+              {deadlines.map(({ date, items }) => {
+                const d = parseDateStr(date);
+                const n = items.length;
                 return (
                   <button
                     key={date}
@@ -276,22 +321,23 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
                   >
                     <span>{['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][d.getDay()]}</span>
                     <strong>{d.getDate()}</strong>
-                    <i>{n || null}</i>
+                    <i>{n > 0 && <span>{n}</span>}</i>
                   </button>
                 );
               })}
             </div>
             <div className="dash-period">
-              {day ? (day === today ? 'วันนี้ · ' : '') + formatThaiDateShort(day) : '7 วันถัดไป'}
+              {day ? (day === today ? 'วันนี้ · ' : '') + formatThaiDateShort(day)
+                : `${shortDate.format(parseDateStr(today))} – ${shortDate.format(parseDateStr(dates[dates.length - 1]))} · ${upcoming.length} งาน`}
               <button onClick={() => setDay(day ? '' : today)}>{day ? 'ดูทั้งสัปดาห์' : 'กลับมาวันนี้'}</button>
             </div>
             {upcoming.slice(0, 4).map((t) => row(t))}
             {!upcoming.length && (
               <div className="dash-empty">
                 <p>{day === today ? 'วันนี้ไม่มีงานครบกำหนด' : 'ไม่มีงานครบกำหนดในช่วงนี้'}</p>
-                {day === today && next.length > 0 && (
-                  <button className="mt-2 font-medium text-indigo-700 hover:underline" onClick={() => setDay(next[0].dueDate)}>
-                    ดูวันส่งถัดไป · {formatThaiDateShort(next[0].dueDate)} →
+                {day === today && nextDue && (
+                  <button className="mt-2 font-medium text-indigo-700 hover:underline" onClick={() => setDay(nextDue)}>
+                    ดูวันส่งถัดไป · {formatThaiDateShort(nextDue)} →
                   </button>
                 )}
               </div>
@@ -299,17 +345,18 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
             {upcoming.length > 4 && (
               <Link
                 className="dash-more"
-                to={'/my-tasks?filter=' + (day === today ? 'today' : day ? 'week&date=' + day : 'week')}
+                to={'/my-tasks?filter=' + (day === today ? 'today' : day ? 'week&date=' + day : 'deadlines')}
               >
                 ดูงานเพิ่มเติม
               </Link>
             )}
           </section>
-          <section className="dash-panel">
+          <section className="dash-panel dash-projects">
             <h2>
+              <FolderKanban size={19} />
               ความคืบหน้าโปรเจกต์
-              <Link to="/projects">
-                <ArrowUpRight aria-label="เปิดโปรเจกต์" size={18} />
+              <Link to="/projects" aria-label="เปิดโปรเจกต์">
+                ดูทั้งหมด <ArrowUpRight size={15} />
               </Link>
             </h2>
             {staff ? (
@@ -319,12 +366,11 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
             ) : (
               <button
                 data-testid="kpi-projects"
-                className="dash-more"
+                className="project-scope"
                 aria-pressed={ownOnly}
                 onClick={() => setOwnOnly(!ownOnly)}
               >
-                ของฉัน {myProjects.length} โปรเจกต์
-                {!staff && (ownOnly ? ' · แสดงทั้งหมด' : ' · แสดงเฉพาะของฉัน')}
+                <span aria-hidden /> เฉพาะของฉัน ({myProjects.length} โปรเจกต์)
               </button>
             )}
             {projectsShown.map((p) => {
@@ -333,15 +379,13 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
               const pct = list.length ? Math.round((done / list.length) * 100) : 0;
               return (
                 <Link key={p.id} to={'/projects/' + p.id} className="dash-project">
-                  <span>
-                    <i style={{ background: p.color }} />
-                    {p.name}
+                  <span className="project-folder" style={{ color: p.color }}>
+                    <Folder size={18} aria-hidden />
                   </span>
+                  <span className="project-name">{p.name}</span>
                   <b>{pct}%</b>
-                  <progress value={pct} max={100} style={{ color: p.color }} />
-                  <small>
-                    {done}/{list.length} งาน
-                  </small>
+                  <progress aria-label={p.name} value={pct} max={100} style={{ color: p.color }} />
+                  <small>{done}/{list.length} งาน</small>
                 </Link>
               );
             })}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import {
   addDays, calculateDaysBetween, formatThaiDateFull, formatThaiDateShort, getThaiMonthYearString,
   isTaskOverdue, shiftMonth,
@@ -7,7 +7,6 @@ import {
 import { buildCalendarWeeks, packWeekLanes } from '../../domain/scheduleLayout';
 import type { Project, Task } from '../../types/models';
 import { StatusBadge } from '../ui/Badges';
-import { Modal } from '../ui/Modal';
 import type { ScheduleEditing } from './useScheduleEditing';
 import './schedule.css';
 
@@ -34,7 +33,7 @@ export function CalendarBoard({
   const [view, setView] = useState<View>(() => window.matchMedia?.('(max-width: 767px)').matches ? 'agenda' : 'month');
   const [selected, setSelected] = useState(todayStr);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [overflow, setOverflow] = useState<string | null>(null);
+  const [expandedWeeks, setExpandedWeeks] = useState<string[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [target, setTarget] = useState('');
   const inspector = useRef<HTMLElement>(null);
@@ -51,6 +50,12 @@ export function CalendarBoard({
   const range = view === 'day' ? formatThaiDateFull(date) : view === 'week'
     ? formatThaiDateShort(week[0].dateStr) + ' – ' + formatThaiDateShort(week[6].dateStr)
     : getThaiMonthYearString(yearMonth);
+
+  function toggleWeek(start: string) {
+    setExpandedWeeks(current => current.includes(start)
+      ? current.filter(date => date !== start)
+      : [...current, start]);
+  }
 
   function select(next: string) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(next) || next < '1000' || next > '9999-12-31') return;
@@ -72,11 +77,16 @@ export function CalendarBoard({
     origin.current?.focus();
   }
 
+  function featureLabel(task: Task) {
+    const feature = task.feature?.trim();
+    return feature && feature !== task.title.trim() ? ' · ' + feature : '';
+  }
+
   function taskList(items: Task[], empty: string) {
     return <div className="divide-y divide-slate-100">
       {!items.length && <div className="empty-state">{empty}</div>}
       {items.map(task => (
-        <button type="button" key={task.id} onClick={() => { setOverflow(null); onTaskClick(task.id); }}
+        <button type="button" key={task.id} onClick={() => onTaskClick(task.id)}
           style={{ borderLeftColor: projectMap.get(task.projectId)?.color }}
           className="block w-full space-y-1 border-l-[3px] px-3 py-3 text-left hover:bg-indigo-50">
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
@@ -88,7 +98,7 @@ export function CalendarBoard({
           </div>
           <div className="text-sm font-semibold [overflow-wrap:anywhere]">{task.title}</div>
           <div className="text-xs text-slate-600 [overflow-wrap:anywhere]">
-            {projectMap.get(task.projectId)?.name}{task.feature?.trim() && ' · ' + task.feature}
+            {projectMap.get(task.projectId)?.name}{featureLabel(task)}
           </div>
         </button>
       ))}
@@ -132,16 +142,18 @@ export function CalendarBoard({
         {taskList(inRange(yearMonth + '-01', addDays(shiftMonth(yearMonth, 1) + '-01', -1)), 'ไม่พบงานในเดือนนี้ ลองเปลี่ยนเดือนหรือตัวกรอง')}
       </> : view === 'day' ? dailyList() : (
         <div className="flex flex-col gap-3 xl:flex-row">
-          <div className="min-w-0 flex-1 overflow-x-auto">
+          <div className="min-w-0 flex-1 overflow-x-auto [container-type:inline-size]">
             <div className="min-w-[630px] overflow-hidden rounded-lg border border-slate-200">
               <div className="grid grid-cols-7 bg-slate-50 py-2 text-center text-xs font-medium text-slate-600">
                 {THAI_DAYS.map(name => <span key={name}>{name}</span>)}
               </div>
               {daysShown.map(days => {
                 const lanes = packWeekLanes(days, tasks);
-                const limit = view === 'week' ? lanes.length : MAX_VISIBLE_LANES;
-                const extra = lanes.slice(limit).flat().length;
-                return <div key={days[0].dateStr} className="relative min-h-[94px] border-t border-slate-200">
+                const start = days[0].dateStr;
+                const expanded = expandedWeeks.includes(start);
+                const limit = view === 'week' || expanded ? lanes.length : MAX_VISIBLE_LANES;
+                const extra = view === 'month' ? lanes.slice(MAX_VISIBLE_LANES).flat().length : 0;
+                return <div key={start} data-week={start} className="relative min-h-[94px] border-t border-slate-200">
                   <div className="absolute inset-0 grid grid-cols-7 divide-x divide-slate-100">
                     {days.map(day => {
                       const allowed = dragging && day.dateStr >= dragging.startDate && editing?.canChange(dragging);
@@ -187,7 +199,7 @@ export function CalendarBoard({
                           const color = projectMap.get(task.projectId)?.color ?? '#4f46e5';
                           const overdue = isTaskOverdue(task, todayStr);
                           const duration = calculateDaysBetween(task.startDate, task.dueDate);
-                          const label = task.title + (task.feature?.trim() ? ' · ' + task.feature.trim() : '');
+                          const label = task.title + featureLabel(task);
                           return <button key={task.id} type="button" draggable={!!editing?.canChange(task)}
                             onDragStart={event => {
                               event.dataTransfer.effectAllowed = 'move';
@@ -214,10 +226,23 @@ export function CalendarBoard({
                         })}
                       </div>
                     ))}
-                    {extra > 0 && <button type="button" onClick={() => setOverflow(days[0].dateStr)}
-                      className="pointer-events-auto mx-auto block rounded-md bg-white px-3 py-1 text-xs font-medium text-indigo-700 hover:underline">
-                      + อีก {extra} งาน
-                    </button>}
+                    {extra > 0 && (
+                      <div className="sticky left-0 flex max-w-[100cqw] justify-center pt-1">
+                        <button type="button" aria-expanded={expanded}
+                          title={`${formatThaiDateShort(start)} – ${formatThaiDateShort(days[6].dateStr)}`}
+                          onClick={event => {
+                            const toggle = event.currentTarget;
+                            toggleWeek(start);
+                            if (expanded) {
+                              requestAnimationFrame(() => toggle.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }));
+                            }
+                          }}
+                          className="pointer-events-auto inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-indigo-50 px-3 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100 max-md:min-h-10">
+                          {expanded ? 'ย่อสัปดาห์นี้' : `+ อีก ${extra} งาน`}
+                          <ChevronDown size={14} aria-hidden className={`transition-transform ${expanded ? 'rotate-180' : ''}`} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>;
               })}
@@ -241,10 +266,7 @@ export function CalendarBoard({
           <span className="truncate" title={project.name}>{project.name}</span>
         </span>)}
       </div>}
-      {overflow && <Modal isOpen onClose={() => setOverflow(null)} size="md"
-        title={`งานทั้งหมดในช่วง ${formatThaiDateShort(overflow)} – ${formatThaiDateShort(addDays(overflow, 6))}`}>
-        {taskList(inRange(overflow, addDays(overflow, 6)), 'ไม่มีงานในช่วงนี้')}
-      </Modal>}
+
     </section>
   );
 }

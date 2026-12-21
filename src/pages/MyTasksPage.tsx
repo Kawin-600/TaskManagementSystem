@@ -3,7 +3,7 @@ import { submittedBy } from '../domain/taskReview';
 import { Link, useSearchParams } from 'react-router-dom';
 import { LayoutList, Table2, Columns3, GripVertical, Bookmark, RotateCcw } from 'lucide-react';
 import { canCreateTask, canEditTask, participatesInTask, validateTaskStatusTransition } from '../domain/rbac';
-import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
+import { addDays, deadlineDates, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { readOnboardingState, updateOnboardingState } from '../domain/onboarding';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { useAuth } from '../state/AuthContext';
@@ -23,10 +23,11 @@ const labels = {
   all: 'ทั้งหมด',
   today: 'วันนี้',
   week: '7 วันถัดไป',
+  deadlines: '7 วันรวมวันนี้',
   overdue: 'เลยกำหนด',
   submitted: 'งานที่ฉันส่งตรวจ',
 };
-type FilterKey = (typeof filters)[number];
+type FilterKey = (typeof filters)[number] | 'deadlines';
 type View = { filter: FilterKey; project: string; group: string; sort: string; layout: string };
 const defaults: View = { filter: 'all', project: 'all', group: 'due', sort: 'date', layout: 'รายการ' };
 interface Props {
@@ -46,8 +47,9 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
   const [collapsed, fold] = useState<string[]>([]);
   const [error, setError] = useState('');
   const key = params.get('filter') as FilterKey;
-  const filter: FilterKey = filters.includes(key) ? key : 'all';
+  const filter: FilterKey = key === 'deadlines' || filters.includes(key) ? key : 'all';
   const today = getTodayStr();
+  const dates = deadlineDates(today);
   const date = filter === 'week' ? params.get('date') : null;
   useEffect(() => {
     if (user && !readOnboardingState(user.id).visitedMyTasks)
@@ -65,6 +67,7 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
     if (k === 'submitted') return submittedBy(t, userId);
     if (k === 'all') return true;
     if (k === 'today') return t.status !== 'completed' && t.dueDate === today;
+    if (k === 'deadlines') return t.status !== 'completed' && dates.includes(t.dueDate);
     if (k === 'week') return t.status !== 'completed' && t.dueDate > today && t.dueDate <= addDays(today, 7);
     if (k === 'overdue') return isTaskOverdue(t, today);
     return t.status === k;
@@ -256,7 +259,7 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
   return (
     <div className="inbox space-y-4">
       <div className="space-y-3" role="group" aria-label="ตัวกรองงานของฉัน">
-        <div className="view-tabs inbox-tabs">{tabs(filters)}</div>
+        <div className="view-tabs inbox-tabs">{tabs(filter === 'deadlines' ? filters.map(k => k === 'week' ? 'deadlines' : k) : filters)}</div>
         <div className="inbox-filters flex flex-wrap items-center gap-2">
           <div className="view-tabs inbox-layout">
             {Object.entries({ รายการ: LayoutList, ตาราง: Table2, บอร์ด: Columns3 }).map(([layout, Icon]) => (

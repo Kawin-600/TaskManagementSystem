@@ -32,6 +32,11 @@ export function addDays(dateStr: string, delta: number): string {
   return formatDateObj(d);
 }
 
+/** The seven dates shown under My Deadlines, including today. */
+export function deadlineDates(today: string): string[] {
+  return Array.from({ length: 7 }, (_, i) => addDays(today, i));
+}
+
 export function calculateDaysBetween(startDateStr: string, dueDateStr: string): number {
   if (!startDateStr || !dueDateStr) return 1;
   const start = parseDateStr(startDateStr);

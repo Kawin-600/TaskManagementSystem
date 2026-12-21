@@ -56,6 +56,21 @@ describe("DashboardPage counts only the signed-in person's own work", () => {
     expect(days[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('includes today and the last visible day, but excludes day eight and completed work', async () => {
+    await mountDashboard('u3', async repo => {
+      await repo.updateTask('t102', { dueDate: '2026-11-20' });
+      await repo.updateTask('t103', { dueDate: '2026-11-26' });
+      await repo.updateTask('t105', { dueDate: '2026-11-27' });
+      await repo.updateTask('t101', { dueDate: '2026-11-20' });
+    });
+    const panel = within(screen.getByText('กำหนดส่งของฉัน').closest('section')!);
+    fireEvent.click(panel.getByText('ดูทั้งสัปดาห์'));
+    expect(panel.getByText('ออกแบบ DB และ API Architecture')).toBeVisible();
+    expect(panel.getByText(/พัฒนาหน้าแรก Mobile Banking/)).toBeVisible();
+    expect(panel.queryByText(/จัดทำเอกสาร API/)).toBeNull();
+    expect(panel.queryByText(/วิเคราะห์ Requirement/)).toBeNull();
+  });
+
   it('counts the actual sender separately from a participating collaborator', async () => {
     await mountDashboard('u1', async (repo) => {
       await repo.submitTask('t102', 'u1', 'ส่งงานเพื่อตรวจสอบ\nเอกสาร');
@@ -89,6 +104,17 @@ describe("DashboardPage counts only the signed-in person's own work", () => {
     expect(count('tasks')).toBe('1');
     expect(count('review')).toBe('1');
     expect(count('overdue')).toBe('0');
+  });
+
+  it('keeps the review link but frees up the panel when a supervisor has no reviews', async () => {
+    await mountDashboard('u2', async repo => {
+      await repo.updateTask('t104', { status: 'completed' });
+    });
+    const review = screen.getByRole('link', { name: /ตรวจครบแล้ว/ });
+    expect(review).toHaveAttribute('href', '/drafts?queue=tasks');
+    expect(review.closest('section')).toBeNull();
+    expect(count('review')).toBe('0');
+    expect(screen.getByRole('group', { name: 'สถานะงานของฉัน' })).toBeVisible();
   });
 
   it('executive: shows the review total without personal approval actions', async () => {
