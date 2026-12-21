@@ -7,7 +7,7 @@ import {
   Calendar as CalendarIcon,
   Plus,
   Users,
-  Pencil,
+  Settings,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { Project } from '../types/models';
 import { AvatarGroup } from '../components/ui/Badges';
+import { useScheduleEditing } from '../components/schedule/useScheduleEditing';
 import { CalendarBoard } from '../components/schedule/CalendarBoard';
 import {
   TimelineGantt,
@@ -53,7 +54,8 @@ export function ProjectWorkspacePage({
 }: ProjectWorkspacePageProps) {
   const { projectId } = useParams();
   const { currentUser } = useAuth();
-  const { visibleProjects, visibleTasks, users } = useWorkspace();
+  const { visibleProjects, visibleTasks, users, visibleMilestones, updateTask } = useWorkspace();
+  const editing = useScheduleEditing(currentUser, visibleProjects, updateTask);
 
   const todayStr = getTodayStr();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('kanban');
@@ -74,103 +76,68 @@ export function ProjectWorkspacePage({
   const canAddTask = canCreateTaskInProject(currentUser, project);
 
   const tabs: Array<{ id: WorkspaceTab; label: string; Icon: typeof Kanban }> = [
-    { id: 'kanban', label: 'Kanban Board', Icon: Kanban },
-    { id: 'list', label: 'รายการ (List)', Icon: List },
-    { id: 'timeline', label: 'ไทม์ไลน์ (Timeline)', Icon: GanttChart },
-    { id: 'calendar', label: 'ปฏิทิน (Calendar)', Icon: CalendarIcon },
+    { id: 'kanban', label: 'บอร์ด', Icon: Kanban },
+    { id: 'list', label: 'รายการ', Icon: List },
+    { id: 'timeline', label: 'ไทม์ไลน์', Icon: GanttChart },
+    { id: 'calendar', label: 'ปฏิทิน', Icon: CalendarIcon },
   ];
   const canAssignTasks =
     currentUser.role === 'admin' ||
     currentUser.role === 'supervisor' ||
     currentUser.role === 'executive';
   if (canAssignTasks) {
-    tabs.push({ id: 'assign', label: 'มอบหมายงาน (Assign)', Icon: Users });
+    tabs.push({ id: 'assign', label: 'มอบหมายงาน', Icon: Users });
   }
 
   return (
-    <div className="space-y-5">
-      {/* Compact Project Header Banner */}
-      <div className="surface relative overflow-hidden p-3 sm:p-4 lg:p-5">
-        <div
-          className="absolute bottom-0 left-0 top-0 w-1.5"
-          style={{ backgroundColor: project.color }}
-        />
-
-        <div className="relative flex flex-wrap items-center justify-between gap-4 pl-2 [overflow-wrap:anywhere]">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-xl font-bold tracking-tight text-slate-900">{project.name}</h2>
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700">
-                <svg aria-hidden="true" className="h-6 w-6 -rotate-90" viewBox="0 0 24 24" fill="none" strokeWidth="3">
-                  <circle cx="12" cy="12" r="10" className="stroke-slate-200" />
-                  <circle cx="12" cy="12" r="10" pathLength="100" stroke={project.color} strokeDasharray={`${pct} 100`} />
-                </svg>
-                {pct}% เสร็จสิ้น
-              </span>
-            </div>
-            <p className="text-sm text-slate-500">{project.description}</p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenMembers(project.id)}
-              className="btn-secondary px-3 text-xs"
-            >
-              <AvatarGroup members={members} limit={3} />
-              <Users className="h-3.5 w-3.5 text-slate-500" />
-              <span>จัดการสมาชิก ({members.length})</span>
-            </button>
-
-            {manageable && (
-              <button
-                type="button"
-                onClick={() => onOpenEditProject(project)}
-                className="btn-secondary px-3 text-xs"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>ตั้งค่า</span>
-              </button>
-            )}
-
-            {canAddTask && activeTab === 'assign' && (
-              <button
-                type="button"
-                onClick={() =>
-                  onOpenCreateTask({ projectId: project.id, unassigned: true })
-                }
-                className="btn-primary px-3.5 text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>เพิ่มงานที่ยังไม่มอบหมาย</span>
-              </button>
-            )}
-          </div>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span aria-hidden className="h-5 w-1 rounded" style={{backgroundColor: project.color}} />
+        <h2 className="min-w-0 text-xl font-semibold text-slate-900 [overflow-wrap:anywhere]" title={project.description}>
+          {project.name}
+        </h2>
+        <div className="flex items-center gap-2 text-[13px] font-medium tabular-nums text-slate-600"
+          title={`เสร็จแล้ว ${doneCount} จาก ${projectTasks.length} งาน`}>
+          <span className="h-1.5 w-20 rounded-full bg-slate-200">
+            <span className="block h-full rounded-full bg-indigo-600" style={{ width: `${pct}%` }} />
+          </span>
+          {pct}%
         </div>
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" onClick={() => onOpenMembers(project.id)}
+            className="flex min-h-10 items-center gap-2 rounded-lg px-2 text-[13px] font-medium text-slate-700 hover:bg-slate-100">
+            <AvatarGroup members={members} limit={3} />
+            สมาชิก {members.length}
+          </button>
+          {manageable && <button type="button" title="ตั้งค่าโปรเจกต์" aria-label="ตั้งค่าโปรเจกต์"
+            onClick={() => onOpenEditProject(project)}
+            className="rounded-lg p-2.5 text-slate-600 hover:bg-slate-100">
+            <Settings size={18} />
+          </button>}
+        </div>
+      </div>
 
-        {/* Tab Switcher + Local Month Nav */}
-        <div className="relative mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 sm:pl-2">
-          <div className="view-tabs max-sm:grid max-sm:w-full max-sm:grid-cols-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200">
+          <div className="flex max-w-full gap-1 overflow-x-auto">
             {tabs.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
                 aria-pressed={activeTab === id}
                 onClick={() => setActiveTab(id)}
-                className={`view-tab max-sm:px-1 max-sm:text-xs ${
+                className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 border-b-2 px-2 text-[13px] md:px-3 ${
                   activeTab === id
-                    ? 'view-tab-active'
-                    : 'view-tab-idle'
+                    ? 'border-indigo-600 font-semibold text-indigo-700'
+                    : 'border-transparent text-slate-600 hover:text-indigo-700'
                 }`}
               >
                 <Icon className="hidden h-3.5 w-3.5 sm:block" />
-                <span className="max-sm:sr-only">{label}</span>
-                <span aria-hidden="true" className="sm:hidden">{label.split(' ')[0]}</span>
+                <span>{label}</span>
               </button>
             ))}
           </div>
 
-          {(activeTab === 'timeline' || activeTab === 'calendar') && (
+          {activeTab === 'timeline' && (
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-slate-50 p-1 ring-1 ring-slate-200/70">
               <button
                 type="button"
@@ -200,22 +167,26 @@ export function ProjectWorkspacePage({
               </button>
             </div>
           )}
-        </div>
+          {canAddTask && activeTab === 'assign' && <button type="button"
+            onClick={() => onOpenCreateTask({ projectId: project.id, unassigned: true })}
+            className="btn-primary mb-1 px-3 text-xs">
+            <Plus size={15} /> เพิ่มงานที่ยังไม่มอบหมาย
+          </button>}
       </div>
-
-      {/* Tab Content */}
       {activeTab === 'kanban' && (
-        <KanbanBoard project={project} tasks={projectTasks} onTaskClick={onOpenTaskDetail} />
+        <KanbanBoard key={`${currentUser.id}:${project.id}`} project={project} tasks={projectTasks} onTaskClick={onOpenTaskDetail} onAdd={() => onOpenCreateTask({ projectId: project.id })} />
       )}
       {activeTab === 'list' && (
         <TaskListTable project={project} tasks={projectTasks} onTaskClick={onOpenTaskDetail} />
       )}
       {activeTab === 'timeline' && (
         <TimelineGantt
+          editing={editing}
+          milestones={visibleMilestones.filter(m => m.projectId === project.id)}
           yearMonth={yearMonth}
           todayStr={todayStr}
           tasks={projectTasks}
-          projects={visibleProjects}
+          projects={[project]}
           users={users}
           zoom={zoom}
           colorMode={colorMode}
@@ -226,10 +197,12 @@ export function ProjectWorkspacePage({
       )}
       {activeTab === 'calendar' && (
         <CalendarBoard
+          editing={editing}
+          onMonthChange={setYearMonth}
           yearMonth={yearMonth}
           todayStr={todayStr}
           tasks={projectTasks}
-          projects={visibleProjects}
+          projects={[project]}
           canAddTaskOnDate={canAddTask}
           onTaskClick={onOpenTaskDetail}
           onAddTaskOnDate={(dateStr) =>

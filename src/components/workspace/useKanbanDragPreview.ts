@@ -20,7 +20,7 @@ export function useKanbanDragPreview() {
     if (event.pointerType === 'touch' && !origin.closest('[data-grip]')) return;
 
     const source = event.currentTarget;
-    const board = source.closest('[data-kanban-board]')!;
+    const board = source.closest<HTMLElement>('[data-kanban-board]')!;
     const scrollPane = source.closest('main');
     const { pointerId, clientX: startX, clientY: startY } = event;
     const rect = source.getBoundingClientRect();
@@ -37,14 +37,21 @@ export function useKanbanDragPreview() {
 
     function scroll() {
       frame = 0;
-      if (!scrollPane || !image) return;
-      const { top, bottom } = scrollPane.getBoundingClientRect();
-      const y = pointer.clientY;
-      const delta = y < top + 52 ? -12 : y > bottom - 52 ? 12 : 0;
-      if (!delta) return;
-      const previous = scrollPane.scrollTop;
-      scrollPane.scrollTop += delta;
-      if (scrollPane.scrollTop === previous) return;
+      if (!image) return;
+      const { top, bottom, left, right } = board.getBoundingClientRect();
+      const { clientX: x, clientY: y } = pointer;
+      const dx = x < left + 40 ? -12 : x > right - 40 ? 12 : 0;
+      const dy = y < Math.max(top, 0) + 60 ? -12 : y > Math.min(bottom, innerHeight) - 52 ? 12 : 0;
+      const previousTop = board.scrollTop;
+      const previousLeft = board.scrollLeft;
+      const previousPaneTop = scrollPane?.scrollTop;
+      board.scrollLeft += dx;
+      board.scrollTop += dy;
+      if (scrollPane && previousTop === board.scrollTop) {
+        const pane = scrollPane.getBoundingClientRect();
+        if (y < pane.top + 52 || y > pane.bottom - 52) scrollPane.scrollTop += dy;
+      }
+      if (previousTop === board.scrollTop && previousLeft === board.scrollLeft && previousPaneTop === scrollPane?.scrollTop) return;
       handlers.hover(hit(pointer), y);
       frame = requestAnimationFrame(scroll);
     }
@@ -67,7 +74,7 @@ export function useKanbanDragPreview() {
       pointer = e;
       image.style.translate = `${e.clientX - offsetX}px ${e.clientY - offsetY}px`;
       handlers.hover(hit(e), e.clientY);
-      if (scrollPane && !frame) frame = requestAnimationFrame(scroll);
+      if (!frame) frame = requestAnimationFrame(scroll);
     }
 
     function stop() {
@@ -92,7 +99,10 @@ export function useKanbanDragPreview() {
       if (e.pointerId === pointerId) cancel();
     }
     function keydown(e: KeyboardEvent) {
-      if (e.key === 'Escape') cancel();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancel();
+      }
     }
     function release(e: PointerEvent) {
       if (e.pointerId !== pointerId) return;

@@ -1,5 +1,14 @@
-import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { lazy, useState } from 'react';
+import { ReviewCenter } from './pages/ReviewCenter';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import { ShieldAlert } from 'lucide-react';
 import { canAccessAdmin, canManageUsers } from './domain/rbac';
 import { ToastProvider, useToast } from './state/ToastContext';
@@ -17,17 +26,37 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
 import DraftsPage, { isDirectDraft } from './pages/DraftsPage';
-import { ChecklistPage } from './pages/ChecklistPage';
 import { MyTasksPage } from './pages/MyTasksPage';
-import { ProjectsOverviewPage } from './pages/ProjectsOverviewPage';
-import { ProjectWorkspacePage } from './pages/ProjectWorkspacePage';
-import { GlobalSchedulePage } from './pages/GlobalSchedulePage';
-import { TeamWorkloadPage } from './pages/TeamWorkloadPage';
-import { AdminUsersPage } from './pages/AdminUsersPage';
-import { AdminRbacPage } from './pages/AdminRbacPage';
-import { AdminTelegramPage } from './pages/AdminTelegramPage';
-import { AdminInvitesPage } from './pages/AdminInvitesPage';
-import { TelegramSettingsPage } from './pages/TelegramSettingsPage';
+const ChecklistPage = lazy(() =>
+  import('./pages/ChecklistPage').then((module) => ({ default: module.ChecklistPage })),
+);
+const ProjectsOverviewPage = lazy(() =>
+  import('./pages/ProjectsOverviewPage').then((module) => ({ default: module.ProjectsOverviewPage })),
+);
+const ProjectWorkspacePage = lazy(() =>
+  import('./pages/ProjectWorkspacePage').then((module) => ({ default: module.ProjectWorkspacePage })),
+);
+const GlobalSchedulePage = lazy(() =>
+  import('./pages/GlobalSchedulePage').then((module) => ({ default: module.GlobalSchedulePage })),
+);
+const TeamWorkloadPage = lazy(() =>
+  import('./pages/TeamWorkloadPage').then((module) => ({ default: module.TeamWorkloadPage })),
+);
+const AdminUsersPage = lazy(() =>
+  import('./pages/AdminUsersPage').then((module) => ({ default: module.AdminUsersPage })),
+);
+const AdminRbacPage = lazy(() =>
+  import('./pages/AdminRbacPage').then((module) => ({ default: module.AdminRbacPage })),
+);
+const AdminTelegramPage = lazy(() =>
+  import('./pages/AdminTelegramPage').then((module) => ({ default: module.AdminTelegramPage })),
+);
+const AdminInvitesPage = lazy(() =>
+  import('./pages/AdminInvitesPage').then((module) => ({ default: module.AdminInvitesPage })),
+);
+const TelegramSettingsPage = lazy(() =>
+  import('./pages/TelegramSettingsPage').then((module) => ({ default: module.TelegramSettingsPage })),
+);
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { currentUser, isLoading } = useAuth();
@@ -50,7 +79,11 @@ function DraftsRoute() {
   if (currentUser?.role !== 'admin' && currentUser?.role !== 'supervisor') {
     return <Navigate to="/" replace />;
   }
-  return <DraftsPage onSaveError={message => showToast(message, 'error')} />;
+  return (
+    <ReviewCenter>
+      <DraftsPage onSaveError={(message) => showToast(message, 'error')} />
+    </ReviewCenter>
+  );
 }
 
 function AdminRoute({ children }: { children: JSX.Element }) {
@@ -107,9 +140,22 @@ export function AppRoutes({
     isOpen: boolean;
     projectId?: string;
     startDate?: string;
+    defaultTitle?: string;
+    dueDate?: string;
+    onCreated?: () => void;
     unassigned?: boolean;
   }>({ isOpen: false });
+  const [params, setParams] = useSearchParams();
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const { currentUser: activeUser } = useAuth();
+  const closeTask = () => {
+    setDetailTaskId(null);
+    if (params.has('task')) {
+      const next = new URLSearchParams(params);
+      next.delete('task');
+      setParams(next, { replace: true });
+    }
+  };
   const [projectFormModal, setProjectFormModal] = useState<{
     isOpen: boolean;
     project?: Project | null;
@@ -117,11 +163,7 @@ export function AppRoutes({
   const [membersProjectId, setMembersProjectId] = useState<string | null>(null);
   const [createUserOpen, setCreateUserOpen] = useState(false);
 
-  const handleOpenCreateTask = (opts?: {
-    projectId?: string;
-    startDate?: string;
-    unassigned?: boolean;
-  }) => {
+  const handleOpenCreateTask = (opts?: { projectId?: string; startDate?: string; unassigned?: boolean }) => {
     setCreateTaskModal({
       isOpen: true,
       projectId: opts?.projectId,
@@ -170,14 +212,25 @@ export function AppRoutes({
             }
           />
           <Route
-            path="/checklist" element={<ChecklistPage />} />
-          <Route path="/drafts" element={<DraftsRoute />} />
-          <Route path="/my-tasks"
+            path="/checklist"
             element={
-              <MyTasksPage
-                onOpenTaskDetail={handleOpenTaskDetail}
-                onOpenCreateTask={handleOpenCreateTask}
+              <ChecklistPage
+                onConvert={(title, due, onCreated) =>
+                  setCreateTaskModal({
+                    isOpen: true,
+                    defaultTitle: title,
+                    dueDate: due || undefined,
+                    onCreated,
+                  })
+                }
               />
+            }
+          />
+          <Route path="/drafts" element={<DraftsRoute />} />
+          <Route
+            path="/my-tasks"
+            element={
+              <MyTasksPage onOpenTaskDetail={handleOpenTaskDetail} onOpenCreateTask={handleOpenCreateTask} />
             }
           />
           <Route
@@ -211,7 +264,7 @@ export function AppRoutes({
               />
             }
           />
-          <Route path="/team" element={<TeamWorkloadPage />} />
+          <Route path="/team" element={<TeamWorkloadPage onOpenTaskDetail={handleOpenTaskDetail} />} />
           <Route path="/settings/telegram" element={<TelegramSettingsPage />} />
           <Route
             path="/admin/users"
@@ -254,10 +307,18 @@ export function AppRoutes({
         isOpen={createTaskModal.isOpen}
         defaultProjectId={createTaskModal.projectId}
         defaultStartDate={createTaskModal.startDate}
+        defaultTitle={createTaskModal.defaultTitle}
+        defaultDueDate={createTaskModal.dueDate}
+        onCreated={createTaskModal.onCreated}
         defaultUnassigned={createTaskModal.unassigned}
         onClose={() => setCreateTaskModal({ isOpen: false })}
       />
-      <TaskDetailModal taskId={detailTaskId} onClose={() => setDetailTaskId(null)} />
+      <TaskDetailModal
+        key={activeUser?.id}
+        taskId={activeUser ? detailTaskId ?? params.get('task') : null}
+        onNavigate={handleOpenTaskDetail}
+        onClose={closeTask}
+      />
       <ProjectFormModal
         isOpen={projectFormModal.isOpen}
         project={projectFormModal.project}

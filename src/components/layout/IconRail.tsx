@@ -1,4 +1,5 @@
 import { participatesInTask } from '../../domain/rbac';
+import { Appearance } from './Appearance';
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -118,13 +119,13 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
   if (!currentUser) return null;
 
   const myActiveCount = visibleTasks.filter(
-    (t) => participatesInTask(t, currentUser.id) && t.status !== 'completed',
+    (t) => participatesInTask(t, currentUser.id) && (t.status === 'todo' || t.status === 'in_progress'),
   ).length;
 
   const hasDrafts = currentUser.role === 'admin' || currentUser.role === 'supervisor';
   const navItems = [
     { to: '/', label: 'แดชบอร์ด', Icon: LayoutDashboard, match: (p: string) => p === '/' },
-    { to: '/checklist', label: 'Checklist', Icon: ListChecks, match: (p: string) => p === '/checklist' },
+    { to: '/checklist', label: 'เช็กลิสต์', Icon: ListChecks, match: (p: string) => p === '/checklist' },
     {
       to: '/my-tasks',
       label: 'งานของฉัน',
@@ -191,8 +192,8 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
         {mobile ? (
           <Link to="/" onClick={onNavigate} className="rail-brand">TaskFlow Pro</Link>
         ) : !compact && (
-          <button type="button" className="rail-brand" aria-label="TaskFlow Pro" onClick={toggleRail}
-            aria-controls="primary-navigation" aria-expanded="true">TaskFlow Pro</button>
+          <button type="button" className="rail-brand flex items-center gap-2" aria-label="TaskFlow Pro" onClick={toggleRail}
+            aria-controls="primary-navigation" aria-expanded="true"><Layers size={19} className="shrink-0 text-indigo-200"/>TaskFlow Pro</button>
         )}
         {mobile ? (
           <button type="button" aria-label="ปิดเมนู" onClick={onNavigate}
@@ -290,6 +291,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
             <div className="mb-3">
               <RoleBadge role={currentUser.role} />
             </div>
+            <Appearance/>
             <Link to="/settings/telegram" onClick={() => { setAccountOpen(false); onNavigate?.(); }}
               className="mb-2 flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700">
               <Bell className="h-3.5 w-3.5" />

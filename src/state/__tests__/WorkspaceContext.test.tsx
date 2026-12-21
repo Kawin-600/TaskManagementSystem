@@ -34,6 +34,9 @@ function Harness() {
         approve-t104
       </button>
       <button type="button" onClick={() => rejectTask('t104')}>
+        reject-empty
+      </button>
+      <button type="button" onClick={() => rejectTask('t104', 'กรุณาแนบรายงาน')}>
         reject-t104
       </button>
     </div>
@@ -101,6 +104,9 @@ describe('WorkspaceContext RBAC integration', () => {
     await user.click(screen.getByText('login-supervisor'));
     await waitFor(() => expect(screen.getByTestId('user-role')).toHaveTextContent('supervisor'));
 
+    await user.click(screen.getByText('reject-empty'));
+    expect(await screen.findByText('กรุณาระบุสิ่งที่ต้องแก้ไข')).toBeInTheDocument();
+    expect(screen.getByTestId('t104-status')).toHaveTextContent('review');
     await user.click(screen.getByText('reject-t104'));
     await waitFor(() => expect(screen.getByTestId('t104-status')).toHaveTextContent('in_progress'));
   });

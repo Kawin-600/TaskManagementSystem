@@ -94,6 +94,10 @@ describe('Core Workspace Pages', () => {
 
     // t102 is u3's overdue task; t101 is completed; t104 belongs to u4
     expect(await screen.findByText(/ออกแบบ DB และ API Architecture/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button',{name:'ตาราง'}));
+    expect(screen.getByRole('table')).toBeVisible();
+    expect(screen.queryByLabelText(/กำหนดส่งของ/)).toBeNull();
+    await user.click(screen.getByRole('button',{name:'รายการ'}));
     expect(screen.queryByText(/วิเคราะห์ Requirement หน้า UX\/UI ใหม่/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ทดสอบการเชื่อมต่อ Payment Gateway/)).not.toBeInTheDocument();
 
@@ -111,6 +115,8 @@ describe('Core Workspace Pages', () => {
     );
 
     expect(await screen.findByText(/ปรับปรุงระบบ Mobile Banking 3.0/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'พอร์ตโฟลิโอ'}));
+    expect(screen.getByText('กำหนดส่งถัดไป')).toBeVisible();
     expect(screen.queryByText(/พัฒนาระบบ AI Chatbot บริการลูกค้า/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /สร้างโปรเจคใหม่/i })).not.toBeInTheDocument();
     expect(screen.queryByTitle(/ลบโปรเจค/)).not.toBeInTheDocument();

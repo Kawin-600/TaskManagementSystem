@@ -32,6 +32,7 @@ function Harness() {
       <button type="button" onClick={() => loginAsDemoUser('u2')}>login-supervisor</button>
       <button type="button" onClick={() => createMilestone(newMilestone)}>create</button>
       <button type="button" onClick={() => updateMilestone('m102', { progress: 90 })}>update-m102</button>
+      <button type="button" onClick={() => updateMilestone('m201', { progress: 90 })}>update-m201</button>
       <button type="button" onClick={() => updateMilestone('m301', { progress: 90 })}>update-m301</button>
       <button type="button" onClick={() => deleteMilestone('m103')}>delete-m103</button>
     </div>
@@ -82,7 +83,7 @@ describe('WorkspaceContext milestones', () => {
     expect((await repo.loadAll()).milestones.find((m) => m.id === 'm301')?.progress).toBe(70);
   });
 
-  it('shows staff their projects milestones but blocks every change', async () => {
+  it('lets staff change milestones in their own projects and blocks other projects', async () => {
     const user = userEvent.setup();
     mountApp();
 
@@ -92,11 +93,17 @@ describe('WorkspaceContext milestones', () => {
     await user.click(screen.getByText('create'));
     await user.click(screen.getByText('update-m102'));
     await user.click(screen.getByText('delete-m103'));
+    const hidden = (await repo.loadAll()).milestones.find(m=>m.id==='m201');
+    expect(hidden).toBeDefined();
+    await user.click(screen.getByText('update-m201'));
     expect((await screen.findAllByText(/ไม่มีสิทธิ์จัดการ Milestone/)).length).toBeGreaterThan(0);
 
     const snap = await repo.loadAll();
     expect(snap.milestones).toHaveLength(8);
-    expect(snap.milestones.find((m) => m.id === 'm102')?.progress).toBe(65);
+    expect(snap.milestones.find(m=>m.id==='m201')).toEqual(hidden);
+    expect(snap.milestones.find(m=>m.id==='m103')).toBeUndefined();
+    expect(snap.milestones.some(m=>m.title===newMilestone.title)).toBe(true);
+    expect(snap.milestones.find((m) => m.id === 'm102')?.progress).toBe(90);
     expect(screen.getByTestId('count')).toHaveTextContent('5');
   });
 });

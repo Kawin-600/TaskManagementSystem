@@ -1,3 +1,4 @@
+import {Appearance} from '../components/layout/Appearance';
 import { useEffect, useState } from 'react';
 import { Bell, UserRound } from 'lucide-react';
 import { AvatarCircle, RoleBadge } from '../components/ui/Badges';
@@ -237,15 +238,14 @@ export function TelegramSettingsPage() {
   if (!currentUser) return null;
   return (
     <div className="mx-auto max-w-3xl space-y-6 pb-8">
-      <header className="page-hero animate-fade-up">
-        <p className="relative z-10 mb-1 text-xs font-semibold uppercase tracking-wider text-indigo-100">การตั้งค่า</p>
-        <h1 className="relative z-10 text-2xl font-bold tracking-tight text-white sm:text-3xl">ตั้งค่าบัญชีและการแจ้งเตือน</h1>
-        <p className="relative z-10 mt-1.5 text-sm text-indigo-100/90">จัดการข้อมูลบัญชีและเลือกการแจ้งเตือนที่เหมาะกับคุณ</p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">ตั้งค่าบัญชีและการแจ้งเตือน</h1>
+        <Appearance />
       </header>
       <section className="animate-fade-up space-y-3" aria-labelledby="account-heading">
         <div className="flex items-center gap-2.5"><UserRound size={34} className="rounded-xl bg-indigo-50 p-2 text-indigo-600 ring-1 ring-indigo-100" /><h2 id="account-heading" className="section-title">ข้อมูลบัญชี</h2></div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div className="surface flex items-center gap-4 bg-gradient-to-br from-white to-indigo-50/50 p-5">
+          <div className="surface flex items-center gap-4 p-5">
             <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="lg" />
             <div className="min-w-0 space-y-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-bold text-slate-900">{currentUser.name}</h3><RoleBadge role={currentUser.role} /></div><p className="break-all text-sm text-slate-500">{currentUser.email}</p></div>
           </div>

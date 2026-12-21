@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { CalendarDays, House, ListChecks, Menu, Plus } from 'lucide-react';
+import { useTheme } from './Appearance';
+import { TaskAssistant } from './TaskAssistant';
 import './navigation.css';
-import { canManageUsers } from '../../domain/rbac';
+import { canCreateTask, canManageUsers } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import { LoadError, WorkspaceSkeleton } from '../ui/Loading';
@@ -16,23 +19,45 @@ interface AppShellProps {
   onOpenCreateProject: () => void;
 }
 
-export function AppShell({
-  onOpenCreateTask,
-  onOpenTaskDetail,
-  onOpenCreateProject,
-}: AppShellProps) {
+export function AppShell({ onOpenCreateTask, onOpenTaskDetail, onOpenCreateProject }: AppShellProps) {
   const { currentUser } = useAuth();
-  const { loadFailed, isLoading, retryLoad } = useWorkspace();
+  useTheme();
+  const { loadFailed, isLoading, retryLoad, visibleProjects, visibleTasks } = useWorkspace();
+  const previousTasks = useRef(visibleTasks);
+  useLayoutEffect(() => {
+    const previous = previousTasks.current;
+    previousTasks.current = visibleTasks;
+    if (
+      !previous.length ||
+      !Element.prototype.animate ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return;
+    const times = new Map(previous.map((t) => [t.id, t.history?.[t.history.length - 1]?.at]));
+    const changed = new Set(
+      visibleTasks
+        .filter((t) => times.has(t.id) && times.get(t.id) !== t.history?.[t.history.length - 1]?.at)
+        .map((t) => t.id),
+    );
+    if (!changed.size) return;
+    document.querySelectorAll<HTMLElement>('main [data-task-id]').forEach((row) => {
+      if (changed.has(row.dataset.taskId!))
+        row.animate([{ boxShadow: 'inset 3px 0 var(--accent)' }, { boxShadow: 'inset 0 0 transparent' }], {
+          duration: 800,
+          easing: 'ease-out',
+        });
+    });
+  }, [visibleTasks]);
   const location = useLocation();
   const [subPanelCollapsed, setSubPanelCollapsed] = useState(false);
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileDrawer, setMobileDrawer] = useState<'main' | 'projects' | null>(null);
 
   const drawer = useRef<HTMLDialogElement>(null);
-  const closeDrawer = () => setMobileDrawerOpen(false);
+  const closeDrawer = () => setMobileDrawer(null);
 
   useLayoutEffect(() => {
     const dialog = drawer.current;
-    if (!mobileDrawerOpen || !dialog) return;
+    if (!mobileDrawer || !dialog) return;
     const trigger = document.activeElement;
     dialog.showModal();
     const desktop = window.matchMedia('(min-width: 1024px)');
@@ -45,13 +70,13 @@ export function AppShell({
       dialog.close();
       if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
     };
-  }, [mobileDrawerOpen]);
+  }, [mobileDrawer]);
 
   const subPanelMode: 'projects' | 'admin' | null = location.pathname.startsWith('/projects')
     ? 'projects'
     : location.pathname.startsWith('/admin') && currentUser && canManageUsers(currentUser)
-      ? 'admin'
-      : null;
+    ? 'admin'
+    : null;
 
   return (
     <div className="flex h-dvh overflow-hidden">
@@ -67,30 +92,44 @@ export function AppShell({
         )}
       </div>
 
-      {mobileDrawerOpen && (
+      {mobileDrawer && (
         <dialog
           ref={drawer}
           id="navigation-drawer"
-          aria-label="เมนูนำทาง"
-          onCancel={event => {
+          aria-label={mobileDrawer === 'projects' ? 'เมนูโปรเจค' : 'เมนูนำทาง'}
+          onCancel={(event) => {
             event.preventDefault();
             closeDrawer();
           }}
-          onClick={event => { if (event.target === event.currentTarget) closeDrawer(); }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeDrawer();
+          }}
           className="navigation-drawer"
         >
-          <IconRail onNavigate={closeDrawer}>
-            {subPanelMode && (
-              <ContextualSubPanel
-                mode={subPanelMode}
-                onOpenCreateProject={() => {
-                  closeDrawer();
-                  onOpenCreateProject();
-                }}
-                onNavigate={closeDrawer}
-              />
-            )}
-          </IconRail>
+          {mobileDrawer === 'projects' ? (
+            <ContextualSubPanel
+              mode="projects"
+              onNavigate={closeDrawer}
+              onCollapse={closeDrawer}
+              onOpenCreateProject={() => {
+                closeDrawer();
+                onOpenCreateProject();
+              }}
+            />
+          ) : (
+            <IconRail onNavigate={closeDrawer}>
+              {subPanelMode === 'admin' && (
+                <ContextualSubPanel
+                  mode={subPanelMode}
+                  onOpenCreateProject={() => {
+                    closeDrawer();
+                    onOpenCreateProject();
+                  }}
+                  onNavigate={closeDrawer}
+                />
+              )}
+            </IconRail>
+          )}
         </dialog>
       )}
 
@@ -100,19 +139,68 @@ export function AppShell({
           hasSubPanelRoute={subPanelMode !== null}
           isSubPanelCollapsed={subPanelCollapsed}
           onExpandSubPanel={() => setSubPanelCollapsed(false)}
-          onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
+          onOpenMobileDrawer={() => setMobileDrawer('main')}
+          onOpenProjectDrawer={subPanelMode === 'projects' ? () => setMobileDrawer('projects') : undefined}
           onOpenCreateTask={onOpenCreateTask}
           onOpenTaskDetail={onOpenTaskDetail}
         />
-        <main className={`relative flex-1 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-7 lg:pt-7 2xl:px-10 ${location.pathname === '/drafts' ? 'pb-3' : 'pb-24'}`}>
+        <main
+          className={`relative flex-1 overflow-y-auto px-3 pt-4 sm:px-5 lg:px-7 lg:pt-7 2xl:px-10 ${
+            location.pathname === '/drafts' ? 'pb-3' : 'pb-24'
+          }`}
+        >
           <div key={location.pathname} className="page-enter mx-auto w-full max-w-[1600px]">
-            {isLoading ? <WorkspaceSkeleton label="กำลังโหลดพื้นที่ทำงาน…" /> :
-              loadFailed ? <LoadError retry={retryLoad} /> : <Outlet />}
+            {isLoading ? (
+              <WorkspaceSkeleton label="กำลังโหลดพื้นที่ทำงาน…" />
+            ) : loadFailed ? (
+              <LoadError retry={retryLoad} />
+            ) : (
+              <Suspense fallback={<WorkspaceSkeleton label="กำลังโหลดหน้า…" />}>
+                <Outlet />
+              </Suspense>
+            )}
           </div>
         </main>
+        <nav aria-label="ทางลัดมือถือ" className="mobile-nav lg:hidden">
+          <NavLink to="/">
+            <House />
+            หน้าหลัก
+          </NavLink>
+          <NavLink to="/my-tasks">
+            <ListChecks />
+            งาน
+          </NavLink>
+          {currentUser && canCreateTask(currentUser) && (
+            <button
+              className="quick-create"
+              aria-label="เพิ่มงานด่วน"
+              disabled={!visibleProjects.length}
+              onClick={() =>
+                onOpenCreateTask({
+                  projectId: location.pathname.startsWith('/projects/')
+                    ? location.pathname.split('/')[2]
+                    : undefined,
+                })
+              }
+            >
+              <Plus />
+            </button>
+          )}
+          <NavLink to="/schedule">
+            <CalendarDays />
+            ปฏิทิน
+          </NavLink>
+          <button onClick={() => setMobileDrawer('main')}>
+            <Menu />
+            เพิ่มเติม
+          </button>
+        </nav>
       </div>
       {currentUser && !loadFailed && !isLoading && (
         <WelcomeModal key={`welcome-${currentUser.id}`} user={currentUser} />
+      )}
+      {currentUser && !loadFailed && !isLoading && (
+        <TaskAssistant key={currentUser.id} userId={currentUser.id} onOpenTaskDetail={onOpenTaskDetail} />
       )}
     </div>
   );

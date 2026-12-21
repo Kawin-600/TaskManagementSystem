@@ -15,6 +15,7 @@ export interface User {
 }
 
 export interface Project {
+  archived?: boolean;
   id: string;
   name: string;
   description: string;
@@ -38,7 +39,24 @@ export interface KanbanPlacement {
   edge: 'before' | 'after';
 }
 
-export interface Task {
+export interface TaskExtras {
+  checklist?: { id: string; title: string; done: boolean }[];
+  dependsOn?: string[];
+  estimate?: number;
+  customFields?: { name: string; value: string }[];
+  recurrence?: 'none' | 'daily' | 'weekly';
+}
+
+export interface Task extends TaskExtras {
+  previousOccurrence?: string;
+  history?: {
+    at: string;
+    status: TaskStatus;
+    dueDate: string;
+    assigneeId: string;
+    submittedBy?: string;
+    changes: string[];
+  }[];
   kanbanOrder?: number;
   id: string;
   projectId: string;
@@ -60,7 +78,8 @@ export interface Task {
   sheetOwner?: string;
 }
 
-export interface CreateTaskInput {
+export interface CreateTaskInput extends TaskExtras {
+  status?: TaskStatus;
   projectId: string;
   title: string;
   module?: string;
@@ -73,7 +92,7 @@ export interface CreateTaskInput {
   dueDate: string;
 }
 
-export interface UpdateTaskInput {
+export interface UpdateTaskInput extends TaskExtras {
   kanbanPlacement?: KanbanPlacement;
   milestoneId?: string | null;
   title?: string;
@@ -89,6 +108,7 @@ export interface UpdateTaskInput {
 }
 
 export interface CreateProjectInput {
+  copyFrom?: string;
   name: string;
   description: string;
   color: string;
@@ -97,6 +117,7 @@ export interface CreateProjectInput {
 }
 
 export interface UpdateProjectInput {
+  archived?: boolean;
   name?: string;
   description?: string;
   color?: string;

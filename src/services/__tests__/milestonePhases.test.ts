@@ -114,10 +114,11 @@ describe('LocalStorageRepository phases', () => {
       progress: 0,
     };
     expect((await repo.createMilestone(base)).phase).toBe(4);
-    expect((await repo.createMilestone({ ...base, phase: 2 })).phase).toBe(2);
+    await expect(repo.createMilestone(base)).rejects.toThrow(/ชื่อ/);
+    expect((await repo.createMilestone({ ...base, title: 'เฟสร่วม', phase: 2 })).phase).toBe(2);
     // far beyond the last phase collapses to the next free one
-    expect((await repo.createMilestone({ ...base, phase: 99 })).phase).toBe(5);
-    expect((await repo.createMilestone({ ...base, phase: 0 })).phase).toBe(6);
+    expect((await repo.createMilestone({ ...base, title: 'เฟสไกล', phase: 99 })).phase).toBe(5);
+    expect((await repo.createMilestone({ ...base, title: 'เฟสเริ่มต้น', phase: 0 })).phase).toBe(6);
   });
 
   it('renumbers later phases when a phase becomes empty by deletion', async () => {

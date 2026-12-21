@@ -1,86 +1,40 @@
-import { useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  CircleDot,
-  Loader2,
-  Clock,
-  CheckCircle2,
-  Calendar,
-  MessageSquare,
-  Check,
-  RotateCcw,
-  Lock,
-  GripVertical,
-  Ban,
-  ArrowDownToLine,
+  CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, Loader2, Plus, Redo2, Undo2,
 } from 'lucide-react';
-import { formatThaiDateShort, getTodayStr, isTaskOverdue } from '../../domain/dates';
-import { canApproveOrRejectTask, canEditTask, validateTaskStatusTransition } from '../../domain/rbac';
-import { useAuth } from '../../state/AuthContext';
-import { useWorkspace } from '../../state/WorkspaceContext';
+import { getTodayStr } from '../../domain/dates';
 import { moduleKey } from '../../domain/kanban';
+import { canCreateTaskInProject, validateTaskStatusTransition } from '../../domain/rbac';
+import { useAuth } from '../../state/AuthContext';
+import { useToast } from '../../state/ToastContext';
+import { usePreference } from '../../state/usePreference';
+import { useWorkspace } from '../../state/WorkspaceContext';
 import type { KanbanPlacement, Project, Task, TaskStatus } from '../../types/models';
-import { AvatarCircle, PriorityBadge } from '../ui/Badges';
+import { getThaiStatusName } from '../ui/Badges';
+import { KanbanCard } from './KanbanCard';
+import { KanbanQuickAdd, KanbanTools } from './KanbanTools';
 import { TaskModuleGroups } from './TaskModuleGroups';
 import { useKanbanDragPreview } from './useKanbanDragPreview';
+import {
+  defaultBoard, emptyFilters, filterBoard, recordMove, replayMove, statuses,
+  type BoardSort, type CardMove, type Destination,
+} from './kanbanView';
+import './kanban.css';
 
 interface KanbanBoardProps {
   project: Project;
   tasks: Task[];
   onTaskClick: (taskId: string) => void;
+  onAdd?: () => void;
 }
 
-const COLUMNS: Array<{
-  id: TaskStatus;
-  title: string;
-  Icon: typeof CircleDot;
-  iconColor: string;
-  badgeStyle: string;
-  accent: string;
-  tint: string;
-  chip: string;
-}> = [
-  {
-    id: 'todo',
-    title: 'รอดำเนินการ',
-    Icon: CircleDot,
-    iconColor: 'text-slate-500',
-    badgeStyle: 'bg-white text-slate-700 ring-1 ring-slate-200',
-    accent: 'from-slate-400 to-slate-500',
-    tint: 'bg-slate-100/70',
-    chip: 'bg-white text-slate-500 ring-1 ring-slate-200',
-  },
-  {
-    id: 'in_progress',
-    title: 'กำลังทำ',
-    Icon: Loader2,
-    iconColor: 'text-indigo-500',
-    badgeStyle: 'bg-white text-indigo-700 ring-1 ring-indigo-200',
-    accent: 'from-indigo-500 to-violet-500',
-    tint: 'bg-indigo-50/50',
-    chip: 'bg-white text-indigo-500 ring-1 ring-indigo-100',
-  },
-  {
-    id: 'review',
-    title: 'รอตรวจสอบ',
-    Icon: Clock,
-    iconColor: 'text-amber-500',
-    badgeStyle: 'bg-white text-amber-700 ring-1 ring-amber-200',
-    accent: 'from-amber-400 to-orange-500',
-    tint: 'bg-amber-50/50',
-    chip: 'bg-white text-amber-500 ring-1 ring-amber-100',
-  },
-  {
-    id: 'completed',
-    title: 'เสร็จสิ้น',
-    Icon: CheckCircle2,
-    iconColor: 'text-emerald-500',
-    badgeStyle: 'bg-white text-emerald-700 ring-1 ring-emerald-200',
-    accent: 'from-emerald-400 to-teal-500',
-    tint: 'bg-emerald-50/50',
-    chip: 'bg-white text-emerald-500 ring-1 ring-emerald-100',
-  },
-];
-
+const columns = {
+  todo: { Icon: CircleDot, color: 'text-slate-500' },
+  in_progress: { Icon: Loader2, color: 'text-indigo-600' },
+  review: { Icon: Clock, color: 'text-amber-700' },
+  completed: { Icon: CheckCircle2, color: 'text-emerald-700' },
+};
 // Hit-test the whole group, including the gaps between cards.
 function insertionAt(target: Element, y: number, moving: Task): KanbanPlacement | undefined {
   const section = target.closest<HTMLElement>('[data-module]');
@@ -93,7 +47,8 @@ function insertionAt(target: Element, y: number, moving: Task): KanbanPlacement 
     return { anchorId, edge: y > rect.top + rect.height / 2 ? 'after' : 'before' };
   }
   let last: string | undefined;
-  for (const card of section.querySelectorAll<HTMLElement>('[data-task-id]')) {
+  const cell = target.closest('.kanban-cell') ?? section;
+  for (const card of cell.querySelectorAll<HTMLElement>('[data-task-id]')) {
     const anchorId = card.dataset.taskId!;
     if (anchorId === moving.id) continue;
     if (y <= card.getBoundingClientRect().top) return { anchorId, edge: 'before' };
@@ -102,22 +57,94 @@ function insertionAt(target: Element, y: number, moving: Task): KanbanPlacement 
   return last ? { anchorId: last, edge: 'after' } : undefined;
 }
 
-export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
+
+export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardProps) {
   const { currentUser } = useAuth();
   const { users, moveTaskStatus, approveTask } = useWorkspace();
+  const { showToast } = useToast();
   const startPreview = useKanbanDragPreview();
-  const [target, setTarget] = useState<{ status: TaskStatus; placement?: KanbanPlacement } | null>(null);
+  const [prefs, setPrefs] = usePreference('kanban.' + project.id, defaultBoard);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [sort, setSort] = useState<BoardSort>('manual');
+  const [target, setTarget] = useState<Destination | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [quick, setQuick] = useState<TaskStatus | null>(null);
+  const [selected, setSelected] = useState<TaskStatus>('todo');
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [history, setHistory] = useState<{ move: CardMove; redo: boolean } | null>(null);
+  const pending = useRef(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu && !fullscreen) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (menu) setMenu(null);
+      else if (!document.querySelector('[aria-modal="true"]')) setFullscreen(false);
+    };
+    const outside = (event: Event) => {
+      if (!menuRef.current?.contains(event.target as Node)) setMenu(null);
+    };
+    window.addEventListener('keydown', keydown);
+    if (menu) {
+      menuRef.current?.querySelector('button')?.focus();
+      document.addEventListener('pointerdown', outside);
+      document.addEventListener('focusin', outside);
+    }
+    return () => {
+      window.removeEventListener('keydown', keydown);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [menu, fullscreen]);
 
   if (!currentUser) return null;
-  const todayStr = getTodayStr();
-  const draggedTask = draggedTaskId ? tasks.find(task => task.id === draggedTaskId) : undefined;
+  const viewer = currentUser;
+  const canAdd = canCreateTaskInProject(viewer, project);
+  const today = getTodayStr();
+  const filtered = filterBoard(tasks, viewer.id, filters);
+  const visible = statuses.filter(id => !prefs.hidden.includes(id));
+  const active = visible.includes(selected) ? selected : visible[0];
+  const hasModules = tasks.some(moduleKey);
+  const rows = hasModules && prefs.grouping === 'rows' && filtered.length > 0;
+  const collapse = prefs.collapsed && visible.length > 1;
+  const dragged = tasks.find(task => task.id === draggedTaskId);
+  const menuTask = tasks.find(task => task.id === menu?.id);
+  const wip = tasks.filter(task => task.status === 'in_progress').length;
+  const full = prefs.wip > 0 && wip >= prefs.wip;
+  const atLimit = (id: TaskStatus, task?: Task) => full && id === 'in_progress' && task?.status !== id;
+  const change = (patch: Partial<typeof prefs>) => setPrefs(previous => ({ ...previous, ...patch }));
+  const replay = history && replayMove(tasks, viewer, project, history.move, history.redo);
+  const UndoIcon = history?.redo ? Redo2 : Undo2;
+
+  async function move(task: Task, next: Destination, previous?: typeof history) {
+    if (pending.current || (next.status === task.status && !next.placement)) return;
+    if (task.status === 'review' && next.status === 'in_progress') {
+      onTaskClick(task.id);
+      return;
+    }
+    if (atLimit(next.status, task)) {
+      showToast('จำนวนงานที่กำลังทำเต็มแล้ว กรุณาเคลียร์งานหรือปรับเพดานในตั้งค่าบอร์ด', 'warning');
+      return;
+    }
+    pending.current = true;
+    try {
+      const record = previous?.move ?? recordMove(tasks, task, next);
+      if (await moveTaskStatus(task.id, next.status, next.placement)) {
+        setHistory({ move: record, redo: previous ? !previous.redo : false });
+      }
+    } finally {
+      pending.current = false;
+    }
+  }
 
   function beginDrag(event: PointerEvent<HTMLDivElement>, task: Task) {
     function destination(element: Element | null, y: number) {
       const status = element?.closest<HTMLElement>('[data-column]')?.dataset.column as TaskStatus | undefined;
       if (!status || !element) return null;
-      return { status, placement: insertionAt(element, y, task) };
+      return { status, placement: sort === 'manual' ? insertionAt(element, y, task) : undefined };
     }
     startPreview(event, {
       start: () => setDraggedTaskId(task.id),
@@ -131,186 +158,117 @@ export function KanbanBoard({ project, tasks, onTaskClick }: KanbanBoardProps) {
         setTarget(null);
         setDraggedTaskId(null);
         const next = destination(element, y);
-        if (!next || (next.status === task.status && !next.placement)) return;
-        if (task.status === 'review' && next.status === 'in_progress') {
-          onTaskClick(task.id);
-          return;
-        }
-        void moveTaskStatus(task.id, next.status, next.placement);
+        if (next) void move(task, next);
       },
     });
   }
 
-  return (
-    <div data-kanban-board onDragStart={event => event.preventDefault()}
-      className="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2 xl:grid-cols-4">
-      {COLUMNS.map(({ id, title, Icon, iconColor, badgeStyle, accent, tint, chip }) => {
-        const colTasks = tasks.filter((t) => t.status === id);
-        const isOver = draggedTask && target?.status === id && (draggedTask.status !== id || target.placement !== undefined);
-        const blocked = isOver && !validateTaskStatusTransition(currentUser, draggedTask, id, project).allowed;
-        const opensDetail = draggedTask?.status === 'review' && id === 'in_progress';
+  const over = dragged && target && (dragged.status !== target.status || target.placement) ? target.status : null;
+  const blocked = over && dragged && (atLimit(over, dragged) ||
+    !validateTaskStatusTransition(viewer, dragged, over, project).allowed);
+  const opensDetail = dragged?.status === 'review' && over === 'in_progress';
+  function renderTask(task: Task) {
+    return <KanbanCard key={task.id} task={task} project={project} viewer={viewer} users={users} today={today}
+      density={prefs.density} dragging={task.id === draggedTaskId}
+      placement={over && !blocked && !opensDetail ? target?.placement : undefined}
+      onDrag={event => beginDrag(event, task)} onOpen={() => onTaskClick(task.id)}
+      onApprove={() => void approveTask(task.id)} onMenu={(x, y) => setMenu({ id: task.id, x, y })} />;
+  }
 
-        return (
-          <div
-            key={id}
-            data-testid={`kanban-col-${id}`}
-            data-column={id}
-            className={`kanban-col relative flex min-h-0 lg:min-h-[400px] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/70 ${tint} p-2.5 pt-4 shadow-sm transition ${
-              isOver ? (blocked ? 'drag-blocked' : 'drag-over') : ''
-            }`}
-          >
-            <div aria-hidden="true" className={`pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accent}`} />
-            <div className="mb-3 flex items-center justify-between border-b border-slate-200/60 pb-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                <span className={`flex h-7 w-7 items-center justify-center rounded-lg shadow-sm ${chip}`}>
-                  <Icon className={`h-4 w-4 ${iconColor}`} />
-                </span>
-                <span>{title}</span>
-              </div>
-              {isOver ? (
-                <span className={`pointer-events-none flex items-center gap-1 rounded-md px-1.5 py-1 text-xs font-semibold ${blocked ? 'bg-rose-100 text-rose-800' : 'bg-indigo-100 text-indigo-800'}`}>
-                  {blocked ? <Ban size={14} /> : <ArrowDownToLine size={14} />}
-                  {blocked ? 'ย้ายไม่ได้' : opensDetail ? 'เปิดงาน' : 'วางที่นี่'}
-                </span>
-              ) : (
-                <span className={`flex h-6 min-w-[24px] items-center justify-center rounded-full px-2 text-xs font-bold shadow-sm ${badgeStyle}`}>
-                  {colTasks.length}
-                </span>
-              )}
-            </div>
+  function dropClass(id: TaskStatus) {
+    return over === id ? blocked ? 'drag-blocked' : 'drag-over' : '';
+  }
 
-            <div className="flex-1 space-y-2.5">
-              {colTasks.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 py-10 text-center text-sm text-slate-600">
-                  ไม่มีงานในสถานะนี้
-                </div>
-              ) : (
-                <TaskModuleGroups kanban tasks={colTasks} progressTasks={tasks} renderTask={(task) => {
-                  const assignee = users.find((u) => u.id === task.assigneeId);
-                  const overdue = isTaskOverdue(task, todayStr);
-                  const draggable = currentUser.role !== 'executive' && canEditTask(currentUser, task, project);
-                  const showApproveControls = canApproveOrRejectTask(currentUser, task, project);
-                  const lockedForStaff = currentUser.role === 'staff' && task.status === 'completed';
+  function renderColumn(id: TaskStatus) {
+    const { Icon, color } = columns[id];
+    const title = getThaiStatusName(id);
+    const cards = filtered.filter(task => task.status === id);
+    const folded = collapse && id === 'completed';
+    const FoldIcon = folded ? ChevronLeft : ChevronRight;
+    const canQuickAdd = canAdd && (id === 'todo' || viewer.role !== 'executive');
+    const count = id === 'in_progress' && prefs.wip > 0 ? `${wip}/${prefs.wip}` : cards.length;
+    const header = <div key={id} data-testid={rows ? `kanban-col-${id}` : undefined}
+      data-column={id} data-active={id === active} data-folded={folded}
+      className={`kanban-heading kanban-col ${dropClass(id)}`}>
+      <Icon size={16} className={color} />
+      <span className="kanban-label">{title}</span>
+      <span className={`text-[13px] tabular-nums ${atLimit(id) || (over === id && blocked) ? 'text-rose-700' : 'text-slate-600'}`}
+        title={id === 'in_progress' && prefs.wip ? 'จำนวนงานก่อนกรอง / จำนวนสูงสุด' : undefined}>
+        {over === id ? blocked ? 'ย้ายไม่ได้' : opensDetail ? 'เปิดงาน' : 'วางที่นี่' : count}
+      </span>
+      {canQuickAdd && <button type="button" aria-label={`เพิ่มงานด่วนใน${title}`} title={atLimit(id) ? 'จำนวนงานเต็มแล้ว' : 'เพิ่มงานด่วน'}
+        className="kanban-plus ml-auto rounded-md p-1 hover:bg-indigo-100 hover:text-indigo-700 disabled:opacity-40"
+        disabled={atLimit(id)} onClick={() => setQuick(id)}><Plus size={17} /></button>}
+      {id === 'completed' && visible.length > 1 &&
+        <button type="button" aria-label={folded ? 'ขยายคอลัมน์เสร็จสิ้น' : 'พับคอลัมน์เสร็จสิ้น'}
+          className="kanban-fold rounded-md p-1 hover:bg-indigo-100" onClick={() => change({ collapsed: !folded })}>
+          <FoldIcon size={16} />
+        </button>}
+    </div>;
 
-                  return (
-                    <div
-                      key={task.id}
-                      data-testid={`kanban-card-${task.id}`}
-                      data-task-id={task.id}
-                      data-insert={isOver && !blocked && !opensDetail && target.placement?.anchorId === task.id
-                        ? target.placement.edge : undefined}
-                      draggable={false}
-                      data-movable={draggable}
-                      onPointerDown={draggable ? event => beginDrag(event, task) : undefined}
-                      onClick={() => onTaskClick(task.id)}
-                      className={`kanban-card group space-y-2.5 rounded-lg border border-slate-200 bg-white p-3 shadow-sm hover:border-indigo-300 hover:bg-indigo-50 ${draggedTaskId === task.id ? 'is-dragging' : ''} ${
-                        draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                        <h5 className="min-w-0 grow basis-32 text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
-                          <button type="button" data-card-title className="w-full text-left [overflow-wrap:anywhere]"
-                            onClick={event => { event.stopPropagation(); onTaskClick(task.id); }}>
-                            {task.title}
-                          </button>
-                        </h5>
-                        <span className="shrink-0"><PriorityBadge priority={task.priority} /></span>
-                      </div>
+    if (rows) return header;
+    return <div key={id} data-testid={`kanban-col-${id}`} data-active={id === active}
+      data-folded={folded} data-column={id} className={`kanban-col kanban-stack ${dropClass(id)}`}>
+      {header}
+      <div className="kanban-stack-body p-2">
+        {cards.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">ไม่มีงานในสถานะนี้</p> :
+          <TaskModuleGroups tasks={cards} progressTasks={tasks} sort={sort} renderTask={renderTask} />}
+      </div>
+    </div>;
+  }
 
-                      {(task.module?.trim() || task.feature?.trim()) && (
-                        <div className="space-y-1 text-xs leading-relaxed text-slate-600">
-                          {task.feature?.trim() && task.feature.trim() !== task.title.trim() && <p className="break-words"><span className="text-slate-400">Feature: </span>{task.feature}</p>}
-                        </div>
-                      )}
-
-                      {task.description && (
-                        <p className="line-clamp-2 break-words font-body text-sm leading-relaxed text-slate-600">{task.description}</p>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                        <span
-                          className={`flex items-center gap-1 ${
-                            overdue ? 'font-bold text-rose-600' : ''
-                          }`}
-                        >
-                          <Calendar className="h-3.5 w-3.5" />
-                          {formatThaiDateShort(task.startDate)} – {formatThaiDateShort(task.dueDate)}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {lockedForStaff && (
-                            <span
-                              title="งานที่อนุมัติแล้วถูกล็อกสำหรับเจ้าหน้าที่"
-                              className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200"
-                            >
-                              <Lock className="h-2.5 w-2.5" />
-                              ล็อก
-                            </span>
-                          )}
-                          {overdue && (
-                            <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
-                              เลยกำหนด
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {showApproveControls && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => approveTask(task.id)}
-                            className="inline-flex min-h-9 min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 text-xs font-semibold text-white transition-colors hover:bg-emerald-800"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            <span>อนุมัติ</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onTaskClick(task.id)}
-                            className="inline-flex min-h-9 min-w-[68px] flex-1 items-center justify-center gap-1 rounded-lg border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>ส่งแก้ไข</span>
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between border-t border-slate-100 pt-2 text-xs text-slate-500">
-                        <div className="flex items-center gap-1.5">
-                          <AvatarCircle
-                            avatar={assignee?.avatar ?? '?'}
-                            color={assignee?.color}
-                            size="xs"
-                          />
-                          <span className="text-[11px] font-medium">
-                            {assignee ? assignee.name.split(' ')[0] : '-'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {task.comments.length > 0 && (
-                            <span className="flex items-center gap-1 text-xs text-slate-500">
-                              <MessageSquare className="h-3 w-3" />
-                              {task.comments.length}
-                            </span>
-                          )}
-                          {draggable && (
-                            <span data-grip title="ลากเพื่อเรียงใน Module หรือเปลี่ยนสถานะ" className="-m-2 touch-none p-2 text-slate-400 group-hover:text-indigo-600">
-                              <GripVertical aria-hidden="true" size={16} />
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }} />
-              )}
-            </div>
-          </div>
-        );
-      })}
+  const board = <div className={fullscreen ? 'kanban-fullscreen' : 'min-w-0'}>
+    {fullscreen && <h2 className="mb-2 truncate font-semibold">{project.name}</h2>}
+    <KanbanTools prefs={prefs} change={change} hasModules={hasModules} filters={filters} setFilters={setFilters}
+      members={users.filter(user => project.memberIds.includes(user.id) || user.id === project.supervisorId ||
+        tasks.some(task => task.assigneeId === user.id))}
+      sort={sort} setSort={setSort} fullscreen={fullscreen} toggleFullscreen={() => setFullscreen(!fullscreen)}
+      onAdd={canAdd ? onAdd : undefined} />
+    <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600 empty:hidden">
+      {Object.values(filters).some(Boolean) && <button type="button" className="py-1.5 text-indigo-700"
+        onClick={() => setFilters(emptyFilters)}>แสดง {filtered.length}/{tasks.length} งาน · ล้างตัวกรอง</button>}
+      {sort !== 'manual' && <button type="button" onClick={() => setSort('manual')}>กลับไปเรียงเองเพื่อลากจัดลำดับ</button>}
+      {history && replay && <button type="button" className="inline-flex items-center gap-1.5 py-1.5 text-indigo-700"
+        disabled={atLimit(replay.status, tasks.find(item => item.id === history.move.id))}
+        onClick={() => void move(tasks.find(item => item.id === history.move.id)!, replay, history)}>
+        <UndoIcon size={15} />{history.redo ? 'ทำซ้ำการย้าย' : 'ย้อนการย้าย'}
+      </button>}
     </div>
-  );
+    <div ref={scroll} data-kanban-board className="kanban-scroll" onDragStart={event => event.preventDefault()}>
+      <div className="kanban-mobile-tabs">
+        {visible.map(id => <button type="button" key={id} data-column={id}
+          className={`kanban-col ${dropClass(id)}`} aria-pressed={active === id}
+          onClick={() => { setSelected(id); if (scroll.current) scroll.current.scrollTop = 0; }}>
+          {getThaiStatusName(id)}
+        </button>)}
+      </div>
+      <div className="kanban-grid" style={{ gridTemplateColumns: visible.map(id =>
+        id === 'completed' && collapse ? '3.25rem' : 'minmax(13.5rem, 1fr)').join(' ') }}>
+        {visible.map(renderColumn)}
+        {rows && <TaskModuleGroups sort={sort} tasks={filtered} progressTasks={tasks} renderTask={renderTask}
+          renderCells={(key, cards) => visible.map(id => <div key={id} data-column={id} data-active={id === active}
+            data-folded={collapse && id === 'completed'}
+            className={`kanban-col kanban-cell ${dragged && key === moduleKey(dragged) ? dropClass(id) : ''}`}>
+            <div className="space-y-2">{cards.filter(task => task.status === id).map(renderTask)}</div>
+          </div>)} />}
+      </div>
+    </div>
+
+    {quick && <KanbanQuickAdd status={quick} project={project} user={viewer}
+      tasks={tasks} full={atLimit(quick)} onClose={() => setQuick(null)} />}
+    {menu && menuTask && createPortal(
+      <div role="dialog" aria-label="จัดการการ์ด" ref={menuRef} className="kanban-context"
+        style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 240)),
+          top: Math.max(8, Math.min(menu.y, window.innerHeight - 224)) }}>
+        <p className="truncate px-3 py-2 font-semibold">{menuTask.title}</p>
+        <button type="button" onClick={() => { setMenu(null); onTaskClick(menuTask.id); }}>เปิดรายละเอียด</button>
+        {statuses.filter(id => id !== menuTask.status &&
+          validateTaskStatusTransition(viewer, menuTask, id, project).allowed).map(id =>
+          <button key={id} type="button" disabled={atLimit(id, menuTask)}
+            onClick={() => { setMenu(null); void move(menuTask, { status: id }); }}>
+            {menuTask.status === 'review' && id === 'in_progress' ? 'เปิดงานเพื่อส่งแก้ไข' : `ย้ายไป${getThaiStatusName(id)}`}
+          </button>)}
+      </div>, document.body)}
+  </div>;
+  return fullscreen ? createPortal(board, document.body) : board;
 }

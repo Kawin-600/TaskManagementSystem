@@ -45,7 +45,13 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className={`relative flex max-h-[90vh] w-full animate-scale-in flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 ${widthClass}`}
+        onKeyDown={e=>{
+          if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.nativeEvent.isComposing){
+            const form=(e.target as HTMLElement).closest('form');
+            if(form){e.preventDefault();form.requestSubmit();}
+          }
+        }}
+        className={`relative flex max-h-[90vh] w-full animate-scale-in flex-col overflow-hidden rounded-2xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 ${widthClass}`}
       >
         <div
           aria-hidden="true"

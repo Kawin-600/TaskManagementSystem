@@ -1,89 +1,211 @@
-import { participatesInTask } from '../domain/rbac';
-import { getTodayStr, isTaskOverdue } from '../domain/dates';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { canEditTask, getAssignableMembers, participatesInTask } from '../domain/rbac';
+import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { useWorkspace } from '../state/WorkspaceContext';
-import { AvatarCircle, RoleBadge } from '../components/ui/Badges';
+import { useAuth } from '../state/AuthContext';
+import { AvatarCircle, getThaiStatusName } from '../components/ui/Badges';
+import type { Task } from '../types/models';
+import './inbox.css';
 
-export function TeamWorkloadPage() {
-  const { visibleTeamUsers, visibleTasks } = useWorkspace();
-  const todayStr = getTodayStr();
-
-  if (visibleTeamUsers.length === 0) {
-    return (
-      <div className="empty-state animate-fade-up py-14">
-        ยังไม่มีข้อมูลสมาชิกในขอบเขตโปรเจคของคุณ
-      </div>
-    );
-  }
-
+export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id: string) => void }) {
+  const { visibleTasks, visibleProjects, visibleTeamUsers, updateTask } = useWorkspace();
+  const { currentUser } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [project, setProject] = useState('');
+  const [period, setPeriod] = useState(0);
+  const [sort, setSort] = useState<'open' | 'late' | 'hours'>('open');
+  const [mode, setMode] = useState('all');
+  if (!currentUser) return null;
+  const today = getTodayStr();
+  const soon = (t: Task) => t.status !== 'completed' && t.dueDate >= today && t.dueDate <= addDays(today, 7);
+  const tasks = visibleTasks.filter(
+    (t) =>
+      (!project || t.projectId === project) &&
+      (!period || (t.dueDate >= today && t.dueDate <= addDays(today, period - 1))),
+  );
+  const stats = visibleTeamUsers
+    .filter(
+      (u) =>
+        !project ||
+        visibleProjects.some(
+          (p) => p.id === project && (p.supervisorId === u.id || p.memberIds.includes(u.id)),
+        ),
+    )
+    .map((user) => {
+      const list = tasks.filter((t) => participatesInTask(t, user.id));
+      const count = (s: string) => list.filter((t) => t.status === s).length;
+      const open = list.filter((t) => t.status !== 'completed');
+      return {
+        user,
+        list,
+        open: open.length,
+        done: count('completed'),
+        todo: count('todo'),
+        doing: count('in_progress'),
+        review: count('review'),
+        late: list.filter((t) => isTaskOverdue(t, today)).length,
+        hours: open.reduce((sum, t) => sum + (t.estimate || 0), 0),
+      };
+    })
+    .sort((a, b) => b[sort] - a[sort]);
+  const max = Math.max(...stats.map((s) => s[sort]), 1);
+  const memberId = params.get('member');
+  const selected = stats.find((s) => s.user.id === memberId);
+  const source = memberId === 'unassigned' ? tasks.filter((t) => !t.assigneeId) : selected?.list ?? tasks;
+  const list = source
+    .filter((t) => (mode === 'soon' ? soon(t) : mode === 'late' ? isTaskOverdue(t, today) : true))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   return (
-    <div className="grid animate-fade-up grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4">
-      {visibleTeamUsers.map((member) => {
-        const memberTasks = visibleTasks.filter((t) => participatesInTask(t, member.id));
-        const completed = memberTasks.filter((t) => t.status === 'completed').length;
-        const inProgress = memberTasks.filter((t) => t.status === 'in_progress').length;
-        const review = memberTasks.filter((t) => t.status === 'review').length;
-        const overdue = memberTasks.filter((t) => isTaskOverdue(t, todayStr)).length;
-        const completionPct =
-          memberTasks.length > 0 ? Math.round((completed / memberTasks.length) * 100) : 0;
-
-        return (
-          <div
-            key={member.id}
-            data-testid={`team-card-${member.id}`}
-            className="surface surface-hover relative flex flex-col justify-between space-y-4 overflow-hidden p-5"
-          >
-            <div className="flex items-center gap-3.5">
-              <AvatarCircle avatar={member.avatar} color={member.color} size="lg" />
-              <div className="min-w-0 space-y-1">
-                <h4 className="truncate text-sm font-bold text-slate-800">{member.name}</h4>
-                <RoleBadge role={member.role} />
-              </div>
+    <div className="workload space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          aria-label="กรองโปรเจกต์"
+          data-filter
+          value={project}
+          onChange={(e) => {
+            setProject(e.target.value);
+            setParams({});
+          }}
+        >
+          <option value="">ทุกโปรเจกต์</option>
+          {visibleProjects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="ช่วงเวลาภาระงาน" value={period} onChange={(e) => setPeriod(+e.target.value)}>
+          <option value={0}>ทุกกำหนดส่ง</option>
+          <option value={7}>ครบกำหนดใน 7 วัน</option>
+          <option value={30}>ครบกำหนดใน 30 วัน</option>
+        </select>
+        <select aria-label="เรียงตาม" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+          <option value="open">งานที่ยังไม่เสร็จ</option>
+          <option value="late">งานเลยกำหนด</option>
+          <option value="hours">ชั่วโมงประมาณการ</option>
+        </select>
+        <button
+          className="btn-secondary ml-auto"
+          onClick={() => {
+            setParams({ member: 'unassigned' });
+            setMode('all');
+          }}
+        >
+          ยังไม่มอบหมาย ({tasks.filter((t) => !t.assigneeId).length})
+        </button>
+      </div>
+      <div className="surface overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr>
+              {[
+                'สมาชิก',
+                sort === 'hours' ? 'ชั่วโมง' : sort === 'late' ? 'เลยกำหนด' : 'งานค้าง',
+                'รับทั้งหมด',
+                'รอเริ่ม',
+                'กำลังทำ',
+                'รอตรวจ',
+                'เสร็จ',
+                'ล่าช้า',
+              ].map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {stats.map((s) => (
+              <tr
+                key={s.user.id}
+                data-testid={'team-card-' + s.user.id}
+                className={memberId === s.user.id ? 'bg-indigo-50' : ''}
+              >
+                <td>
+                  <button
+                    className="flex items-center gap-2 text-left"
+                    onClick={() => {
+                      setParams(memberId === s.user.id ? {} : { member: s.user.id });
+                      setMode('all');
+                    }}
+                  >
+                    <AvatarCircle avatar={s.user.avatar} color={s.user.color} size="sm" />
+                    <span className="max-w-[32vw] truncate">{s.user.name}</span>
+                  </button>
+                </td>
+                <td>
+                  <progress className="mr-2 h-2 w-12 accent-indigo-600 lg:w-24" max={max} value={s[sort]} />
+                  {s[sort]}
+                </td>
+                <td data-testid="total-tasks">{s.list.length} งาน</td>
+                <td>{s.todo}</td>
+                <td>{s.doing}</td>
+                <td>{s.review}</td>
+                <td>{s.done}</td>
+                <td className={s.late ? 'font-semibold text-rose-700' : ''}>{s.late}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!stats.length && <p className="empty-state">ยังไม่มีข้อมูลสมาชิกในขอบเขตโปรเจคของคุณ</p>}
+      </div>
+      <p className="text-xs text-slate-500">
+        นับทั้งผู้รับผิดชอบและผู้ร่วมงาน งานล่าช้ารวมอยู่ในงานค้างแล้ว{' '}
+        {sort === 'hours' && ' · รวมชั่วโมงเฉพาะงานค้างที่ระบุค่าประมาณ'}
+      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="section-title">
+          {memberId === 'unassigned'
+            ? 'งานที่ยังไม่มอบหมาย'
+            : selected
+            ? 'งานของ ' + selected.user.name
+            : 'งานของทีม'}{' '}
+          ({list.length})
+        </h3>
+        {memberId && <button onClick={() => setParams({})}>ดูทั้งทีม</button>}
+        <select value={mode} aria-label="แสดงรายการงาน" onChange={(e) => setMode(e.target.value)}>
+          <option value="all">ทุกงาน</option>
+          <option value="soon">ใกล้ครบกำหนด</option>
+          <option value="late">เลยกำหนด</option>
+        </select>
+      </div>
+      <div className="surface divide-y">
+        {list.map((t) => {
+          const p = visibleProjects.find((pr) => pr.id === t.projectId);
+          return (
+            <div className="flex flex-wrap items-center gap-3 p-3" key={t.id}>
+              <button
+                className="min-w-[45%] flex-1 text-left hover:text-indigo-700"
+                onClick={() => onOpenTaskDetail?.(t.id)}
+              >
+                {t.title}
+                <small className="block text-slate-500">
+                  {p?.name} · {getThaiStatusName(t.status)}
+                </small>
+              </button>
+              <time className={isTaskOverdue(t, today) ? 'text-rose-700' : ''}>
+                {formatThaiDateShort(t.dueDate)}
+              </time>
+              {p && currentUser.role !== 'staff' && canEditTask(currentUser, t, p) && (
+                <select
+                  aria-label={'ผู้รับงาน ' + t.title}
+                  value={t.assigneeId}
+                  onChange={(e) => void updateTask(t.id, { assigneeId: e.target.value })}
+                >
+                  <option value="" disabled>
+                    เลือกผู้รับงาน
+                  </option>
+                  {getAssignableMembers(currentUser, p, visibleTeamUsers).map((u) => (
+                    <option key={u.id} value={u.id}>
+                      มอบหมายให้ {u.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-slate-500">
-                <span>อัตราความสำเร็จ</span>
-                <span className="rounded-full bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700">{completionPct}%</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 shadow-inner">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 shadow-sm shadow-indigo-500/30 transition-all duration-500"
-                  style={{ width: `${completionPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2 border-t border-slate-100 pt-4 text-[13px]">
-              <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-slate-600">
-                <span>ภาระงานทั้งหมด:</span>
-                <strong data-testid="total-tasks" className="font-bold text-slate-800">
-                  {memberTasks.length} งาน
-                </strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg px-2.5 py-1 text-slate-700">
-                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-slate-400" />รอดำเนินการ:</span>
-                <strong>{memberTasks.filter(t => t.status === 'todo').length} งาน</strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg px-2.5 py-1 text-slate-700">
-                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />เสร็จสิ้นแล้ว:</span>
-                <strong className="font-bold">{completed} งาน</strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg px-2.5 py-1 text-slate-700">
-                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-indigo-500" />กำลังทำ:</span>
-                <strong className="font-bold">{inProgress} งาน</strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg px-2.5 py-1 text-slate-700">
-                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-500" />รอตรวจสอบ:</span>
-                <strong className="font-bold">{review} งาน</strong>
-              </div>
-              <div className="flex items-center justify-between rounded-lg px-2.5 py-1 border-t border-slate-100 pt-3" style={{ color: overdue ? '#be123c' : '#475569' }}>
-                <span className="flex items-center gap-1.5"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-rose-500" />ในจำนวนนี้เลยกำหนด:</span>
-                <strong className="font-bold">{overdue} งาน</strong>
-              </div>
-            </div>
-          </div>
-        );
-      })}
+          );
+        })}
+        {!list.length && <p className="empty-state">ไม่มีงานในกลุ่มนี้</p>}
+      </div>
     </div>
   );
 }

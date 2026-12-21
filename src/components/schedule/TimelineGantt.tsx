@@ -1,9 +1,12 @@
-import { Fragment, useMemo } from 'react';
-import { ZoomIn } from 'lucide-react';
-import { calculateDaysBetween, isTaskOverdue } from '../../domain/dates';
-import { buildGanttDays, computeGanttBarBounds } from '../../domain/scheduleLayout';
-import type { Project, Task, TaskStatus, User } from '../../types/models';
-import { AvatarCircle } from '../ui/Badges';
+import { Fragment, useMemo, useState, type DragEvent } from 'react';
+import { ChevronDown, ChevronRight, Diamond } from 'lucide-react';
+import { calculateDaysBetween, formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
+import { computeGanttBarBounds } from '../../domain/scheduleLayout';
+import type { Milestone, Project, Task, TaskStatus, User } from '../../types/models';
+import { AvatarCircle, getThaiStatusName } from '../ui/Badges';
+import { scales, taskProgress, timelineScale, type Scale } from './timelineScale';
+import type { DateField, ScheduleEditing } from './useScheduleEditing';
+import './schedule.css';
 
 export type TimelineZoom = 'compact' | 'normal' | 'wide';
 export type TimelineColorMode = 'project' | 'status';
@@ -19,14 +22,11 @@ interface TimelineGanttProps {
   onZoomChange: (zoom: TimelineZoom) => void;
   onColorModeChange: (mode: TimelineColorMode) => void;
   onTaskClick: (taskId: string) => void;
+  milestones?: Milestone[];
+  editing?: ScheduleEditing;
 }
 
-const ZOOM_WIDTHS: Record<TimelineZoom, number> = {
-  compact: 36,
-  normal: 46,
-  wide: 60,
-};
-
+const sizes = { compact: 'กะทัดรัด', normal: 'ปกติ', wide: 'กว้าง' };
 const STATUS_BAR_COLORS: Record<TaskStatus, string> = {
   todo: '#64748b',
   in_progress: '#4f46e5',
@@ -35,251 +35,186 @@ const STATUS_BAR_COLORS: Record<TaskStatus, string> = {
 };
 
 export function TimelineGantt({
-  yearMonth,
-  todayStr,
-  tasks,
-  projects,
-  users,
-  zoom,
-  colorMode,
-  onZoomChange,
-  onColorModeChange,
-  onTaskClick,
+  yearMonth, todayStr, tasks, projects, users, zoom, colorMode, onZoomChange, onColorModeChange,
+  onTaskClick, milestones = [], editing,
 }: TimelineGanttProps) {
-  const colWidth = ZOOM_WIDTHS[zoom];
-  const dayColumns = useMemo(() => buildGanttDays(yearMonth, todayStr), [yearMonth, todayStr]);
-  const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
-  const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
-  const orderedTasks = useMemo(() => {
-    const groups = new Map<string, Task[]>();
-    tasks.forEach((task) => {
-      const key = JSON.stringify([task.projectId, (task.module?.trim() || '').toLocaleLowerCase()]);
-      groups.set(key, [...(groups.get(key) ?? []), task]);
-    });
-    return [...groups.values()].flatMap((group) => group.map((task, index) => ({ task, first: index === 0, count: group.length })));
+  const [scale, setScale] = useState<Scale>('day');
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [drag, setDrag] = useState<{ id: string; field: DateField } | null>(null);
+  const [target, setTarget] = useState('');
+  const { days, headers } = useMemo(() => timelineScale(yearMonth, todayStr, scale), [yearMonth, todayStr, scale]);
+  const width = Math.round(scales[scale].dayWidth * ({ compact: 0.75, normal: 1, wide: 1.5 })[zoom]);
+  const projectMap = new Map(projects.map(p => [p.id, p]));
+  const userMap = new Map(users.map(u => [u.id, u]));
+  const taskMap = new Map(tasks.map(task => [task.id, task]));
+  const groups = useMemo(() => {
+    const byModule = new Map<string, Task[]>();
+    for (const task of tasks) {
+      const key = JSON.stringify([task.projectId, task.module?.trim().toLocaleLowerCase() || '']);
+      const group = byModule.get(key) ?? [];
+      group.push(task);
+      byModule.set(key, group);
+    }
+    return [...byModule];
   }, [tasks]);
+  const withModules = new Set(tasks.filter(task => task.module?.trim()).map(task => task.projectId));
+  const todayIndex = days.findIndex(day => day.isToday);
+  const markers = milestones.filter(m => m.endDate >= days[0].dateStr && m.endDate <= days[days.length - 1].dateStr);
+  const dayIndex = (date: string) => days.findIndex(day => day.dateStr === date);
 
-  const todayIdx = dayColumns.findIndex((d) => d.isToday);
+  function startDrag(event: DragEvent, id: string, field: DateField) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', id);
+    setDrag({ id, field });
+  }
+  function endDrag() {
+    setDrag(null);
+    setTarget('');
+  }
+  function dragDate(event: DragEvent<HTMLDivElement>, task: Task) {
+    if (drag?.id !== task.id || !editing?.canChange(task)) return '';
+    const index = Math.floor((event.clientX - event.currentTarget.getBoundingClientRect().left) / width);
+    const next = days[index]?.dateStr;
+    if (!next || (drag.field === 'startDate' ? next > task.dueDate : next < task.startDate)) return '';
+    return next;
+  }
 
-  return (
-    <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-gradient-to-r from-slate-50 to-white px-4 py-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 flex items-center gap-1.5 font-semibold text-slate-600">
-            <span className="icon-chip h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600"><ZoomIn className="h-3.5 w-3.5" /></span>
-            ขนาดตาราง:
-          </span>
-          {(
-            [
-              { id: 'compact', label: 'กะทัดรัด' },
-              { id: 'normal', label: 'ปกติ' },
-              { id: 'wide', label: 'กว้าง' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onZoomChange(item.id)}
-              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
-                zoom === item.id
-                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/25'
-                  : 'border border-slate-200 bg-white text-slate-600 shadow-sm hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-inset ring-slate-200/60">
-            <span className="px-1.5 text-[11px] font-semibold text-slate-500">สีแถบ:</span>
-            <button
-              type="button"
-              onClick={() => onColorModeChange('project')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                colorMode === 'project' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              ตามโปรเจค
-            </button>
-            <button
-              type="button"
-              onClick={() => onColorModeChange('status')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                colorMode === 'status' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              ตามสถานะ
-            </button>
-          </div>
-
-          <div className="hidden items-center gap-3 text-[11px] text-slate-500 sm:flex">
-            <span className="flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-rose-200" />
-              เลยกำหนด
-            </span>
-            <span className="flex items-center gap-1.5 font-semibold text-rose-600">
-              <span className="relative h-3.5 w-0.5 rounded-full bg-rose-500"><span className="absolute -left-[3px] -top-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-rose-100" /></span>
-              เส้นวันนี้
-            </span>
-          </div>
-        </div>
+  return <section className="min-w-0 bg-white text-xs">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="view-tabs" role="group" aria-label="ช่วงเวลา">
+        {(Object.keys(scales) as Scale[]).map(id => (
+          <button key={id} type="button" className={scale === id ? 'view-tab view-tab-active' : 'view-tab view-tab-idle'}
+            aria-pressed={scale === id} onClick={() => setScale(id)}>{scales[id].label}</button>
+        ))}
       </div>
-
-      {/* Split Scrollable Gantt */}
-      <div className="relative flex overflow-x-auto">
-        {/* Sticky Left Column */}
-        <div className="sticky left-0 z-20 w-60 shrink-0 border-r border-slate-200/80 bg-white shadow-[4px_0_12px_-6px_rgb(15_23_42_/_0.12)] md:w-72">
-          <div className="flex h-12 items-center border-b border-slate-200/80 bg-slate-50 px-3.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-            รายละเอียดงาน ({tasks.length})
-          </div>
-          {tasks.length === 0 ? (
-            <div className="empty-state m-3 py-8 text-xs">ไม่มีรายการงานในช่วงนี้</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {orderedTasks.map(({ task, first, count }) => {
-                const prj = projectMap.get(task.projectId);
-                const assignee = userMap.get(task.assigneeId);
-                const overdue = isTaskOverdue(task, todayStr);
-                return (
-                  <Fragment key={task.id}>
-                  {first && <div className="flex h-8 items-center gap-2 border-l-4 border-indigo-500 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-3 text-xs font-bold text-indigo-900"><span className="truncate">{task.module?.trim() || 'ไม่ได้ระบุ Module'}</span><span className="shrink-0 rounded-full bg-white/80 px-1.5 text-[10px] font-medium text-indigo-600 ring-1 ring-indigo-100">{count} งาน · {prj?.name}</span></div>}
-                  <button
-                    type="button"
-                    onClick={() => onTaskClick(task.id)}
-                    className="group flex h-12 w-full items-center justify-between gap-2 px-3 text-left transition hover:bg-indigo-50/40"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full ring-2 ring-white shadow-sm"
-                          style={{ backgroundColor: prj?.color ?? '#94a3b8' }}
-                        />
-                        <span
-                          className={`truncate text-xs font-semibold ${
-                            overdue ? 'text-rose-600' : 'text-slate-800 group-hover:text-indigo-700'
-                          }`}
-                        >
-                          {task.title}
-                        </span>
-                      </div>
-                      <p className="truncate pl-3.5 text-[10px] text-slate-500">{task.feature?.trim() || 'ไม่ได้ระบุ Feature'}</p>
-                    </div>
-                    <AvatarCircle
-                      avatar={assignee?.avatar ?? '?'}
-                      color={assignee?.color}
-                      size="xs"
-                    />
-                  </button>
-                  </Fragment>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Right Timeline Grid */}
-        <div className="min-w-max flex-1">
-          <div className="flex h-12 items-end border-b border-slate-200/80 bg-slate-50">
-            {dayColumns.map((day) => (
-              <div
-                key={day.dateStr}
-                style={{ width: `${colWidth}px` }}
-                className={`flex h-full shrink-0 flex-col items-center justify-center border-r border-slate-100 ${
-                  day.isToday
-                    ? 'bg-gradient-to-b from-indigo-100 to-violet-50 font-bold shadow-[inset_0_-2px_0_0_rgb(99_102_241)]'
-                    : day.isWeekend
-                      ? 'bg-slate-200/50'
-                      : ''
-                }`}
-              >
-                <span className="text-[10px] font-semibold text-slate-400">
-                  {day.dayOfWeekName}
-                </span>
-                <span
-                  className={`text-xs font-bold ${
-                    day.isToday
-                      ? 'text-indigo-700'
-                      : day.isWeekend
-                        ? 'text-rose-500'
-                        : 'text-slate-700'
-                  }`}
-                >
-                  {day.dayNum}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="relative divide-y divide-slate-100">
-            {todayIdx !== -1 && (
-              <div
-                data-testid="gantt-today-line"
-                style={{ left: `${todayIdx * colWidth + colWidth / 2}px` }}
-                className="pointer-events-none absolute bottom-0 top-0 z-10 w-0.5 bg-gradient-to-b from-rose-500 to-rose-400/70 shadow-[0_0_6px_rgb(244_63_94_/_0.5)]"
-              >
-                <span aria-hidden="true" className="absolute -left-[3px] -top-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white" />
-                <span className="absolute -left-4 top-2 rounded-full bg-rose-500 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-md shadow-rose-500/30">
-                  วันนี้
-                </span>
-              </div>
-            )}
-
-            {orderedTasks.map(({ task, first }) => {
-              const prj = projectMap.get(task.projectId);
-              const overdue = isTaskOverdue(task, todayStr);
-              const bounds = computeGanttBarBounds(task, dayColumns, colWidth);
-              const totalDays = calculateDaysBetween(task.startDate, task.dueDate);
-              const barColor =
-                colorMode === 'status'
-                  ? STATUS_BAR_COLORS[task.status]
-                  : prj?.color ?? '#4f46e5';
-
-              return (
-                <Fragment key={task.id}>
-                {first && <div className="h-8 bg-gradient-to-r from-indigo-50/80 to-violet-50/40" />}
-                <div className="relative flex h-12 items-center">
-                  <div className="pointer-events-none absolute inset-0 flex">
-                    {dayColumns.map((day) => (
-                      <div
-                        key={day.dateStr}
-                        style={{ width: `${colWidth}px` }}
-                        className={`h-full shrink-0 border-r border-slate-100 ${
-                          day.isWeekend ? 'bg-rose-50/25' : ''
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  {bounds.isVisible && (
-                    <button
-                      type="button"
-                      data-testid={`gantt-bar-${task.id}`}
-                      onClick={() => onTaskClick(task.id)}
-                      style={{
-                        left: `${bounds.leftPx + 2}px`,
-                        width: `${Math.max(bounds.widthPx - 4, 24)}px`,
-                        backgroundColor: barColor,
-                      }}
-                      className={`absolute z-10 flex h-7 items-center justify-between overflow-hidden rounded-full bg-gradient-to-b from-white/20 to-transparent px-3 text-left text-[11px] font-semibold text-white shadow-md shadow-slate-900/15 transition hover:-translate-y-px hover:shadow-lg hover:brightness-110 ${
-                        overdue ? 'ring-2 ring-rose-500 ring-offset-1 ring-offset-white' : ''
-                      }`}
-                    >
-                      <span className="truncate">{task.feature?.trim() || task.title}</span>
-                      <span className="ml-1 shrink-0 rounded-full bg-black/25 px-1.5 py-0.5 font-mono text-[9px]">
-                        {totalDays} วัน
-                      </span>
-                    </button>
-                  )}
-                </div>
-                </Fragment>
-              );
-            })}
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center gap-0.5" role="group" aria-label="ขนาดตาราง">
+        {(Object.keys(sizes) as TimelineZoom[]).map(id => (
+          <button key={id} type="button" className="schedule-control" aria-pressed={zoom === id}
+            onClick={() => onZoomChange(id)}>{sizes[id]}</button>
+        ))}
+      </div>
+      <div className="flex gap-0.5" role="group" aria-label="สีแถบ">
+        <button type="button" className="schedule-control" aria-pressed={colorMode === 'project'}
+          onClick={() => onColorModeChange('project')}>ตามโปรเจค</button>
+        <button type="button" className="schedule-control" aria-pressed={colorMode === 'status'}
+          onClick={() => onColorModeChange('status')}>ตามสถานะ</button>
       </div>
     </div>
-  );
+
+    <div className="overflow-auto rounded-lg border border-slate-200">
+      <div className="relative w-max [--label:160px] md:[--label:260px]">
+        <div className="pointer-events-none absolute inset-y-0 left-[var(--label)] flex">
+          {headers.map((header, index) => <span key={index} style={{ width: header.count * width }}
+            className={`border-r border-slate-100 ${header.weekend ? 'bg-slate-50' : ''}`} />)}
+          {todayIndex >= 0 && <span data-testid="gantt-today-line" title="วันนี้"
+            style={{ left: width * (todayIndex + 0.5) }} className="absolute inset-y-0 z-10 border-l-2 border-rose-500" />}
+        </div>
+        <div className="relative z-10 flex border-b border-slate-200 bg-slate-50">
+          <div className="timeline-label font-semibold">รายละเอียดงาน ({tasks.length})</div>
+          {headers.map((header, index) => <div key={index} title={header.label} style={{ width: header.count * width }}
+            className={`grid h-10 place-items-center overflow-hidden whitespace-nowrap border-r border-slate-200 text-[11px] ${header.current ? 'bg-indigo-100 font-bold text-indigo-800' : 'text-slate-600'}`}>
+            {header.label}
+          </div>)}
+        </div>
+        {markers.map(m => <div key={m.id} className="relative flex items-center border-b border-slate-100">
+          <div className="timeline-label" title={projectMap.get(m.projectId)?.name + ' · ' + m.title}>
+            <Diamond size={12} className="shrink-0 fill-indigo-600 text-indigo-600" />
+            <span className="truncate">{m.title}</span>
+            <time className="ml-auto shrink-0 text-[11px]">{formatThaiDateShort(m.endDate)}</time>
+          </div>
+          <div className="relative h-9">
+            <Diamond size={14} aria-label={'Milestone ' + m.title} className="absolute top-3 fill-indigo-600 text-indigo-600"
+              style={{ left: width * (dayIndex(m.endDate) + 0.5) - 7 }} />
+          </div>
+        </div>)}
+        {groups.map(([key, group]) => {
+          const first = group[0];
+          const project = projectMap.get(first.projectId);
+          const showHeading = withModules.has(first.projectId) || projects.length > 1;
+          const folded = showHeading && collapsed.includes(key);
+          return <Fragment key={key}>
+            {showHeading && <div className="relative border-b border-slate-200 bg-slate-50">
+              <button type="button" className="timeline-label text-left font-semibold" aria-expanded={!folded}
+                onClick={() => setCollapsed(value => folded ? value.filter(k => k !== key) : [...value, key])}>
+                {folded ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                <span className="flex-1 truncate">
+                  {first.module?.trim() || (withModules.has(first.projectId) && 'งานอื่น')}
+                  {withModules.has(first.projectId) && ' · '}{project?.name}
+                </span>
+                <span className="text-slate-500">{group.length}</span>
+              </button>
+            </div>}
+            {!folded && group.map(task => {
+              const assignee = userMap.get(task.assigneeId);
+              const overdue = isTaskOverdue(task, todayStr);
+              const bounds = computeGanttBarBounds(task, days, width);
+              const color = colorMode === 'status' ? STATUS_BAR_COLORS[task.status] : project?.color ?? '#4f46e5';
+              const progress = taskProgress(task);
+              const summary = progress === null ? getThaiStatusName(task.status) : progress + '%';
+              const editable = editing?.canChange(task);
+              const dependencies = (task.dependsOn || []).map(id => taskMap.get(id)).filter((t): t is Task => !!t && t.id !== task.id);
+              return <div key={task.id} className="relative flex border-b border-slate-100">
+                <div className="timeline-label flex-col !items-stretch">
+                  <button type="button" className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                    title={task.title} onClick={() => onTaskClick(task.id)}>
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: project?.color }} />
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate font-medium ${overdue ? 'text-rose-700' : ''}`}>{task.title}</span>
+                      <span className="block truncate text-[11px] text-slate-500">{task.feature || getThaiStatusName(task.status)}</span>
+                    </span>
+                    <AvatarCircle avatar={assignee?.avatar ?? '?'} color={assignee?.color} size="xs" />
+                  </button>
+                  {dependencies.map(dependency => <button key={dependency.id} type="button"
+                    className="truncate text-left text-[11px] text-indigo-700 hover:underline" title={dependency.title}
+                    onClick={() => onTaskClick(dependency.id)}>↳ ต้องทำก่อน · {dependency.title}</button>)}
+                </div>
+                <div style={{ width: days.length * width }} className="relative flex items-center"
+                  onDragOver={event => {
+                    if (!drag) return;
+                    event.preventDefault();
+                    const date = dragDate(event, task);
+                    event.dataTransfer.dropEffect = date ? 'move' : 'none';
+                    setTarget(date);
+                  }}
+                  onDrop={event => {
+                    event.preventDefault();
+                    const date = dragDate(event, task);
+                    if (date && drag) void editing?.changeDate(task, drag.field, date);
+                    endDrag();
+                  }}>
+                  {bounds.isVisible && <div className="absolute flex h-7 items-center"
+                    style={{ left: bounds.leftPx, width: bounds.widthPx }}>
+                    <button type="button" data-testid={`gantt-bar-${task.id}`} onClick={() => onTaskClick(task.id)}
+                      aria-label={task.title + ' · ' + summary} title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)} · ${calculateDaysBetween(task.startDate, task.dueDate)} วัน · ${summary}`}
+                      style={{ backgroundColor: color }}
+                      className={`relative h-full w-full overflow-hidden rounded text-left text-[11px] ${overdue ? 'ring-1 ring-rose-500' : ''}`}>
+                      <span className="absolute inset-0 bg-[var(--paper)] opacity-80" />
+                      {progress !== null && <span className="absolute inset-y-0 left-0 opacity-30" style={{ backgroundColor: color, width: progress + '%' }} />}
+                      <span className="relative block truncate px-3 font-semibold text-slate-900">{summary} · {task.feature || task.title}</span>
+                    </button>
+                    {editable && bounds.widthPx >= 26 && (['startDate', 'dueDate'] as const).map(field => {
+                      if (dayIndex(task[field]) === -1) return null;
+                      return <span key={field} draggable title={field === 'startDate' ? 'ลากเพื่อปรับวันเริ่มต้น' : 'ลากเพื่อปรับกำหนดส่ง'}
+                        onDragStart={event => startDrag(event, task.id, field)} onDragEnd={endDrag}
+                        className={`absolute inset-y-0 grid w-2.5 cursor-ew-resize place-items-center hover:bg-black/10 ${field === 'startDate' ? 'left-0' : 'right-0'}`}>
+                        <span className="h-3 w-0.5 bg-slate-700/50" />
+                      </span>;
+                    })}
+                  </div>}
+                  {drag?.id === task.id && target && <span className="pointer-events-none absolute z-10 whitespace-nowrap rounded bg-indigo-700 px-2 py-1 text-white"
+                    style={{ left: Math.min(width * dayIndex(target), width * days.length - 90) }}>{formatThaiDateShort(target)}</span>}
+                </div>
+              </div>;
+            })}
+          </Fragment>;
+        })}
+        {!tasks.length && <div className="timeline-label">ไม่มีรายการงาน</div>}
+      </div>
+    </div>
+    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
+      {todayIndex >= 0 && <span className="border-l-2 border-rose-500 pl-2">วันนี้</span>}
+      {markers.length > 0 && <span className="flex items-center gap-1"><Diamond size={12} className="fill-indigo-600 text-indigo-600" />กำหนดส่ง Milestone</span>}
+      <span>เปอร์เซ็นต์จากเช็กลิสต์หรืองานที่เสร็จแล้ว</span>
+    </div>
+  </section>;
 }

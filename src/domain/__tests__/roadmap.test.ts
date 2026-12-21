@@ -140,10 +140,12 @@ describe('milestone permissions', () => {
     expect(getVisibleMilestones(admin, [p1, p2], list)).toHaveLength(2);
   });
 
-  it('lets only admin and the owning supervisor manage milestones', () => {
+  it('allows milestone management for visible projects only', () => {
     expect(canManageMilestones(admin, p1)).toBe(true);
     expect(canManageMilestones(sup, p1)).toBe(true);
-    expect(canManageMilestones(sup, p2)).toBe(false);
-    expect(canManageMilestones(staff, p1)).toBe(false);
+    expect(canManageMilestones(sup, p2)).toBe(true);
+    expect(canManageMilestones(staff, p1)).toBe(true);
+    expect(canManageMilestones(staff, p2)).toBe(false);
+    expect(canManageMilestones(sup, {...p2, memberIds:['u1']})).toBe(false);
   });
 });

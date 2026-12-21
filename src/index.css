@@ -4,13 +4,19 @@
 
 @layer base {
   html {
-    --surface-shadow: 0 2px 4px rgb(15 23 42 / 0.025), 0 10px 30px -14px rgb(30 41 59 / 0.14);
+    --surface-shadow: 0 2px 5px rgb(15 23 42 / .03);
+    --paper: #fff;
+    --line: #e4e7ec;
+    --muted: #667085;
+    --ink: #101828;
+    --accent: #4f46e5;
+    --tint: #f5f6ff;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    font-family: 'Prompt', 'Sarabun', system-ui, sans-serif;
-    background-color: #f7f8fb;
+    font-family: 'Geist', 'IBM Plex Sans Thai', system-ui, sans-serif;
+    background-color: #f7f8fa;
     text-rendering: optimizeLegibility;
   }
 
@@ -75,7 +81,7 @@
 
   /* Card surface */
   .surface {
-    @apply rounded-2xl border border-slate-200/80 bg-white;
+    @apply rounded-xl border border-slate-200 bg-white;
     box-shadow: var(--surface-shadow);
   }
   .surface-hover {

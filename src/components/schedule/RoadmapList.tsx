@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Ellipsis, Pencil, Trash2 } from 'lucide-react';
 import { formatThaiDateShort } from '../../domain/dates';
 import {
   MILESTONE_STATUS_LABELS,
@@ -34,7 +34,7 @@ export function RoadmapList({
     <div className="overflow-x-auto">
       <table className="w-full min-w-[820px] text-left text-xs">
         <thead>
-          <tr className="border-b border-slate-200/80 bg-gradient-to-b from-slate-50 to-slate-100/60 text-[11px] uppercase tracking-wide text-slate-500">
+          <tr className="border-b border-slate-200/80 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
             <th className="px-4 py-3 font-semibold">เฟส</th>
             <th className="px-3 py-3 font-semibold">ชื่อ Milestone</th>
             <th className="px-3 py-3 font-semibold">ผู้ดูแล</th>
@@ -48,7 +48,7 @@ export function RoadmapList({
           const manageable = canManageProject(project.id);
           return (
             <tbody key={project.id}>
-              <tr className="border-b border-slate-200/80 bg-gradient-to-r from-indigo-50/70 via-slate-50/60 to-transparent">
+              <tr className="border-b border-slate-200/80 bg-slate-50">
                 <td colSpan={7} className="px-4 py-2.5">
                   <div className="flex items-center gap-2">
                     <span
@@ -103,24 +103,29 @@ export function RoadmapList({
                     </td>
                     <td className="px-3 py-2.5">
                       {manageable && (
-                        <div className="flex justify-end gap-1">
+                        <details className="text-right">
+                          <summary className="inline-grid h-9 w-9 cursor-pointer list-none place-items-center rounded-md text-slate-700 hover:bg-slate-100" aria-label={`จัดการ ${m.title}`}>
+                            <Ellipsis size={18} />
+                          </summary>
+                          <div className="flex justify-end gap-1">
                           <button
                             type="button"
                             aria-label={`แก้ไข ${m.title}`}
                             onClick={() => onMilestoneClick(m)}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-indigo-50 hover:text-indigo-700 hover:shadow-sm"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-indigo-700 hover:bg-indigo-50"
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-3.5 w-3.5" /> แก้ไข
                           </button>
                           <button
                             type="button"
                             aria-label={`ลบ ${m.title}`}
                             onClick={() => onDelete(m)}
-                            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-700 hover:shadow-sm"
+                            className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-rose-700 hover:bg-rose-50"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" /> ลบ
                           </button>
-                        </div>
+                          </div>
+                        </details>
                       )}
                     </td>
                   </tr>

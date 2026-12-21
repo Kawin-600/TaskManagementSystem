@@ -95,6 +95,18 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     }
   });
 
+  it('opens a scoped task queue and moves to the next submission after approval', async () => {
+    const user=userEvent.setup();
+    localStorage.setItem('taskflow.onboarding.u1',JSON.stringify({welcomeSeen:true}));
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
+    renderApp(['/drafts?queue=tasks']);
+    const list=await screen.findByRole('list',{name:'คิวงานที่ส่งตรวจ'});
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    await user.click(screen.getByRole('button',{name:'อนุมัติงาน'}));
+    await waitFor(()=>expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+    expect(screen.getByRole('button',{name:'อนุมัติงาน'})).toBeVisible();
+  });
+
   it('redirects staff away from the review queue', async () => {
     await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u3');
     renderApp(['/drafts']);
@@ -192,6 +204,47 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(reopened).toHaveAttribute('aria-valuenow', String(min));
   });
 
+  it('offers keyboard navigation and notifications without a topbar assistant', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('taskflow.onboarding.u1', JSON.stringify({welcomeSeen:true}));
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
+    renderApp(['/']);
+    await screen.findByTestId('kpi-tasks');
+    expect(within(screen.getByRole('banner')).queryByRole('button', {name:/ผู้ช่วย|Aimian/})).toBeNull();
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button',{name:'งานของฉัน'})).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', {name:'การแจ้งเตือน'}));
+    expect(screen.getByText('อ่านทั้งหมด')).toBeVisible();
+  });
+
+  it('answers locally using visible tasks, opens a result and never requests the AI endpoint', async () => {
+    const user = userEvent.setup();
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u2');
+    localStorage.setItem('taskflow.onboarding.u2', JSON.stringify({welcomeSeen:true}));
+    const open = vi.fn();
+    renderApp(['/'], open);
+    const launcher = await screen.findByRole('button', {name:'ผู้ช่วยงาน'});
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    try {
+      await user.click(launcher);
+      const input = screen.getByRole('textbox', {name:'คำถามเกี่ยวกับงาน'});
+      expect(input).toHaveFocus();
+      await user.type(input, 'งานรอตรวจของทีม{Enter}');
+      const chat = screen.getByRole('log', {name:'บทสนทนา'});
+      expect(chat).toHaveTextContent('งานรอตรวจ (ทีมที่คุณเข้าถึงได้) 1 งาน');
+      expect(chat).not.toHaveTextContent(/Aimian|เชื่อมต่อไม่ได้/);
+      expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('/api/task-assistant'))).toBe(false);
+      await user.click(within(chat).getByRole('button',{name:/Payment Gateway/}));
+      expect(open).toHaveBeenCalledWith('t104');
+      expect(launcher).toHaveAttribute('aria-expanded','false');
+    } finally { fetchSpy.mockRestore(); }
+  });
+
   it('keeps the main menu preference across navigation and reloads independently of the project panel', async () => {
     const user = userEvent.setup();
     const repo = new LocalStorageRepository(() => '2026-11-20');
@@ -203,7 +256,11 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(screen.getByRole('link', { name: 'โปรเจค' }));
     expect(screen.getByRole('link', { name: 'โปรเจค' })).toHaveAttribute('aria-current', 'page');
-    await user.click(screen.getByRole('button', { name: 'ซ่อนแผง' }));
+    const panel = screen.getByRole('complementary', { name: 'รายการโปรเจค' });
+    expect(panel).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'แถบนำทางหลัก' })).not.toContainElement(panel);
+    expect(within(panel).getByRole('link',{name:/โปรเจคทั้งหมด/})).toHaveAttribute('href','/projects');
+    expect(within(panel).getByRole('link',{name:/Mobile Banking/})).toHaveAttribute('href','/projects/p1');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     unmount();
 

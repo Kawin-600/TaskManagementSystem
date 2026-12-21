@@ -1,20 +1,30 @@
-import type { ReactNode } from 'react';
-import { compareKanbanOrder, moduleKey } from '../../domain/kanban';
+import { useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { moduleKey } from '../../domain/kanban';
 import type { Task } from '../../types/models';
+import { sortCards, type BoardSort } from './kanbanView';
 
 interface TaskModuleGroupsProps {
   tasks: Task[];
   progressTasks?: Task[];
-  kanban?: boolean;
+  sort?: BoardSort;
   renderTask: (task: Task) => ReactNode;
+  renderCells?: (key: string, cards: Task[]) => ReactNode;
 }
 
 export function TaskModuleGroups({
-  tasks, progressTasks = tasks, kanban = false, renderTask,
+  tasks, progressTasks = tasks, sort, renderTask, renderCells,
 }: TaskModuleGroupsProps) {
-  if (!kanban && !tasks.some(task => task.module?.trim())) {
-    return <div className="space-y-3">{tasks.map(renderTask)}</div>;
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  if (!progressTasks.some(moduleKey)) {
+    if (!sort) return <div className="space-y-3">{tasks.map(renderTask)}</div>;
+    return <section data-module="" className="space-y-2">
+      <span className="sr-only">ไม่ได้ระบุ Module</span>
+      {sortCards(tasks, sort).map(renderTask)}
+    </section>;
   }
+
   const groups = new Map<string, { name: string; tasks: Task[] }>();
   for (const task of tasks) {
     const name = task.module?.trim() || 'ไม่ได้ระบุ Module';
@@ -32,17 +42,32 @@ export function TaskModuleGroups({
     progressByModule.set(key, progress);
   }
 
-  return <div className="space-y-3">{[...groups.entries()].map(([key, group]) => {
-    if (kanban) group.tasks.sort(compareKanbanOrder);
-    const { total, done } = progressByModule.get(key) ?? { total: 0, done: 0 };
-    const progress = total ? Math.round(done * 100 / total) : 0;
-    return <section key={key} data-module={key} className="overflow-hidden rounded-xl bg-white/60 shadow-sm ring-1 ring-slate-200/70">
-      <div className="space-y-2 border-b border-slate-200/60 bg-white/80 px-3.5 py-3">
-        <div className="flex items-start justify-between gap-2 text-xs font-bold"><span className="min-w-0 break-words leading-relaxed text-slate-700">{group.name}</span><span className="shrink-0 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-600 ring-1 ring-indigo-100">{progress}%</span></div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-slate-100 shadow-inner"><div className="h-full rounded-full bg-indigo-500 transition-all duration-500" style={{ width: `${progress}%` }} /></div>
-        <p className="text-[11px] leading-relaxed text-slate-600">{group.tasks.length} งานในคอลัมน์นี้ · เสร็จแล้ว {done}/{total}</p>
-      </div>
-      <div className="space-y-2 p-2">{group.tasks.map(renderTask)}</div>
+  const sections = [...groups.entries()].map(([key, group]) => {
+    const { total, done } = progressByModule.get(key)!;
+    const progress = Math.round(done * 100 / total);
+    const folded = collapsed.includes(key);
+    const Chevron = folded ? ChevronRight : ChevronDown;
+    const cards = sort ? sortCards(group.tasks, sort) : group.tasks;
+    return <section key={key} data-module={key} className={renderCells ? 'contents' : 'space-y-2'}>
+      <button type="button" aria-expanded={!folded}
+        onClick={() => {
+          const toggle = () => setCollapsed(prev => prev.includes(key) ? prev.filter(id => id !== key) : [...prev, key]);
+          if (typeof document.startViewTransition === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            document.startViewTransition(() => flushSync(toggle));
+          } else toggle();
+        }}
+        className={`flex w-full items-center gap-2 text-left text-[13px] hover:text-indigo-700 ${renderCells
+          ? 'col-span-full border-b border-slate-200 bg-white py-2.5 pl-2 pr-4'
+          : 'flex-wrap py-1'}`}>
+        <Chevron size={15} className="shrink-0" />
+        <span className="font-semibold [overflow-wrap:anywhere]">{group.name}</span>
+        <span className="shrink-0 text-xs tabular-nums text-slate-600">เสร็จแล้ว {done}/{total}</span>
+        <span className={`h-1.5 rounded-full bg-slate-200 ${renderCells ? 'w-32' : 'w-full'}`}>
+          <span className="block h-full rounded-full bg-indigo-600" style={{ width: `${progress}%` }} />
+        </span>
+      </button>
+      {!folded && (renderCells ? renderCells(key, cards) : cards.map(renderTask))}
     </section>;
-  })}</div>;
+  });
+  return renderCells ? <>{sections}</> : <div className="space-y-3">{sections}</div>;
 }

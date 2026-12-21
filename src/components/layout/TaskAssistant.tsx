@@ -8,8 +8,9 @@ import { getThaiStatusName } from '../ui/Badges';
 
 const suggestions = ['วันนี้ครบกำหนดส่งงานอะไร', 'มีงานไหนเกินกำหนด', 'ช่วยวางแผน 7 วัน', 'สรุปงานทีม'];
 
-export function TaskAssistant({ userId, onOpenTaskDetail }: {
+export function TaskAssistant({ userId, onOpenTaskDetail, enableAI = false }: {
   userId: string;
+  enableAI?: boolean;
   onOpenTaskDetail: (taskId: string) => void;
 }) {
   const { visibleProjects, visibleTasks, isLoading } = useWorkspace();
@@ -48,8 +49,14 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
     const question = value.trim();
     if (!question || isLoading || pendingQuestion) return;
     setDraft('');
-    setPendingQuestion(question);
     const reply = answerTaskQuestion(question, visibleTasks, visibleProjects, userId);
+    // Local mode never constructs a provider payload or contacts the assistant endpoint.
+    if (!enableAI) {
+      setMessages((previous) => [...previous, { question, reply }]);
+      inputRef.current?.focus();
+      return;
+    }
+    setPendingQuestion(question);
     try {
       const projects = new Map(visibleProjects.map(({ id, name }) => [id, name]));
       const tasks = [...visibleTasks].sort((a, b) =>
@@ -90,16 +97,16 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
   }
 
   return (
-    <div className="whitespace-normal">
+    <div className={`task-chat fixed right-4 whitespace-normal lg:right-6 ${open ? 'z-40' : 'z-[15]'}`}>
       {open && (
         <section
           id="task-assistant"
           aria-labelledby="task-assistant-title"
           onKeyDown={(event) => { if (event.key === 'Escape') close(); }}
-          className="absolute right-4 top-full z-40 mt-2 flex h-[32rem] max-h-[calc(100dvh-6rem)] w-[calc(100vw-2rem)] origin-top-right animate-scale-in flex-col overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 sm:w-96"
+          className="absolute bottom-16 right-0 flex h-[32rem] w-[calc(100vw-2rem)] origin-bottom-right animate-scale-in flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:w-96"
         >
           <header className="relative flex items-center justify-between bg-gradient-to-r from-indigo-600 via-indigo-500 to-violet-500 px-4 py-3.5 text-white">
-            <h2 id="task-assistant-title" className="flex items-center gap-2 text-sm font-bold tracking-tight text-white">Aimian · ผู้ช่วยจัดการงาน</h2>
+            <h2 id="task-assistant-title" className="flex items-center gap-2 text-sm font-bold tracking-tight text-white"><MessageCircle size={18}/>ผู้ช่วยจัดการงาน</h2>
             {messages.length > 0 && <button type="button" disabled={!!pendingQuestion}
               onClick={() => { setMessages([]); setDraft(''); inputRef.current?.focus(); }}
               className="ml-auto rounded-lg px-2 py-1 text-xs text-white hover:bg-white/15 disabled:opacity-50">
@@ -110,7 +117,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
             </button>
           </header>
           <div ref={historyRef} role="log" aria-label="บทสนทนา" className="flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-slate-50/80 to-white p-4 text-sm">
-            <p className="rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2.5 text-slate-600 shadow-sm">ถามเรื่องกำหนดส่ง สถานะ หรือให้ช่วยจัดลำดับงานได้เลย{visibleTasks.length > 60 && ` · ส่งข้อมูลให้ Aimian สูงสุด 60 จาก ${visibleTasks.length} งาน`}</p>
+            <p className="rounded-2xl rounded-tl-md border border-slate-100 bg-white px-3.5 py-2.5 text-slate-600 shadow-sm">ถามเรื่องกำหนดส่ง สถานะ หรือให้ช่วยจัดลำดับงานได้เลย{enableAI && visibleTasks.length > 60 && ` · ส่งข้อมูลให้ Aimian สูงสุด 60 จาก ${visibleTasks.length} งาน`}</p>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((question) => (
                 <button key={question} type="button" disabled={isLoading || !!pendingQuestion} onClick={() => ask(question)}
@@ -123,7 +130,7 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
               <div key={index} className="animate-fade-up space-y-2">
                 <p className="ml-auto w-fit max-w-[90%] break-words rounded-2xl rounded-br-md bg-gradient-to-br from-indigo-600 to-violet-600 px-3.5 py-2 text-white shadow-md shadow-indigo-600/20">{question}</p>
                 <div className="mr-6 rounded-2xl rounded-tl-md border border-slate-100 bg-white p-3.5 text-slate-800 shadow-sm">
-                  <p className="mb-1.5 text-[11px] font-medium text-slate-400">{model ?? 'คำตอบจาก TaskFlow · เชื่อมต่อ Aimian ไม่ได้'}</p>
+                  {enableAI && <p className="mb-1.5 text-[11px] font-medium text-slate-400">{model ?? 'คำตอบจาก TaskFlow · เชื่อมต่อ Aimian ไม่ได้'}</p>}
                   <p className="whitespace-pre-line break-words">{reply.text}</p>
                   {!!reply.tasks?.length && (
                     <ol className="mt-2 space-y-1">
@@ -169,8 +176,8 @@ export function TaskAssistant({ userId, onOpenTaskDetail }: {
       <button ref={toggleRef} type="button" aria-expanded={open} aria-controls={open ? 'task-assistant' : undefined}
         onClick={() => open ? close() : setOpen(true)}
         title="ผู้ช่วยงาน"
-        className="assistant-launcher grid h-10 w-10 place-items-center rounded-xl text-slate-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700 aria-expanded:bg-indigo-50">
-        <MessageCircle className="h-5 w-5" />
+        className="assistant-launcher grid h-12 w-12 place-items-center rounded-full bg-indigo-600 text-white shadow-lg transition-colors hover:bg-indigo-700 aria-expanded:bg-indigo-800">
+        {open ? <X size={22}/> : <MessageCircle size={22}/>}
         <span className="sr-only">ผู้ช่วยงาน</span>
       </button>
     </div>

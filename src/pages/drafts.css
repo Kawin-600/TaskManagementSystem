@@ -1,3 +1,16 @@
+[data-theme=dark] .draft-shell {
+  --ink: #f1f5f9;
+  --edge: var(--line);
+  --blue: #a5b4fc;
+  background: #101318;
+}
+[data-theme=dark] .draft-shell :is(.draft-ready, .draft-row[data-check=true], [class*="draft-"][data-state]) {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--edge);
+}
+[data-theme=dark] .draft-shell .draft-row {--shade:var(--paper)}
+[data-theme=dark] .draft-shell :is(.draft-guide,.draft-ready span,.draft-issue) {color:var(--muted)}
 .draft-shell {
   container: draft / inline-size;
   --ink: #1c2a43;
@@ -6,11 +19,7 @@
   min-height: 100vh;
   background: #f6f8fc;
   color: var(--ink);
-  font:
-    14px/1.55 Prompt,
-    Sarabun,
-    system-ui,
-    sans-serif;
+  font: 14px/1.55 "Geist", "IBM Plex Sans Thai", system-ui, sans-serif;
 }
 .draft-width {
   max-width: 1120px;
@@ -18,7 +27,7 @@
   padding: 0 24px;
 }
 .draft-shell header {
-  background: white;
+  background: var(--paper, white);
   border-bottom: 1px solid var(--edge);
 }
 .draft-shell header > div,
@@ -32,7 +41,7 @@
 }
 .draft-shell header > div {
   height: 66px;
-  color: #60708b;
+  color: var(--muted, #60708b);
 }
 .draft-shell header strong {
   font-size: 18px;
@@ -77,7 +86,7 @@
 .draft-meta,
 .draft-saved {
   font-size: 13px;
-  color: #62728c;
+  color: var(--muted, #62728c);
   overflow-wrap: anywhere;
 }
 .draft-shell button,
@@ -85,7 +94,7 @@
 .draft-shell input:not([type='checkbox']),
 .draft-shell textarea {
   border: 1px solid var(--edge);
-  background: white;
+  background: var(--paper, white);
   padding: 9px 12px;
   border-radius: 10px;
   min-width: 0;
@@ -106,7 +115,7 @@
   flex: none;
 }
 .draft-shell button:hover:not(:disabled) {
-  background: #eef0ff;
+  background: var(--tint, #eef0ff);
   color: #30339b;
 }
 .draft-shell button:disabled {
@@ -127,7 +136,7 @@
   border: 0;
   background: transparent;
   padding: 6px;
-  color: #536480;
+  color: var(--muted, #536480);
   text-align: left;
 }
 .draft-shell .danger,
@@ -151,7 +160,7 @@
   flex-direction: column;
   align-items: start;
   padding: 14px 18px;
-  color: #5d6e84;
+  color: var(--muted, #5d6e84);
   gap: 2px;
   border-radius: 14px;
 }
@@ -192,7 +201,7 @@
   position: absolute;
   top: 13px;
   left: 12px;
-  color: #677895;
+  color: var(--muted, #677895);
 }
 .draft-tools label input:not([type='checkbox']) {
   width: 100%;
@@ -202,7 +211,7 @@
 .draft-shell .draft-entry,
 .draft-empty {
   border: 1px solid var(--edge);
-  background: white;
+  background: var(--paper, white);
   box-shadow: 0 2px 6px #22336605;
   border-radius: 16px;
   margin: 14px 0;
@@ -224,7 +233,7 @@
   display: grid;
   justify-items: center;
   gap: 12px;
-  color: #586b86;
+  color: var(--muted, #586b86);
 }
 .mod-head,
 .feature-head {
@@ -232,7 +241,7 @@
   gap: 5px;
 }
 .mod-head {
-  background: #edf1fc;
+  background: var(--tint, #edf1fc);
 }
 .mod-head .draft-link,
 .feature-head .draft-link:first-child {
@@ -255,7 +264,7 @@
   padding: 10px 18px 10px 48px;
   border-top: 1px solid #edf0f6;
   box-shadow: inset 4px 0 var(--mark, transparent);
-  background: var(--shade, #fff);
+  background: var(--shade, var(--paper, #fff));
 }
 .draft-row > .draft-line {
   flex-wrap: nowrap;
@@ -307,7 +316,7 @@
   color: #823f9f;
 }
 .draft-shell footer {
-  background: white;
+  background: var(--paper, white);
   border-top: 1px solid var(--edge);
   position: fixed;
   bottom: 0;
@@ -344,7 +353,7 @@
 }
 .draft-drawer {
   width: min(100%, 460px);
-  background: white;
+  background: var(--paper, white);
   overflow: auto;
   display: flex;
   flex-direction: column;
@@ -451,11 +460,11 @@
   gap: 5px;
   padding: 5px;
   border-radius: 14px;
-  background: #e9edf6;
+  background: var(--tint, #e9edf6);
 }
-.review-switch button { background: transparent; color: #52627d; border: 0; }
+.review-switch button { background: transparent; color: var(--muted, #52627d); border: 0; }
 .review-switch button[aria-pressed="true"] {
-  background: white;
+  background: var(--paper, white);
   color: var(--blue);
   font-weight: 600;
   box-shadow: 0 1px 5px #24305218;
@@ -463,7 +472,7 @@
 .review-switch b {
   font-size: 12px;
   padding: 1px 7px;
-  background: #eef0ff;
+  background: var(--tint, #eef0ff);
   border-radius: 14px;
 }
 .assignment-row {
@@ -475,7 +484,7 @@
   margin: 12px 0;
   border: 1px solid var(--edge);
   border-radius: 16px;
-  background:white;
+  background: var(--paper, white);
   padding:20px;
   overflow-wrap:anywhere;
 }
@@ -514,7 +523,7 @@
 .draft-row:focus-within {outline:2px solid #6366f1;outline-offset:-2px}
 .draft-row .task-title {flex-direction:column;align-items:flex-start;overflow-wrap:anywhere}
 .draft-shell .draft-issue {display:inline-flex;align-items:center;gap:5px;color:#944300;font-size:13px}
-.draft-row select[data-unassigned=true] {background:white;border:1px solid #d99a40;color:#834106}
+.draft-row select[data-unassigned=true] {background: var(--paper, white);border:1px solid #d99a40;color:#834106}
 .draft-row input[type=checkbox] {width:18px;height:18px;flex:none;accent-color:var(--blue)}
 @container draft (max-width: 850px){
   .draft-ready {padding:14px}

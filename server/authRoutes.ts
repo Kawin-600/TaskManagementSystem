@@ -17,8 +17,7 @@ export interface AuthDeps {
 const GENERIC_ERROR = 'เกิดข้อผิดพลาดของระบบ กรุณาลองใหม่อีกครั้ง';
 const EMAIL_REQUIRED = 'กรุณากรอกอีเมลผู้ใช้งาน';
 const PASSWORD_REQUIRED = 'กรุณากรอกรหัสผ่าน';
-const EMAIL_NOT_FOUND = 'ไม่พบอีเมลนี้ในระบบ กรุณาตรวจสอบอีเมลอีกครั้ง';
-const WRONG_PASSWORD = 'รหัสผ่านไม่ถูกต้อง (รหัสผ่านไม่ตรงกับที่ลงทะเบียนไว้) กรุณาลองใหม่อีกครั้ง';
+const INVALID_CREDENTIALS = 'อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
 const DUPLICATE_EMAIL = 'อีเมลนี้มีอยู่ในระบบแล้ว';
 
 export function authRouter(deps: AuthDeps): express.Router {
@@ -58,18 +57,18 @@ export function authRouter(deps: AuthDeps): express.Router {
     if (!trimmedPassword) { res.status(400).json({ error: PASSWORD_REQUIRED }); return; }
 
     const user = await deps.findUserByEmail(email);
-    if (!user) { res.status(401).json({ error: EMAIL_NOT_FOUND }); return; }
+    if (!user) { res.status(401).json({ error: INVALID_CREDENTIALS }); return; }
     if (user.passwordHash) {
       const ok =
         (await verifyPassword(rawPassword, user.passwordHash)) ||
         (trimmedPassword !== rawPassword && (await verifyPassword(trimmedPassword, user.passwordHash)));
-      if (!ok) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
+      if (!ok) { res.status(401).json({ error: INVALID_CREDENTIALS }); return; }
     } else {
       const storedPassword =
         user.password != null && String(user.password).trim() !== ''
           ? String(user.password).trim()
           : '1234';
-      if (trimmedPassword !== storedPassword) { res.status(401).json({ error: WRONG_PASSWORD }); return; }
+      if (trimmedPassword !== storedPassword) { res.status(401).json({ error: INVALID_CREDENTIALS }); return; }
       await deps.updateUserPassword(user.id, await hashPassword(trimmedPassword));
     }
     draftLogin(res,user.id);

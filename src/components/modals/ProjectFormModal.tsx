@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useState, type FormEvent } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { PROJECT_COLORS } from '../../config/appConfig';
 import { useAuth } from '../../state/AuthContext';
@@ -29,7 +29,7 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen || !currentUser) return;
     setFormError(null);
     if (project) {

@@ -7,12 +7,16 @@ import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import type { TaskPriority } from '../../types/models';
 import { Modal } from '../ui/Modal';
+import { usePreference } from '../../state/usePreference';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
   defaultProjectId?: string;
   defaultStartDate?: string;
+  defaultTitle?: string;
+  defaultDueDate?: string;
+  onCreated?: () => void;
   defaultUnassigned?: boolean;
 }
 
@@ -21,10 +25,25 @@ export function CreateTaskModal({
   onClose,
   defaultProjectId,
   defaultStartDate,
+  defaultTitle,
+  defaultDueDate,
+  onCreated,
   defaultUnassigned = false,
 }: CreateTaskModalProps) {
   const { currentUser } = useAuth();
-  const { visibleProjects, users, createTask } = useWorkspace();
+  const { visibleProjects, visibleTasks, users, createTask } = useWorkspace();
+  const [templates] = usePreference<string[]>('task.templates', []);
+  const [template, setTemplate] = useState('');
+  const source = visibleTasks.find((t) => t.id === template && templates.includes(t.id));
+  const draftKey =
+    'taskflow.draft.' +
+    currentUser?.id +
+    '.' +
+    (defaultProjectId ?? '') +
+    '.' +
+    Boolean(defaultUnassigned) +
+    (defaultTitle ? '.checklist.' + defaultTitle : '');
+  const [restore, setRestore] = useState(false);
 
   const [projectId, setProjectId] = useState(defaultProjectId ?? '');
   const [title, setTitle] = useState('');
@@ -37,12 +56,22 @@ export function CreateTaskModal({
   const [startDate, setStartDate] = useState(defaultStartDate || getTodayStr());
   const [dueDate, setDueDate] = useState(addDays(defaultStartDate || getTodayStr(), 4));
   const [formError, setFormError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
-    const baseStart = defaultStartDate || getTodayStr();
+    const baseStart =
+      defaultStartDate || (defaultDueDate && defaultDueDate < getTodayStr() ? defaultDueDate : getTodayStr());
     setProjectId(defaultProjectId ?? '');
-    setTitle('');
+    setTitle(defaultTitle ?? '');
+    setExpanded(false);
+    setTemplate('');
+    try {
+      setRestore(!!sessionStorage.getItem(draftKey));
+    } catch {
+      setRestore(false);
+    }
     setModule('');
     setFeature('');
     setDescription('');
@@ -50,14 +79,55 @@ export function CreateTaskModal({
     setCollaboratorIds([]);
     setPriority('medium');
     setStartDate(baseStart);
-    setDueDate(addDays(baseStart, 4));
+    setDueDate(defaultDueDate || addDays(baseStart, 4));
     setFormError(null);
-  }, [isOpen, defaultProjectId, defaultStartDate, defaultUnassigned]);
+  }, [isOpen, defaultProjectId, defaultStartDate, defaultUnassigned, defaultTitle, defaultDueDate, draftKey]);
+
+  useEffect(() => {
+    if (!isOpen || !currentUser || !title.trim()) return;
+    const timer = setTimeout(() => {
+      try {
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({
+            title,
+            description,
+            module,
+            feature,
+            priority,
+            projectId,
+            assigneeId,
+            startDate,
+            dueDate,
+            collaboratorIds,
+            template,
+          }),
+        );
+        setRestore(false);
+      } catch {
+        /* Storage is optional. */
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [
+    isOpen,
+    currentUser,
+    draftKey,
+    title,
+    description,
+    module,
+    feature,
+    priority,
+    projectId,
+    assigneeId,
+    startDate,
+    dueDate,
+    collaboratorIds,
+    template,
+  ]);
 
   const effectiveProjectId =
-    projectId && visibleProjects.some((p) => p.id === projectId)
-      ? projectId
-      : visibleProjects[0]?.id ?? '';
+    projectId && visibleProjects.some((p) => p.id === projectId) ? projectId : visibleProjects[0]?.id ?? '';
 
   const selectedProject = useMemo(
     () => visibleProjects.find((p) => p.id === effectiveProjectId),
@@ -73,10 +143,10 @@ export function CreateTaskModal({
     currentUser?.role === 'staff'
       ? currentUser.id
       : assignableMembers.some((u) => u.id === assigneeId)
-        ? assigneeId
-        : defaultUnassigned
-          ? ''
-          : assignableMembers[0]?.id ?? '';
+      ? assigneeId
+      : defaultUnassigned
+      ? ''
+      : assignableMembers[0]?.id ?? '';
 
   if (!currentUser || !canCreateTask(currentUser)) return null;
 
@@ -85,6 +155,7 @@ export function CreateTaskModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (creating) return;
     setFormError(null);
 
     if (!title.trim()) {
@@ -104,7 +175,13 @@ export function CreateTaskModal({
       return;
     }
 
+    setCreating(true);
     const created = await createTask({
+      ...(source && {
+        checklist: source.checklist?.map((c) => ({ ...c, done: false })),
+        customFields: source.customFields,
+        estimate: source.estimate,
+      }),
       projectId: effectiveProjectId,
       title: title.trim(),
       module: module.trim(),
@@ -116,14 +193,83 @@ export function CreateTaskModal({
       startDate,
       dueDate,
     });
+    setCreating(false);
     if (created) {
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        /* Storage is optional. */
+      }
+      setTitle('');
+      onCreated?.();
       onClose();
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="สร้างงานใหม่" subtitle="กำหนดรายละเอียด ผู้รับผิดชอบ และระยะเวลาดำเนินงาน">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="สร้างงานใหม่"
+      subtitle="กำหนดรายละเอียด ผู้รับผิดชอบ และระยะเวลาดำเนินงาน"
+    >
       <form onSubmit={handleSubmit} noValidate className="space-y-5 text-xs">
+        {restore && (
+          <button
+            className="btn-secondary"
+            type="button"
+            onClick={() => {
+              try {
+                const draft = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null');
+                if (draft) {
+                  setTitle(draft.title);
+                  setDescription(draft.description);
+                  setModule(draft.module);
+                  setFeature(draft.feature);
+                  setPriority(draft.priority);
+                  setProjectId(draft.projectId);
+                  setAssigneeId(draft.assigneeId);
+                  setStartDate(draft.startDate);
+                  setDueDate(draft.dueDate);
+                  setCollaboratorIds(draft.collaboratorIds);
+                  setTemplate(draft.template);
+                }
+              } catch {
+                setFormError('ไม่สามารถกู้ฉบับร่างได้');
+              }
+              setRestore(false);
+            }}
+          >
+            กู้ฉบับร่างล่าสุด
+          </button>
+        )}
+        {templates.length > 0 && (
+          <select
+            aria-label="แม่แบบงาน"
+            className="w-full border p-2"
+            value={template}
+            onChange={(e) => {
+              const t = visibleTasks.find((t) => t.id === e.target.value);
+              setTemplate(e.target.value);
+              if (t) {
+                setTitle(t.title);
+                setDescription(t.description);
+                setPriority(t.priority);
+                setModule(t.module ?? '');
+                setFeature(t.feature ?? '');
+              }
+            }}
+          >
+            <option value="">เลือกแม่แบบงาน</option>
+            {visibleTasks
+              .filter((t) => templates.includes(t.id))
+              .map((t) => (
+                <option value={t.id} key={t.id}>
+                  {t.title}
+                </option>
+              ))}
+          </select>
+        )}
         {formError && (
           <div
             role="alert"
@@ -141,7 +287,10 @@ export function CreateTaskModal({
           <select
             id="create-task-project"
             value={effectiveProjectId}
-            onChange={(e) => { setProjectId(e.target.value); setCollaboratorIds([]); }}
+            onChange={(e) => {
+              setProjectId(e.target.value);
+              setCollaboratorIds([]);
+            }}
             className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           >
             {visibleProjects.map((p) => (
@@ -154,7 +303,7 @@ export function CreateTaskModal({
 
         <div>
           <label htmlFor="create-task-title" className="mb-1.5 block text-xs font-semibold text-slate-700">
-            Task *
+            หัวข้องาน *
           </label>
           <input
             id="create-task-title"
@@ -166,46 +315,69 @@ export function CreateTaskModal({
           />
         </div>
 
-        <div>
-          <label htmlFor="create-task-module" className="mb-1.5 block text-xs font-semibold text-slate-700">Module</label>
-          <input id="create-task-module" value={module} onChange={(e) => setModule(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none" />
+        <button
+          type="button"
+          className="btn-secondary sm:hidden"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'ซ่อนรายละเอียดเพิ่มเติม' : 'เพิ่มรายละเอียดและผู้ร่วมงาน'}
+        </button>
+        <div className={expanded ? 'space-y-4' : 'hidden space-y-4 sm:block'}>
+          <div>
+            <label htmlFor="create-task-module" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              Module
+            </label>
+            <input
+              id="create-task-module"
+              value={module}
+              onChange={(e) => setModule(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="create-task-feature"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
+              Feature
+            </label>
+            <input
+              id="create-task-feature"
+              type="text"
+              value={feature}
+              onChange={(e) => setFeature(e.target.value)}
+              placeholder="เช่น สมัครใช้งาน หรือ หน้าการเงิน"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+            />
+          </div>
+
+          <p className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-indigo-800">
+            เมื่อสร้างงาน ระบบจะสร้าง Milestone ชื่อเดียวกันและวางไว้ใน “ยังไม่จัด Phase” เพื่อให้ย้ายไป Phase
+            ที่ต้องการได้ทันที
+          </p>
+
+          <div>
+            <label htmlFor="create-task-desc" className="mb-1.5 block text-xs font-semibold text-slate-700">
+              เพิ่มเติม
+            </label>
+            <textarea
+              id="create-task-desc"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="อธิบายรายละเอียดขอบเขตงาน..."
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+            />
+          </div>
         </div>
-
-        <div>
-          <label htmlFor="create-task-feature" className="mb-1.5 block text-xs font-semibold text-slate-700">
-            Feature
-          </label>
-          <input
-            id="create-task-feature"
-            type="text"
-            value={feature}
-            onChange={(e) => setFeature(e.target.value)}
-            placeholder="เช่น สมัครใช้งาน หรือ หน้าการเงิน"
-            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-          />
-        </div>
-
-        <p className="rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 to-violet-50/60 px-3.5 py-2.5 text-[11px] leading-relaxed text-indigo-800">
-          เมื่อสร้างงาน ระบบจะสร้าง Milestone ชื่อเดียวกันและวางไว้ใน “ยังไม่จัด Phase” เพื่อให้ย้ายไป Phase ที่ต้องการได้ทันที
-        </p>
-
-        <div>
-          <label htmlFor="create-task-desc" className="mb-1.5 block text-xs font-semibold text-slate-700">
-            เพิ่มเติม
-          </label>
-          <textarea
-            id="create-task-desc"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="อธิบายรายละเอียดขอบเขตงาน..."
-            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-          />
-        </div>
-
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="create-task-assignee" className="mb-1.5 block text-xs font-semibold text-slate-700">
+            <label
+              htmlFor="create-task-assignee"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
               {defaultUnassigned ? 'ผู้รับผิดชอบหลัก' : 'ผู้รับผิดชอบหลัก *'}
             </label>
             <select
@@ -215,9 +387,7 @@ export function CreateTaskModal({
               onChange={(e) => setAssigneeId(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
             >
-              {defaultUnassigned && currentUser.role !== 'staff' && (
-                <option value="">ยังไม่มอบหมาย</option>
-              )}
+              {defaultUnassigned && currentUser.role !== 'staff' && <option value="">ยังไม่มอบหมาย</option>}
               {assignableMembers.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
@@ -225,19 +395,18 @@ export function CreateTaskModal({
               ))}
             </select>
             {defaultUnassigned && (
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                งานจะถูกสร้างไว้ในคอลัมน์ “ยังไม่มอบหมาย”
-              </p>
+              <p className="mt-1.5 text-[11px] text-slate-400">งานจะถูกสร้างไว้ในคอลัมน์ “ยังไม่มอบหมาย”</p>
             )}
             {currentUser.role === 'staff' && (
-              <p className="mt-1.5 text-[11px] text-slate-400">
-                เจ้าหน้าที่สามารถสร้างงานให้ตนเองเท่านั้น
-              </p>
+              <p className="mt-1.5 text-[11px] text-slate-400">เจ้าหน้าที่สามารถสร้างงานให้ตนเองเท่านั้น</p>
             )}
           </div>
 
           <div>
-            <label htmlFor="create-task-priority" className="mb-1.5 block text-xs font-semibold text-slate-700">
+            <label
+              htmlFor="create-task-priority"
+              className="mb-1.5 block text-xs font-semibold text-slate-700"
+            >
               ความสำคัญ *
             </label>
             <select
@@ -255,11 +424,21 @@ export function CreateTaskModal({
           </div>
         </div>
 
-        <TaskCollaborators members={assignableMembers} ownerId={effectiveAssigneeId} selected={collaboratorIds} onChange={setCollaboratorIds} />
+        <div className={expanded ? '' : 'hidden sm:block'}>
+          <TaskCollaborators
+            members={assignableMembers}
+            ownerId={effectiveAssigneeId}
+            selected={collaboratorIds}
+            onChange={setCollaboratorIds}
+          />
+        </div>
         <div className="space-y-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-violet-50/60 p-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="create-task-start" className="mb-1.5 block text-xs font-semibold text-indigo-900">
+              <label
+                htmlFor="create-task-start"
+                className="mb-1.5 block text-xs font-semibold text-indigo-900"
+              >
                 วันเริ่มต้น (Start Date) *
               </label>
               <input
@@ -301,18 +480,11 @@ export function CreateTaskModal({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2.5 border-t border-slate-100 pt-5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-secondary"
-          >
+        <div className="sticky -bottom-5 flex justify-end gap-2.5 border-t border-slate-100 bg-white py-3 sm:static sm:pb-0 sm:pt-5">
+          <button type="button" onClick={onClose} className="btn-secondary">
             ยกเลิก
           </button>
-          <button
-            type="submit"
-            className="btn-primary px-5"
-          >
+          <button type="submit" disabled={creating} className="btn-primary px-5">
             บันทึกสร้างงาน
           </button>
         </div>

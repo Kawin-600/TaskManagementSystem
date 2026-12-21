@@ -2,21 +2,97 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { compareKanbanOrder } from '../../domain/kanban';
 import { STORAGE_KEYS } from '../../config/appConfig';
 import { isTaskOverdue } from '../../domain/dates';
+import { reviewSender } from '../../domain/taskReview';
 import { LocalStorageRepository } from '../workspaceRepository';
+import type { ImportProjectTaskInput } from '../../types/models';
+
+const sheetRow = (title: string): ImportProjectTaskInput => ({
+  title,
+  module: 'Payments',
+  feature: '',
+  description: '',
+  status: 'todo',
+  startDate: '2026-11-01',
+  dueDate: '2026-11-02',
+  assigneeId: 'u3',
+});
+const refresh = (repo: LocalStorageRepository, ...tasks: ImportProjectTaskInput[]) =>
+  repo.importProjects({
+    supervisorId: 'u2',
+    sourceName: 'Google Sheets',
+    syncSheets: true,
+    projects: [{ name: 'Linked', sourceSheetUrl: 'https://docs.google.com/spreadsheets/d/test/edit', tasks }],
+  });
 
 describe('LocalStorageRepository', () => {
+  it('does not misdate an already completed imported row', async () => {
+    const repo = new LocalStorageRepository();
+    await refresh(repo, { ...sheetRow('Already done'), status: 'completed' });
+    const task = (await repo.loadAll()).tasks.find((t) => t.title === 'Already done')!;
+    expect(task.status).toBe('completed');
+    expect(task.history ?? []).toEqual([]);
+  });
+
+  it('uses only the latest review cycle to identify its sender', async () => {
+    const repo = new LocalStorageRepository();
+    const submitted = await repo.submitTask('t102', 'u1', 'ส่งงานเพื่อตรวจสอบ\nครั้งแรก');
+    expect(reviewSender(submitted)).toBe('u1');
+    await repo.returnTask('t102', 'u2', 'ปรับแก้');
+    const moved = await repo.updateTask('t102', { status: 'review' });
+    expect(reviewSender(moved)).toBe('u3');
+  });
+  it('persists a new board card in its column and records changes and task metadata', async () => {
+    const repo = new LocalStorageRepository();
+    const card = await repo.createTask({
+      projectId: 'p1',
+      title: 'Board',
+      status: 'in_progress',
+      priority: 'medium',
+      description: '',
+      assigneeId: 'u3',
+      startDate: '2026-12-01',
+      dueDate: '2026-12-10',
+    });
+    expect(card.status).toBe('in_progress');
+    const checklist = [{ id: 'one', title: 'First', done: false }];
+    await repo.updateTask(card.id, { status: 'review', checklist, dependsOn: ['t101'], estimate: 4 });
+    const saved = (await repo.loadAll()).tasks.find((t) => t.id === card.id)!;
+    expect(saved).toMatchObject({ checklist, dependsOn: ['t101'], estimate: 4 });
+    expect(saved.history?.slice(-1)[0]?.status).toBe('review');
+    await expect(repo.updateTask('t101', { dependsOn: [card.id] })).rejects.toThrow();
+  });
   beforeEach(() => {
     localStorage.clear();
   });
 
+  it('creates one follow-up on completion, and clones a project without copying activity', async () => {
+    const repo = new LocalStorageRepository();
+    const original = (await repo.loadAll()).tasks.find((t) => t.id === 't103')!;
+    await repo.updateTask(original.id, { recurrence: 'weekly', status: 'completed' });
+    await repo.updateTask(original.id, { status: 'completed' });
+    const snap = await repo.loadAll();
+    expect(snap.tasks.filter((t) => t.previousOccurrence === original.id)).toHaveLength(1);
+    const copy = await repo.createProject({
+      ...snap.projects.find((p) => p.id === original.projectId)!,
+      name: 'New',
+      copyFrom: original.projectId,
+    });
+    const cloned = (await repo.loadAll()).tasks.filter((t) => t.projectId === copy.id);
+    expect(cloned.length).toBeGreaterThan(0);
+    expect(cloned.every((t) => t.status === 'todo' && !t.comments.length)).toBe(true);
+  });
+
   it('persists Kanban placement within a module without reordering the source rows', async () => {
     const repo = new LocalStorageRepository();
-    const original = (await repo.loadAll()).tasks.map(task => task.id);
+    const original = (await repo.loadAll()).tasks.map((task) => task.id);
     for (const id of ['t101', 't102', 't103']) {
       await repo.updateTask(id, { module: 'API', status: 'todo' });
     }
-    const read = async () => (await new LocalStorageRepository().loadAll()).tasks
-      .filter(task => task.module === 'API').sort(compareKanbanOrder).map(task => task.id);
+    const read = async () =>
+      (await new LocalStorageRepository().loadAll()).tasks
+        .filter((task) => task.module === 'API')
+        .sort(compareKanbanOrder)
+        .map((task) => task.id);
     await repo.updateTask('t103', { kanbanPlacement: { anchorId: 't101', edge: 'after' } });
     expect(await read()).toEqual(['t101', 't103', 't102']);
     await repo.updateTask('t102', { kanbanPlacement: { anchorId: 't101', edge: 'before' } });
@@ -24,9 +100,10 @@ describe('LocalStorageRepository', () => {
     await repo.updateTask('t104', { module: 'API', status: 'review' });
     await repo.updateTask('t104', { status: 'todo', kanbanPlacement: { anchorId: 't103', edge: 'before' } });
     expect(await read()).toEqual(['t102', 't101', 't104', 't103']);
-    await expect(repo.updateTask('t105', { status: 'todo', kanbanPlacement: { anchorId: 't101', edge: 'after' } }))
-      .rejects.toThrow(/ตำแหน่งการ์ด/);
-    expect((await repo.loadAll()).tasks.map(task => task.id)).toEqual(original);
+    await expect(
+      repo.updateTask('t105', { status: 'todo', kanbanPlacement: { anchorId: 't101', edge: 'after' } }),
+    ).rejects.toThrow(/ตำแหน่งการ์ด/);
+    expect((await repo.loadAll()).tasks.map((task) => task.id)).toEqual(original);
   });
 
   it('discards the old column order on submission and return', async () => {
@@ -43,30 +120,139 @@ describe('LocalStorageRepository', () => {
     const snapshot = await repo.loadAll();
     const tasks = snapshot.tasks.filter((task) => task.projectId === 'p1');
     for (const task of tasks) await repo.updateTask(task.id, { status: 'completed' });
-    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(today);
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(
+      today,
+    );
     today = '2026-11-28';
     await repo.updateTask(tasks[0].id, { title: 'Changed' });
-    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe('2026-11-20');
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(
+      '2026-11-20',
+    );
     await repo.updateTask(tasks[0].id, { status: 'in_progress' });
-    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBeUndefined();
+    expect(
+      (await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince,
+    ).toBeUndefined();
     await repo.updateTask(tasks[0].id, { status: 'completed' });
-    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(today);
+    expect((await repo.loadAll()).projects.find((project) => project.id === 'p1')?.completedSince).toBe(
+      today,
+    );
   });
 
   it('replaces only projects linked to the same sheet during sync', async () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     await repo.loadAll();
-    const task = { title: 'Before', feature: '', description: '', status: 'todo' as const, startDate: '2026-11-01', dueDate: '2026-11-02' };
+    const task = {
+      title: 'Before',
+      feature: '',
+      description: '',
+      status: 'todo' as const,
+      startDate: '2026-11-01',
+      dueDate: '2026-11-02',
+    };
     const sourceSheetUrl = 'https://docs.google.com/spreadsheets/d/example/edit';
-    await repo.importProjects({ supervisorId: 'u2', sourceName: 'sheet', projects: [{ name: 'Sheet project', sourceSheetUrl, tasks: [task] }] });
+    await repo.importProjects({
+      supervisorId: 'u2',
+      sourceName: 'sheet',
+      projects: [{ name: 'Sheet project', sourceSheetUrl, tasks: [task] }],
+    });
     const first = (await repo.loadAll()).projects.find((p) => p.name === 'Sheet project')!;
-    await repo.importProjects({ supervisorId: 'u2', sourceName: 'sheet', syncSheets: true, projects: [{ name: 'Sheet project', sourceSheetUrl, tasks: [{ ...task, title: 'After' }] }] });
+    await repo.importProjects({
+      supervisorId: 'u2',
+      sourceName: 'sheet',
+      syncSheets: true,
+      projects: [{ name: 'Sheet project', sourceSheetUrl, tasks: [{ ...task, title: 'After' }] }],
+    });
     const updated = await repo.loadAll();
     expect(updated.projects.find((p) => p.name === 'Sheet project')?.id).toBe(first.id);
     expect(updated.tasks.filter((t) => t.projectId === first.id).map((t) => t.title)).toEqual(['After']);
-    const result = await repo.importProjects({ supervisorId: 'u2', sourceName: 'other', syncSheets: true, projects: [{ name: 'Sheet project', sourceSheetUrl: 'different', tasks: [task] }] });
+    const result = await repo.importProjects({
+      supervisorId: 'u2',
+      sourceName: 'other',
+      syncSheets: true,
+      projects: [{ name: 'Sheet project', sourceSheetUrl: 'different', tasks: [task] }],
+    });
     expect(result.skippedProjectNames).toEqual(['Sheet project']);
-    expect((await repo.loadAll()).tasks.filter((t) => t.projectId === first.id).map((t) => t.title)).toEqual(['After']);
+    expect((await repo.loadAll()).tasks.filter((t) => t.projectId === first.id).map((t) => t.title)).toEqual([
+      'After',
+    ]);
+  });
+
+  it('keeps local metadata and surviving dependencies as unique Sheet rows change order and values', async () => {
+    const repo = new LocalStorageRepository();
+    await refresh(repo, sheetRow('Design'), sheetRow('Removed'), { ...sheetRow('Ship'), ownerName: 'Old' });
+    const original = await repo.loadAll();
+    const project = original.projects.find((p) => p.name === 'Linked')!;
+    const [design, removed, ship] = original.tasks.filter((task) => task.projectId === project.id);
+    await repo.updateProject(project.id, { archived: true });
+    const extras = {
+      estimate: 4,
+      checklist: [{ id: 'a', title: 'Test', done: true }],
+      customFields: [{ name: 'Code', value: '123' }],
+      priority: 'urgent' as const,
+    };
+    const saved = await repo.updateTask(ship.id, {
+      ...extras,
+      dependsOn: [removed.id, design.id],
+      kanbanPlacement: { anchorId: design.id, edge: 'before' },
+    });
+    await repo.addComment(ship.id, 'u2', 'Local comment');
+    const changed = {
+      ...sheetRow(' SHIP '),
+      status: 'review' as const,
+      dueDate: '2026-12-02',
+      description: 'Change',
+      feature: 'Checkout',
+      assigneeId: 'u4',
+      collaboratorIds: ['u3'],
+    };
+    await refresh(repo, changed, sheetRow('Design'));
+    const updated = await repo.loadAll();
+    expect(updated.projects.find((p) => p.id === project.id)?.archived).toBe(true);
+    const tasks = updated.tasks.filter((task) => task.projectId === project.id);
+    expect(tasks.map((task) => task.id)).toEqual([ship.id, design.id]);
+    expect(tasks[0]).toMatchObject({
+      ...changed,
+      ...extras,
+      title: 'SHIP',
+      dependsOn: [design.id],
+      comments: [{ text: 'Local comment' }],
+    });
+    expect(tasks[0].sheetOwner).toBeUndefined();
+    expect(tasks[0].kanbanOrder).toBeUndefined();
+    expect(tasks[0].history?.slice(0, -1)).toEqual(saved.history);
+    expect(tasks[0].history?.slice(-1)[0].changes).toContain('status');
+    await refresh(repo, changed, sheetRow('Design'));
+    expect((await repo.loadAll()).tasks.find((t) => t.id === ship.id)?.history).toEqual(tasks[0].history);
+  });
+
+  it('does not transfer IDs or private local data when old or incoming Sheet titles repeat', async () => {
+    const repo = new LocalStorageRepository();
+    const read = async () => (await repo.loadAll()).tasks.filter((task) => task.module === 'Payments');
+    await refresh(repo, sheetRow('Ship'));
+    const [single] = await read();
+    await repo.updateTask(single.id, { estimate: 8 });
+    await refresh(repo, sheetRow('Ship'), sheetRow(' SHIP '));
+    const duplicates = await read();
+    expect(duplicates).toHaveLength(2);
+    expect(duplicates.every((task) => task.id !== single.id && !task.estimate)).toBe(true);
+    for (const task of duplicates) await repo.updateTask(task.id, { estimate: 5 });
+    await refresh(repo, sheetRow('Ship'));
+    const [newSingle] = await read();
+    expect(duplicates.map((task) => task.id)).not.toContain(newSingle.id);
+    expect(newSingle.estimate).toBeUndefined();
+  });
+
+  it('blocks recurrence writes and legacy automatic follow-ups in linked projects', async () => {
+    const repo = new LocalStorageRepository();
+    await refresh(repo, sheetRow('Ship'));
+    const snapshot = await repo.loadAll();
+    const task = snapshot.tasks.find((item) => item.title === 'Ship')!;
+    await expect(repo.createTask({ ...task, title: 'New', recurrence: 'weekly' })).rejects.toThrow(/Sheets/);
+    await expect(repo.updateTask(task.id, { recurrence: 'daily' })).rejects.toThrow(/Sheets/);
+    task.recurrence = 'daily';
+    localStorage.setItem(STORAGE_KEYS.tasks, JSON.stringify(snapshot.tasks));
+    expect((await repo.updateTask(task.id, { status: 'completed' })).recurrence).toBeUndefined();
+    expect((await repo.loadAll()).tasks.some((item) => item.previousOccurrence === task.id)).toBe(false);
   });
 
   it('keeps submission and return feedback with each status change', async () => {
@@ -78,24 +264,71 @@ describe('LocalStorageRepository', () => {
     await repo.returnTask(task.id, 'u2', 'แก้ไขภาพ', 'data:image/png;base64,feedback');
     const saved = (await repo.loadAll()).tasks.find((item) => item.id === task.id)!;
     expect(saved.status).toBe('in_progress');
-    expect(saved.comments.slice(-2)).toMatchObject([{ image: 'data:image/png;base64,abc' }, { text: 'ส่งกลับแก้ไข\nแก้ไขภาพ', userId: 'u2', image: 'data:image/png;base64,feedback' }]);
+    expect(saved.comments.slice(-2)).toMatchObject([
+      { image: 'data:image/png;base64,abc' },
+      { text: 'ส่งกลับแก้ไข\nแก้ไขภาพ', userId: 'u2', image: 'data:image/png;base64,feedback' },
+    ]);
   });
 
   it('adds imported collaborators to the project and avoids duplicate or invalid assignments', async () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     await repo.loadAll();
-    await repo.importProjects({ supervisorId: 'u2', sourceName: 'test.xlsx', projects: [{ name: 'Multiple owners', tasks: [{ title: 'Task', feature: '', description: '', assigneeId: 'u3', collaboratorIds: ['u4', 'u4', 'u3', 'invalid'], status: 'todo', startDate: '2026-11-01', dueDate: '2026-11-02' }] }] });
+    await repo.importProjects({
+      supervisorId: 'u2',
+      sourceName: 'test.xlsx',
+      projects: [
+        {
+          name: 'Multiple owners',
+          tasks: [
+            {
+              title: 'Task',
+              feature: '',
+              description: '',
+              assigneeId: 'u3',
+              collaboratorIds: ['u4', 'u4', 'u3', 'invalid'],
+              status: 'todo',
+              startDate: '2026-11-01',
+              dueDate: '2026-11-02',
+            },
+          ],
+        },
+      ],
+    });
     const snapshot = await repo.loadAll();
     const project = snapshot.projects.find((item) => item.name === 'Multiple owners')!;
     expect(project.memberIds).toEqual(['u2', 'u3', 'u4']);
-    expect(snapshot.tasks.find((task) => task.projectId === project.id)).toMatchObject({ assigneeId: 'u3', collaboratorIds: ['u4'] });
+    expect(snapshot.tasks.find((task) => task.projectId === project.id)).toMatchObject({
+      assigneeId: 'u3',
+      collaboratorIds: ['u4'],
+    });
   });
 
   it('saves a user Excel alias and assigns imported tasks to the selected owner', async () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     await repo.loadAll();
     await repo.updateExcelAlias('u3', '  Nest  ');
-    await repo.importProjects({ supervisorId: 'u2', sourceName: 'test.xlsx', projects: [{ name: 'Imported owner test', tasks: [{ title: 'Task', module: 'Module', feature: '', description: '', ownerName: 'Nest', assigneeId: 'u3', status: 'todo', startDate: '2026-11-01', dueDate: '2026-11-02' }] }] });
+    await repo.importProjects({
+      supervisorId: 'u2',
+      sourceName: 'test.xlsx',
+      projects: [
+        {
+          name: 'Imported owner test',
+          tasks: [
+            {
+              title: 'Task',
+              module: 'Module',
+              feature: '',
+              description: '',
+              ownerName: 'Nest',
+              assigneeId: 'u3',
+              status: 'todo',
+              startDate: '2026-11-01',
+              dueDate: '2026-11-02',
+            },
+          ],
+        },
+      ],
+    });
     const snapshot = await repo.loadAll();
     const project = snapshot.projects.find((item) => item.name === 'Imported owner test')!;
     expect(snapshot.users.find((user) => user.id === 'u3')?.excelAlias).toBe('Nest');
@@ -106,9 +339,26 @@ describe('LocalStorageRepository', () => {
   it('keeps milestone dates covering linked tasks as dates and links change', async () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     await repo.loadAll();
-    const input = { projectId: 'p1', module: 'Date range module', feature: '', description: '', assigneeId: 'u2', priority: 'medium' as const };
-    const first = await repo.createTask({ ...input, title: 'First', startDate: '2026-11-05', dueDate: '2026-11-10' });
-    const second = await repo.createTask({ ...input, title: 'Second', startDate: '2026-11-01', dueDate: '2026-11-15' });
+    const input = {
+      projectId: 'p1',
+      module: 'Date range module',
+      feature: '',
+      description: '',
+      assigneeId: 'u2',
+      priority: 'medium' as const,
+    };
+    const first = await repo.createTask({
+      ...input,
+      title: 'First',
+      startDate: '2026-11-05',
+      dueDate: '2026-11-10',
+    });
+    const second = await repo.createTask({
+      ...input,
+      title: 'Second',
+      startDate: '2026-11-01',
+      dueDate: '2026-11-15',
+    });
     expect(second.milestoneId).toBe(first.milestoneId);
     const range = async () => (await repo.loadAll()).milestones.find((m) => m.id === first.milestoneId);
     expect(await range()).toMatchObject({ startDate: '2026-11-01', endDate: '2026-11-15' });
@@ -235,7 +485,9 @@ describe('LocalStorageRepository', () => {
     expect(snap.users).toHaveLength(4);
     expect(snap.users.every((u) => typeof u.email === 'string' && typeof u.role === 'string')).toBe(true);
     expect(snap.projects.every((p) => Array.isArray(p.memberIds))).toBe(true);
-    expect(snap.tasks.every((t) => Array.isArray(t.comments) && Boolean(t.startDate && t.dueDate))).toBe(true);
+    expect(snap.tasks.every((t) => Array.isArray(t.comments) && Boolean(t.startDate && t.dueDate))).toBe(
+      true,
+    );
   });
 
   it('updateProject reassigns tasks of removed members and addComment appends comments (Important #8)', async () => {
@@ -338,7 +590,12 @@ describe('LocalStorageRepository', () => {
     const project = snapshot.projects.find((item) => item.name === 'โปรเจคนำเข้า');
     const task = snapshot.tasks.find((item) => item.projectId === project?.id);
     expect(project).toMatchObject({ supervisorId: 'u2', description: 'นำเข้าจาก Excel: work-plan.xlsx' });
-    expect(task).toMatchObject({ title: 'Module A', feature: 'Feature A', description: 'รายละเอียดงาน', status: 'completed' });
+    expect(task).toMatchObject({
+      title: 'Module A',
+      feature: 'Feature A',
+      description: 'รายละเอียดงาน',
+      status: 'completed',
+    });
     expect(snapshot.milestones.find((item) => item.id === task?.milestoneId)?.progress).toBe(100);
   });
 
@@ -367,14 +624,16 @@ describe('LocalStorageRepository', () => {
       dueDate: '2026-11-30',
     });
     expect(duplicate.milestoneId).toBe(created.milestoneId);
-    await expect(repo.createMilestone({
-      projectId: 'p1',
-      title: 'งานชื่อไม่ซ้ำ',
-      ownerId: 'u3',
-      startDate: '2026-11-20',
-      endDate: '2026-11-30',
-      progress: 0,
-    })).rejects.toThrow('มี Milestone ชื่อนี้');
+    await expect(
+      repo.createMilestone({
+        projectId: 'p1',
+        title: 'งานชื่อไม่ซ้ำ',
+        ownerId: 'u3',
+        startDate: '2026-11-20',
+        endDate: '2026-11-30',
+        progress: 0,
+      }),
+    ).rejects.toThrow('มี Milestone ชื่อนี้');
     const snapshot = await repo.loadAll();
     expect(snapshot.tasks.filter((task) => task.title.trim() === 'งานชื่อไม่ซ้ำ')).toHaveLength(2);
     expect(snapshot.milestones.filter((milestone) => milestone.title === 'งานชื่อไม่ซ้ำ')).toHaveLength(1);
@@ -405,7 +664,13 @@ describe('LocalStorageRepository', () => {
     const repo = new LocalStorageRepository(() => '2026-11-20');
     const snap = await repo.loadAll();
     await expect(
-      repo.createUser({ id: snap.users[0].id, name: 'Dup', email: 'dup@example.com', role: 'staff', passwordHash: 'x' }),
+      repo.createUser({
+        id: snap.users[0].id,
+        name: 'Dup',
+        email: 'dup@example.com',
+        role: 'staff',
+        passwordHash: 'x',
+      }),
     ).rejects.toThrow();
   });
 });

@@ -27,6 +27,7 @@ import {
 import type { Milestone } from '../types/models';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
+import { useScheduleEditing } from '../components/schedule/useScheduleEditing';
 import { CalendarBoard } from '../components/schedule/CalendarBoard';
 import { RoadmapBoard } from '../components/schedule/RoadmapBoard';
 import { RoadmapList } from '../components/schedule/RoadmapList';
@@ -59,14 +60,16 @@ export function GlobalSchedulePage({
     visibleTeamUsers,
     visibleMilestones,
     users,
+    updateTask,
     updateMilestone,
     deleteMilestone,
   } = useWorkspace();
 
+  const editing = useScheduleEditing(currentUser, visibleProjects, updateTask);
   const todayStr = getTodayStr();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mode, setMode] = useState<'calendar' | 'timeline' | 'roadmap'>('calendar');
-  const [roadmapView, setRoadmapView] = useState<'gantt' | 'list' | 'board'>('gantt');
+  const [roadmapView, setRoadmapView] = useState<'gantt' | 'list' | 'board' | 'summary'>('gantt');
   const [milestoneModal, setMilestoneModal] = useState<{
     isOpen: boolean;
     milestone: Milestone | null;
@@ -113,6 +116,7 @@ export function GlobalSchedulePage({
   if (!currentUser) return null;
 
   const isRoadmap = mode === 'roadmap';
+  const filterCount = [projectFilter, ...(isRoadmap ? [] : [statusFilter, assigneeFilter])].filter(value => value !== 'all').length;
   const canViewPhaseBoard = currentUser.role !== 'staff';
   const canManageProjectMilestones = (projectId: string) => {
     const project = visibleProjects.find((p) => p.id === projectId);
@@ -137,99 +141,30 @@ export function GlobalSchedulePage({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Controls & Filters */}
-      <div className="surface space-y-3 p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="view-tabs max-sm:grid max-sm:w-full max-sm:grid-cols-3 max-sm:[&>button]:px-1 max-sm:[&>button>svg]:hidden">
-            <button
-              type="button"
-              onClick={() => setMode('calendar')}
-              className={`view-tab ${
-                mode === 'calendar'
-                  ? 'view-tab-active'
-                  : 'view-tab-idle'
-              }`}
-            >
-              <CalendarIcon className="h-3.5 w-3.5" />
-              <span>ปฏิทิน</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('timeline')}
-              className={`view-tab ${
-                mode === 'timeline'
-                  ? 'view-tab-active'
-                  : 'view-tab-idle'
-              }`}
-            >
-              <GanttChart className="h-3.5 w-3.5" />
-              <span>ไทม์ไลน์</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('roadmap')}
-              className={`view-tab ${
-                isRoadmap
-                  ? 'view-tab-active'
-                  : 'view-tab-idle'
-              }`}
-            >
-              <MapIcon className="h-3.5 w-3.5" />
-              <span>แผนงาน <span className="max-sm:sr-only">(Roadmap)</span></span>
-            </button>
-          </div>
-
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-label="เดือนก่อนหน้า"
-              onClick={() => setYearMonth((m) => shiftMonth(m, -1))}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span
-              className={`rounded-lg bg-indigo-50 px-2 py-2 text-center text-sm font-semibold text-indigo-900 ${
-                isRoadmap ? 'sm:min-w-[210px]' : 'sm:min-w-[136px]'
-              }`}
-            >
-              {isRoadmap ? getRoadmapRangeLabel(yearMonth) : getThaiMonthYearString(yearMonth)}
-            </span>
-            <button
-              type="button"
-              aria-label="เดือนถัดไป"
-              onClick={() => setYearMonth((m) => shiftMonth(m, 1))}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setYearMonth(getMonthYearStr(todayStr))}
-              className="btn-primary px-3 text-xs"
-            >
-              เดือนนี้
-            </button>
-          </div>
-        </div>
-
-        <button type="button" className="btn-secondary w-full sm:hidden" aria-expanded={filtersOpen}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+        {([
+          ['calendar', 'ปฏิทิน', CalendarIcon],
+          ['timeline', 'ไทม์ไลน์', GanttChart],
+          ['roadmap', 'แผนงาน', MapIcon],
+        ] as const).map(([key, label, Icon]) => (
+          <button key={key} type="button" aria-pressed={mode === key} onClick={() => setMode(key)}
+            className="schedule-control gap-1.5 text-[13px] text-slate-700">
+            <Icon size={15} className="hidden sm:block" />
+            {label}{key === 'roadmap' && <span className="sr-only"> (Roadmap)</span>}
+          </button>
+        ))}
+        <button type="button" className="schedule-control ml-auto gap-1.5 text-[13px]" aria-expanded={filtersOpen}
           onClick={() => setFiltersOpen(open => !open)}>
-          <Filter size={16} /> ตัวกรอง
-          {(projectFilter !== 'all' || (!isRoadmap && (statusFilter !== 'all' || assigneeFilter !== 'all'))) && ' •'}
+          <Filter size={15} /> ตัวกรอง{filterCount > 0 && ' (' + filterCount + ')'}
         </button>
-        <div className={`filter-controls ${filtersOpen ? '' : 'max-sm:hidden'}`}>
-          <span className="flex items-center gap-1.5 font-semibold text-slate-500">
-            <span className="icon-chip h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600"><Filter className="h-3.5 w-3.5" /></span>
-            ตัวกรอง:
-          </span>
-
+      </div>
+      <div className={`filter-controls border-t-0 pt-0 ${filtersOpen ? '' : 'hidden'}`}>
           <select
             aria-label="กรองโปรเจค"
             value={projectFilter}
             onChange={(e) => setProjectFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700"
           >
             <option value="all">ทุกโปรเจคของฉัน</option>
             {visibleProjects.map((p) => (
@@ -245,7 +180,7 @@ export function GlobalSchedulePage({
             aria-label="กรองสถานะ"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700"
           >
             <option value="all">ทุกสถานะ</option>
             <option value="todo">รอดำเนินการ</option>
@@ -258,7 +193,7 @@ export function GlobalSchedulePage({
             aria-label="กรองผู้รับผิดชอบ"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700 shadow-sm outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-700"
           >
             <option value="all">ทุกคนในทีม</option>
             {visibleTeamUsers.map((u) => (
@@ -269,16 +204,36 @@ export function GlobalSchedulePage({
           </select>
             </>
           )}
-        </div>
+          {filterCount > 0 && <button type="button" className="schedule-control text-indigo-700" onClick={() => {
+            setProjectFilter('all');
+            if (!isRoadmap) {
+              setStatusFilter('all');
+              setAssigneeFilter('all');
+            }
+          }}>ล้างตัวกรอง</button>}
       </div>
+
+      {(mode === 'timeline' || (isRoadmap && roadmapView === 'gantt')) && (
+        <div className="flex flex-wrap items-center gap-1 text-[13px]">
+          <button type="button" className="schedule-control" aria-label="เดือนก่อนหน้า"
+            onClick={() => setYearMonth(m => shiftMonth(m, -1))}><ChevronLeft size={16} /></button>
+          <span className="text-center font-semibold text-slate-800">
+            {isRoadmap ? 'กรอบเวลาแผนงาน: ' + getRoadmapRangeLabel(yearMonth) : getThaiMonthYearString(yearMonth)}
+          </span>
+          <button type="button" className="schedule-control" aria-label="เดือนถัดไป"
+            onClick={() => setYearMonth(m => shiftMonth(m, 1))}><ChevronRight size={16} /></button>
+          <button type="button" className="schedule-control text-indigo-700"
+            onClick={() => setYearMonth(getMonthYearStr(todayStr))}>เดือนนี้</button>
+        </div>
+      )}
 
       {isRoadmap && (
         <>
           <RoadmapStats stats={milestoneStats} />
 
           <div className="surface overflow-hidden">
-            <div className="flex flex-col items-start justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 to-white p-4 sm:flex-row sm:items-center">
-              <div className="view-tabs max-sm:grid max-sm:w-full">
+            <div className="flex flex-col items-start justify-between gap-3 border-b border-slate-100 p-3 sm:flex-row sm:items-center">
+              <div className="view-tabs">
                 <button
                   type="button"
                   aria-pressed={roadmapView === 'gantt'}
@@ -290,7 +245,7 @@ export function GlobalSchedulePage({
                   }`}
                 >
                   <GanttChart className="h-3.5 w-3.5" />
-                  <span>ไทม์ไลน์ (Gantt)</span>
+                  <span>ไทม์ไลน์ <span className="sr-only">(Gantt)</span></span>
                 </button>
                 <button
                   type="button"
@@ -320,9 +275,13 @@ export function GlobalSchedulePage({
                     <span>บอร์ดเฟส</span>
                   </button>
                 )}
+                <button type="button" className={roadmapView === 'summary' ? 'view-tab view-tab-active' : 'view-tab view-tab-idle'}
+                  aria-pressed={roadmapView === 'summary'} onClick={() => setRoadmapView('summary')}>
+                  สรุปผู้บริหาร
+                </button>
               </div>
 
-              {canAddMilestone && (
+              {canAddMilestone && roadmapView !== 'summary' && (
                 <button
                   type="button"
                   onClick={() => setMilestoneModal({ isOpen: true, milestone: null })}
@@ -334,12 +293,8 @@ export function GlobalSchedulePage({
               )}
             </div>
 
-            <div className="flex flex-col items-start justify-between gap-2 px-4 py-3 text-xs sm:flex-row sm:items-center">
-              <div className="flex items-center gap-2.5 font-bold text-slate-800">
-                <span className="icon-chip h-8 w-8 bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30"><CalendarIcon className="h-4 w-4" /></span>
-                <span>กรอบเวลาแผนงาน: {getRoadmapRangeLabel(yearMonth)}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+            {roadmapView === 'gantt' && (
+              <div className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs text-slate-600">
                 {MILESTONE_STATUS_ORDER.map((status) => (
                   <span key={status} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2 py-0.5 ring-1 ring-slate-200/70">
                     <span
@@ -353,12 +308,14 @@ export function GlobalSchedulePage({
                   วันนี้ ({formatThaiDateShort(todayStr)})
                 </span>
               </div>
-            </div>
+            )}
 
             {roadmapMilestones.length === 0 ? (
               <p className="empty-state m-4 py-12">
                 ยังไม่มี Milestone ในโปรเจคที่เลือก
               </p>
+            ) : roadmapView === 'summary' ? (
+              <RoadmapBoard yearMonth={yearMonth} {...roadmapViewProps} summary />
             ) : roadmapView === 'gantt' || (roadmapView === 'board' && !canViewPhaseBoard) ? (
               <div className="border-t border-slate-100">
                 <RoadmapBoard yearMonth={yearMonth} {...roadmapViewProps} />
@@ -397,10 +354,12 @@ export function GlobalSchedulePage({
       <div className="surface p-3 md:p-4">
         {mode === 'calendar' ? (
           <CalendarBoard
+            editing={editing}
+            onMonthChange={setYearMonth}
             yearMonth={yearMonth}
             todayStr={todayStr}
             tasks={filteredTasks}
-            projects={visibleProjects}
+            projects={roadmapProjects}
             canAddTaskOnDate={canCreateTask(currentUser) && visibleProjects.length > 0}
             onTaskClick={onOpenTaskDetail}
             onAddTaskOnDate={(dateStr) =>
@@ -412,10 +371,12 @@ export function GlobalSchedulePage({
           />
         ) : (
           <TimelineGantt
+            editing={editing}
+            milestones={roadmapMilestones}
             yearMonth={yearMonth}
             todayStr={todayStr}
             tasks={filteredTasks}
-            projects={visibleProjects}
+            projects={roadmapProjects}
             users={users}
             zoom={zoom}
             colorMode={colorMode}

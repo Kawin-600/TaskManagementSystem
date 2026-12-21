@@ -341,7 +341,8 @@ export function WorkspaceProvider({
 
   const createProject = useCallback(
     async (input: CreateProjectInput): Promise<Project | null> => {
-      if (!currentUser || !canCreateProject(currentUser)) {
+      const source = projects.find(p=>p.id===input.copyFrom);
+      if (!currentUser || !canCreateProject(currentUser) || (input.copyFrom && (!source || !canManageProject(currentUser,source)))) {
         showToast('คุณไม่มีสิทธิ์สร้างโปรเจคใหม่', 'error');
         return null;
       }
@@ -355,7 +356,7 @@ export function WorkspaceProvider({
         return null;
       }
     },
-    [currentUser, repository, reload, showToast],
+    [currentUser, projects, repository, reload, showToast],
   );
 
   const updateProject = useCallback(
@@ -457,6 +458,10 @@ export function WorkspaceProvider({
       try {
         const assigneeId = currentUser.role === 'staff' ? currentUser.id : input.assigneeId;
         const priority = canSetTaskPriority(currentUser) ? input.priority : 'medium';
+        if (input.status && input.status !== 'todo' && currentUser.role !== 'admin' && currentUser.role !== 'supervisor') {
+          showToast('คุณไม่มีสิทธิ์กำหนดสถานะเริ่มต้นของงาน', 'warning');
+          return null;
+        }
         const created = await repository.createTask({ ...input, assigneeId, priority });
         await reload();
         showToast('สร้างงานใหม่สำเร็จเรียบร้อยแล้ว', 'success');

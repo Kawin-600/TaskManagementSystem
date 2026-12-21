@@ -15,7 +15,6 @@ import { aiConfigFromEnv, askAi } from './aiClient';
 import { createSheetUpdateService, createSummaryAi } from './groupSheetUpdates';
 import { createJsonWriter } from './jsonFileQueue';
 import { createDailySheetSync } from './dailySheetSync';
-import { aiAssistant } from './aiAssistant';
 import { facebookAssistant } from './facebookAssistant';
 import { taskNotifications } from './taskNotifications';
 import { downloadSheetXlsx, oneDriveImport } from './oneDriveImport';
@@ -133,7 +132,7 @@ app.post('/api/workspace/:method', express.json({ limit: '25mb' }), (req, res) =
 });
 
 // Reuse the existing Node middleware for integrations in both development and Docker.
-for (const plugin of [lineAssistant(process.env, { lineTools, approvals, checklist, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows, chatStore }), facebookAssistant(process.env, { approvals, checklist, loadWorkspace: () => store.load(), chatStore }), oneDriveImport(), aiAssistant(aiConfigFromEnv(process.env), { dockerLocal: process.env.TASKFLOW_DOCKER_LOCAL === '1' }), taskNotifications(process.env, { approvals, checklist, groupAssistant: true, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows, chatStore })] as Plugin[]) {
+for (const plugin of [lineAssistant(process.env, { lineTools, approvals, checklist, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows, chatStore }), facebookAssistant(process.env, { approvals, checklist, loadWorkspace: () => store.load(), chatStore }), oneDriveImport(), taskNotifications(process.env, { approvals, checklist, groupAssistant: true, loadWorkspace: () => store.load(), sheetUpdates, readSheetRows, chatStore })] as Plugin[]) {
   const hook = plugin.configureServer;
   if (typeof hook === 'function') hook({ middlewares: app } as never);
 }

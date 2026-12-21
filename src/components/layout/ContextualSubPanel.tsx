@@ -1,3 +1,4 @@
+import { ProjectTree } from './ProjectTree';
 import { Link, useLocation } from 'react-router-dom';
 import { Plus, PanelLeftClose, FolderOpen, UserCog, Shield, Bot, KeyRound } from 'lucide-react';
 import { canAccessAdmin, canCreateProject } from '../../domain/rbac';
@@ -18,7 +19,7 @@ export function ContextualSubPanel({
   onNavigate,
 }: ContextualSubPanelProps) {
   const { currentUser } = useAuth();
-  const { visibleProjects, visibleTasks } = useWorkspace();
+  const { visibleProjects } = useWorkspace();
   const location = useLocation();
 
   if (!currentUser) return null;
@@ -76,48 +77,7 @@ export function ContextualSubPanel({
               <span>โปรเจคทั้งหมด ({visibleProjects.length})</span>
             </Link>
 
-            <div className="pt-2">
-              {visibleProjects.length === 0 ? (
-                <p className="px-3 py-2 text-xs text-slate-400">ยังไม่มีโปรเจคที่เข้าร่วม</p>
-              ) : (
-                <ul className="space-y-1">
-                  {visibleProjects.map((project) => {
-                    const active = location.pathname === `/projects/${project.id}`;
-                    const reviewCount = visibleTasks.filter(
-                      (t) => t.projectId === project.id && t.status === 'review',
-                    ).length;
-
-                    return (
-                      <li key={project.id}>
-                        <Link
-                          to={`/projects/${project.id}`}
-                          aria-current={active ? 'page' : undefined}
-                          onClick={onNavigate}
-                          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-[13px] transition ${
-                            active
-                              ? 'bg-indigo-50 font-semibold text-indigo-700 ring-1 ring-indigo-200/80'
-                              : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                          }`}
-                        >
-                          <span className="flex min-w-0 items-center gap-2">
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: project.color }}
-                            />
-                            <span className="line-clamp-2 break-words">{project.name}</span>
-                          </span>
-                          {reviewCount > 0 && (
-                            <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
-                              {reviewCount}
-                            </span>
-                          )}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+            <ProjectTree close={onNavigate} />
           </>
         ) : (
           <>

@@ -479,12 +479,17 @@ describe('chats answer independently', () => {
   it('keeps the order of answers within one group', async () => {
     vi.useFakeTimers();
     const storageDir = await mkdtemp(join(tmpdir(), 'tg-'));
+    const delay = vi.fn((text: string) => text.includes('ข้อแรก') ? 1000 : 0);
     const sent = fakeWithDelays([[
       { update_id: 1, message: { message_id: 1, chat: groupA, from: { id: 11, first_name: 'Alice' }, text: 'บอท ข้อแรก' } },
       { update_id: 2, message: { message_id: 2, chat: groupA, from: { id: 11, first_name: 'Alice' }, text: 'บอท ข้อสอง' } },
-    ]], (text) => (text.includes('ข้อแรก') ? 1000 : 0));
+    ]], delay);
     taskNotifications(env, { groupAssistant: true, storageDir });
     await vi.advanceTimersByTimeAsync(5000);
+    // The initial filesystem read runs on real time. Start the simulated delay
+    // only after the first mock response has actually scheduled its timer.
+    await vi.waitFor(() => expect(delay).toHaveBeenCalledWith(expect.stringContaining('ข้อแรก')), { timeout: 2000 });
+    await vi.advanceTimersByTimeAsync(1000);
     await vi.waitFor(() => expect(sent).toHaveLength(2), { timeout: 2000, interval: 10 });
     expect(sent.map((m) => m.text)).toEqual(['ตอบ 1', 'ตอบ 2']);
   });

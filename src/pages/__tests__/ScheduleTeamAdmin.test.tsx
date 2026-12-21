@@ -76,10 +76,11 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
     expect(screen.queryByText('นพดล ใจดี')).not.toBeInTheDocument();
 
     const u3Card = screen.getByTestId('team-card-u3');
+    expect(screen.getByLabelText('ช่วงเวลาภาระงาน')).toBeVisible();
     expect(within(u3Card).getByTestId('total-tasks')).toHaveTextContent('4 งาน');
   });
 
-  it('AdminUsersPage disables self role/delete, confirms & cascades supervisor demotion and deletion, and shows Demo Reset (Review Focus #4)', async () => {
+  it('AdminUsersPage disables self role/delete, confirms & cascades supervisor demotion and deletion, and keeps the demo reset out of admin tools (Review Focus #4)', async () => {
     const user = userEvent.setup();
     const onOpenCreateUser = vi.fn();
     const { repo } = await mountWithUser('u1', <AdminUsersPage onOpenCreateUser={onOpenCreateUser} />);
@@ -89,8 +90,7 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
     expect(selfRoleSelect.disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /ลบผู้ใช้ นพดล ใจดี/ })).not.toBeInTheDocument();
 
-    // Demo Reset box exists
-    expect(screen.getByRole('button', { name: /รีเซ็ตข้อมูลตัวอย่าง/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /รีเซ็ตข้อมูลตัวอย่าง/ })).not.toBeInTheDocument();
 
     // Demoting supervisor u2 -> staff opens confirmation mentioning supervised projects
     const u2RoleSelect = screen.getByLabelText(/เปลี่ยนบทบาท วิภาวดี รักงาน/);

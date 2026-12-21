@@ -2,37 +2,19 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { createEmailService, emailConfigFromEnv } from '../emailService';
-import type { InviteCodeRecord, InviteCodeStore } from '../inviteCodeStore';
+import { createMemoryInviteStore } from './helpers/memoryInviteStore';
 import { createInviteCodeService } from '../inviteCodeService';
 import { inviteRouter } from '../inviteRoutes';
 
-function createMemoryStore(): InviteCodeStore {
-  const map = new Map<string, InviteCodeRecord>();
-  return {
-    async initialize() {},
-    async insert(r) { map.set(r.code, { ...r }); },
-    async findByCode(code) { const r = map.get(code); return r ? { ...r } : null; },
-    async listAll() { return Array.from(map.values()); },
-    async updateEmailDelivery(code, d) { const r = map.get(code); if (r) r.emailDelivery = { ...d }; },
-    async revoke(code, at) {
-      const r = map.get(code);
-      if (!r || r.status !== 'pending') return null;
-      r.status = 'revoked';
-      r.revokedAt = at;
-      return { ...r };
-    },
-    async consumeAtomically() { return null; },
-  };
-}
 
 describe('inviteRoutes', () => {
   it('supports create, list, verify, resend, and revoke over HTTP', async () => {
     const service = createInviteCodeService({
-      store: createMemoryStore(),
+      store: createMemoryInviteStore(),
       emailService: createEmailService(emailConfigFromEnv({ EMAIL_MODE: 'mock' })),
     });
     const app = express();
-    app.use(inviteRouter(service));
+    app.use(inviteRouter({ inviteService: service }));
 
     const server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -31,6 +31,20 @@ function wrap(repo: LocalStorageRepository, auth: LocalAuthService, ui: JSX.Elem
 }
 
 describe('Center Modals Suite', () => {
+  it('preserves in-progress edits before opening the submission form and stops on failure', async () => {
+    const {repo,auth} = await setupUser('u3');
+    wrap(repo, auth, <TaskDetailModal taskId="t102" onClose={vi.fn()} />);
+    const field=await screen.findByLabelText(/ชื่องาน/);
+    fireEvent.change(field,{target:{value:'แก้ไขก่อนส่ง'}});
+    const save=vi.spyOn(repo,'updateTask').mockRejectedValueOnce(new Error('บันทึกไม่ได้'));
+    fireEvent.click(screen.getByRole('button',{name:'ส่งผลงาน'}));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    expect(field).toHaveValue('แก้ไขก่อนส่ง');
+    expect(screen.queryByPlaceholderText('อธิบายผลงานที่ส่ง')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'ส่งผลงาน'}));
+    expect(await screen.findByPlaceholderText('อธิบายผลงานที่ส่ง')).toBeVisible();
+    expect((await repo.loadAll()).tasks.find(t=>t.id==='t102')).toMatchObject({title:'แก้ไขก่อนส่ง',status:'in_progress'});
+  });
   beforeEach(() => {
     localStorage.clear();
   });
@@ -66,6 +80,20 @@ describe('Center Modals Suite', () => {
     await user.type(titleInput, '   ');
     await user.click(screen.getByRole('button', { name: /บันทึกสร้างงาน/i }));
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('opens a resizable task panel with checklist, fullscreen, and the submission flow', async () => {
+    const {repo,auth}=await setupUser('u3');
+    wrap(repo,auth,<TaskDetailModal taskId="t103" onClose={vi.fn()}/>);
+    const resize=await screen.findByRole('separator',{name:'ปรับความกว้างรายละเอียดงาน'});
+    resize.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(Number(resize.getAttribute('aria-valuenow'))).toBeGreaterThan(560);
+    await userEvent.click(screen.getByRole('button',{name:'เต็มหน้าจอ'}));
+    await userEvent.type(screen.getByLabelText('เพิ่มงานย่อย'),'ตรวจรูปแบบ{Enter}');
+    expect(await screen.findByText('ตรวจรูปแบบ')).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'ส่งผลงาน'}));
+    expect(await screen.findByLabelText('รายละเอียดผลงาน')).toBeVisible();
   });
 
   it('lets a collaborator save their own detail without changing another collaborator’s entry', async () => {
