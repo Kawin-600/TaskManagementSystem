@@ -42,6 +42,29 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     localStorage.clear();
   });
 
+  it('groups pinned projects once and never reads or updates recent projects', async () => {
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
+    localStorage.setItem('taskflow.onboarding.u1', JSON.stringify({ welcomeSeen: true }));
+    const recentKey = 'taskflow.ui.u1.recent';
+    localStorage.setItem(recentKey, JSON.stringify(['p3']));
+    const user = userEvent.setup();
+    renderApp(['/projects/p1']);
+    const panel = within(await screen.findByRole('complementary', { name: 'รายการโปรเจค' }));
+    expect(await panel.findByRole('link', { name: /Mobile Banking/ })).toHaveAttribute('aria-current', 'page');
+    expect(panel.queryByText('เปิดล่าสุด')).toBeNull();
+    const options = () => panel.getByRole('button', { name: /ตัวเลือก .*Chatbot/ });
+    await user.click(options());
+    await user.click(panel.getByRole('button', { name: 'ปักหมุด' }));
+    const chatbot = panel.getByRole('link', { name: /Chatbot/ });
+    expect(panel.getAllByRole('link')[1]).toBe(chatbot);
+    await user.click(chatbot);
+    expect(chatbot).toHaveAttribute('aria-current', 'page');
+    expect(localStorage.getItem(recentKey)).toBe(JSON.stringify(['p3']));
+    await user.click(options());
+    await user.click(panel.getByRole('button', { name: 'เลิกปักหมุด' }));
+    expect(panel.getAllByRole('link')[1]).toHaveAccessibleName(/Mobile Banking/);
+  });
+
   it('redirects unauthenticated visits to /login, supports demo quick-login and logout', async () => {
     const user = userEvent.setup();
     renderApp(['/']);

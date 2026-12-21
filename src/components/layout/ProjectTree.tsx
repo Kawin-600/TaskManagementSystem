@@ -1,26 +1,34 @@
-import { useEffect, useRef, useState } from 'react';
-import { MoreHorizontal, Star } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Archive, ChevronDown, Folder, FolderOpen, MoreHorizontal, Pin, PinOff } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { canApproveOrRejectTask, canManageProject } from '../../domain/rbac';
 import { usePreference } from '../../state/usePreference';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
+import type { Project } from '../../types/models';
 
 export function ProjectTree({ close }: { close?: () => void }) {
   const { currentUser: user } = useAuth();
   const { visibleProjects: projects, visibleTasks, updateProject } = useWorkspace();
   const [pins, setPins] = usePreference<string[]>('favorites', []);
-  const [recent, setRecent] = usePreference<string[]>('recent', []);
   const [menu, setMenu] = useState('');
-  const last = useRef('');
+  const openRow = useRef<HTMLDivElement>(null);
   const path = useLocation().pathname;
-  const id = path.split('/')[1] === 'projects' ? path.split('/')[2] : undefined;
+  const id = path.split('/')[2];
+
   useEffect(() => {
-    if (id && id !== last.current && projects.some((p) => p.id === id)) {
-      last.current = id;
-      setRecent((old) => [id, ...old.filter((x) => x !== id)].slice(0, 5));
+    if (!menu) return;
+    function dismiss(event: Event) {
+      if (!openRow.current?.contains(event.target as Node)) setMenu('');
     }
-  }, [id, projects, setRecent]);
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+    };
+  }, [menu]);
+
   if (!user) return null;
   const reviews = new Map<string, number>();
   for (const task of visibleTasks) {
@@ -28,107 +36,122 @@ export function ProjectTree({ close }: { close?: () => void }) {
       reviews.set(task.projectId, (reviews.get(task.projectId) ?? 0) + 1);
     }
   }
-  const activeProjects = projects.filter((p) => !p.archived);
-  const visible = (pid: string) => activeProjects.some((p) => p.id === pid);
-  const pin = (pid: string) =>
-    setPins((prev) => (prev.includes(pid) ? prev.filter((x) => x !== pid) : [pid, ...prev]));
-  function items(ids: string[], group: string) {
-    return ids.map((pid) => {
-      const p = projects.find((x) => x.id === pid);
-      if (!p || p.archived || !user) return null;
-      const key = group + pid;
-      return (
-        <div
-          key={pid}
-          draggable={group === 'pin'}
-          onDragStart={(e) => e.dataTransfer.setData('application/taskflow-pin', pid)}
-          onDragOver={(e) => {
-            if (group === 'pin') e.preventDefault();
-          }}
-          onDrop={(e) => {
-            const from = e.dataTransfer.getData('application/taskflow-pin');
-            if (group !== 'pin' || !pins.includes(from) || from === pid) return;
-            const sorted = pins.filter((x) => x !== from);
-            sorted.splice(pins.indexOf(pid), 0, from);
-            setPins(sorted);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setMenu(key);
-          }}
-        >
-          <div className="tree-row" data-active={pid === id}>
-            <Link
-              aria-current={pid === id ? 'page' : undefined}
-              onClick={close}
-              to={'/projects/' + pid}
-              title={p.name}
-            >
-              {group === 'pin' ? <Star size={12} /> : <i style={{ background: p.color }} />}
-              <span className="line-clamp-2 break-words">{p.name}</span>
-              {reviews.has(pid) && (
-                <span className="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">
-                  <span className="sr-only">รอตรวจ </span>
-                  {reviews.get(pid)}
-                </span>
-              )}
-            </Link>
-            <button
-              aria-label={'ตัวเลือก ' + p.name}
-              aria-expanded={menu === key}
-              onClick={() => setMenu(menu === key ? '' : key)}
-            >
-              <MoreHorizontal size={15} />
-            </button>
-          </div>
-          {menu === key && (
-            <div className="tree-options">
-              <button
-                onClick={() => {
-                  pin(pid);
+  const active = projects.filter((p) => !p.archived);
+  const byId = new Map(active.map((p) => [p.id, p]));
+  const pinned = pins.map((pid) => byId.get(pid)).filter((p): p is Project => !!p);
+  const others = active.filter((p) => !pins.includes(p.id));
+
+  function group(items: Project[], isPinned: boolean) {
+    if (!items.length || !user) return null;
+    return (
+      <details open>
+        <summary>
+          {isPinned && <Pin size={14} aria-hidden />}
+          {isPinned ? 'ปักหมุดไว้' : pinned.length ? 'โปรเจคอื่น' : 'รายการโปรเจค'}
+          <ChevronDown className="tree-chevron" size={15} aria-hidden />
+        </summary>
+        {items.map((p) => {
+          const pid = p.id;
+          const isOpen = menu === pid;
+          const Icon = pid === id ? FolderOpen : Folder;
+          return (
+            <div
+              key={pid}
+              ref={isOpen ? openRow : undefined}
+              draggable={isPinned}
+              onDragStart={(e) => {
+                if (isPinned) e.dataTransfer.setData('application/taskflow-pin', pid);
+              }}
+              onDragOver={(e) => {
+                if (isPinned) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                const from = e.dataTransfer.getData('application/taskflow-pin');
+                if (!isPinned || !pins.includes(from) || from === pid) return;
+                e.preventDefault();
+                const sorted = pins.filter((x) => x !== from);
+                sorted.splice(pins.indexOf(pid), 0, from);
+                setPins(sorted);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu(pid);
+              }}
+              onKeyDown={(e) => {
+                if (isOpen && e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.querySelector('button')?.focus();
                   setMenu('');
-                }}
-              >
-                {pins.includes(pid) ? 'เลิกปักหมุด' : 'ปักหมุด'}
-              </button>
-              {canManageProject(user, p) && (
-                <button
+                }
+              }}
+            >
+              <div className="tree-row" data-active={pid === id}>
+                <Link
+                  aria-current={pid === id ? 'page' : undefined}
                   onClick={() => {
-                    void updateProject(pid, { archived: true });
                     setMenu('');
+                    close?.();
                   }}
+                  to={'/projects/' + pid}
+                  title={p.name}
                 >
-                  เก็บเข้าคลัง
+                  <span className="tree-folder" style={{ '--project-color': p.color } as CSSProperties}>
+                    <Icon size={17} aria-hidden />
+                  </span>
+                  <span className="line-clamp-2 break-words">{p.name}</span>
+                  {reviews.has(pid) && (
+                    <span className="tree-reviews" title={'รอตรวจ ' + reviews.get(pid) + ' งาน'}>
+                      <span className="sr-only">รอตรวจ </span>
+                      {reviews.get(pid)}
+                    </span>
+                  )}
+                </Link>
+                <button
+                  className="tree-more"
+                  aria-label={'ตัวเลือก ' + p.name}
+                  aria-expanded={isOpen}
+                  onClick={() => setMenu(isOpen ? '' : pid)}
+                >
+                  <MoreHorizontal size={17} />
                 </button>
+              </div>
+              {isOpen && (
+                <div className="tree-options">
+                  <button
+                    onClick={() => {
+                      setPins((prev) => (isPinned ? prev.filter((x) => x !== pid) : [pid, ...prev]));
+                      setMenu('');
+                    }}
+                  >
+                    {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
+                    {isPinned ? 'เลิกปักหมุด' : 'ปักหมุด'}
+                  </button>
+                  {canManageProject(user, p) && (
+                    <button
+                      onClick={() => {
+                        void updateProject(pid, { archived: true });
+                        setMenu('');
+                      }}
+                    >
+                      <Archive size={15} />
+                      เก็บเข้าคลัง
+                    </button>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
-      );
-    });
+          );
+        })}
+      </details>
+    );
   }
+
   return (
     <div className="project-tree">
-      {activeProjects.length ? (
-        items(
-          activeProjects.map((p) => p.id),
-          'all',
-        )
-      ) : (
-        <p className="px-3 py-2 text-xs text-slate-500">ยังไม่มีโปรเจคที่เข้าร่วม</p>
-      )}
-      {pins.some(visible) && (
-        <details open>
-          <summary>รายการโปรด</summary>
-          {items(pins, 'pin')}
-        </details>
-      )}
-      {recent.some(visible) && (
-        <details>
-          <summary>เปิดล่าสุด</summary>
-          {items(recent, 'recent')}
-        </details>
-      )}
+      {group(pinned, true)}
+      {group(others, false)}
+      {!active.length && <p className="px-3 py-4 text-sm text-slate-500">ยังไม่มีโปรเจคที่เข้าร่วม</p>}
     </div>
   );
 }

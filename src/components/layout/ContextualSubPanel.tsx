@@ -1,6 +1,6 @@
 import { ProjectTree } from './ProjectTree';
 import { Link, useLocation } from 'react-router-dom';
-import { Plus, PanelLeftClose, FolderOpen, UserCog, Shield, Bot, KeyRound } from 'lucide-react';
+import { Plus, PanelLeftClose, LayoutGrid, UserCog, Shield, Bot, KeyRound } from 'lucide-react';
 import { canAccessAdmin, canCreateProject } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
@@ -28,9 +28,11 @@ export function ContextualSubPanel({
     <aside
       data-testid="contextual-subpanel"
       aria-label={mode === 'projects' ? 'รายการโปรเจค' : 'เมนูผู้ดูแล'}
-      className="context-panel flex shrink-0 flex-col bg-white"
+      className={`context-panel flex shrink-0 flex-col bg-white ${
+        mode === 'projects' ? 'project-panel' : ''
+      }`}
     >
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 pl-4 pr-2 lg:h-16 lg:pl-6">
+      <div className="context-heading flex h-14 shrink-0 items-center justify-between border-b border-slate-100 pl-4 pr-2 lg:h-16 lg:pl-6">
         <span className="text-sm font-semibold text-slate-800">
           {mode === 'projects' ? 'โปรเจคของฉัน' : canAccessAdmin(currentUser) ? 'จัดการระบบ' : 'จัดการผู้ใช้'}
         </span>
@@ -41,7 +43,7 @@ export function ContextualSubPanel({
               onClick={onOpenCreateProject}
               title="สร้างโปรเจคใหม่"
               aria-label="สร้างโปรเจคใหม่"
-              className="rounded-lg p-2 text-indigo-600 transition hover:bg-indigo-100"
+              className="project-add rounded-lg p-2 text-indigo-600 transition hover:bg-indigo-100"
             >
               <Plus className="h-4 w-4" />
             </button>
@@ -67,14 +69,11 @@ export function ContextualSubPanel({
               to="/projects"
               aria-current={location.pathname === '/projects' ? 'page' : undefined}
               onClick={onNavigate}
-              className={`flex items-center gap-2 rounded-lg px-3 py-2.5 text-[13px] font-semibold transition ${
-                location.pathname === '/projects'
-                  ? 'bg-indigo-50 text-indigo-800'
-                  : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
-              }`}
+              className="project-overview"
             >
-              <FolderOpen className="h-4 w-4 shrink-0" />
-              <span>โปรเจคทั้งหมด ({visibleProjects.length})</span>
+              <LayoutGrid size={17} aria-hidden />
+              <span>โปรเจคทั้งหมด</span>
+              <span className="project-count">{visibleProjects.filter((p) => !p.archived).length}</span>
             </Link>
 
             <ProjectTree close={onNavigate} />
