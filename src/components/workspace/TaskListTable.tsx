@@ -1,11 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ListChecks, Search, Trash2, X } from 'lucide-react';
-import {
-  calculateDaysBetween,
-  formatThaiDateShort,
-  getTodayStr,
-  isTaskOverdue,
-} from '../../domain/dates';
+import { Layers, Search, Trash2, X } from 'lucide-react';
+import { calculateDaysBetween, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../../domain/dates';
 import { canDeleteTask } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
@@ -45,9 +40,7 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
       group.push(task);
       groups.set(key, group);
     });
-    return Array.from(groups.values()).flatMap((group) =>
-      group.map((task, index) => ({ task, first: index === 0, count: group.length })),
-    );
+    return Array.from(groups.entries());
   }, [filteredTasks]);
 
   if (!currentUser) return null;
@@ -60,16 +53,14 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
   };
 
   return (
-    <div className="surface overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <span aria-hidden="true" className="icon-chip bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30"><ListChecks className="h-5 w-5" /></span>
-          <div>
-            <h3 className="text-base font-bold tracking-tight text-slate-800">รายการงาน</h3>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              แสดง {filteredTasks.length} จาก {tasks.length} งาน
-            </p>
-          </div>
+    <div className="workspace-list surface overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold">รายการงาน</h3>
+          <span className="text-[13px] text-slate-500" role="status">
+            {searchQuery.trim() && `แสดง ${filteredTasks.length} จาก `}
+            {tasks.length} งาน
+          </span>
         </div>
         <div className="relative w-full sm:w-80">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -93,120 +84,111 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
           )}
         </div>
       </div>
-      <div className="scroll-edges overflow-x-auto">
-        <table className="project-task-list w-full text-left text-xs">
-          <thead className="border-b border-slate-200/80 bg-slate-50/80 text-xs font-semibold text-slate-500">
+      <table className="project-task-list w-full text-left" aria-label="รายการงาน">
+        <thead>
+          <tr>
+            <th scope="col">ชื่องาน</th>
+            <th scope="col">ผู้รับผิดชอบ</th>
+            <th scope="col">ช่วงเวลา</th>
+            <th scope="col">ความสำคัญ</th>
+            <th scope="col">สถานะ</th>
+            <th scope="col">
+              <span className="sr-only">การจัดการ</span>
+            </th>
+          </tr>
+        </thead>
+        {filteredTasks.length === 0 && (
+          <tbody>
             <tr>
-              <th className="whitespace-nowrap px-4 py-3">Module</th>
-              <th className="whitespace-nowrap px-4 py-3">Task</th>
-              <th className="whitespace-nowrap px-4 py-3">Feature</th>
-              <th className="whitespace-nowrap px-4 py-3">ผู้รับผิดชอบ</th>
-              <th className="whitespace-nowrap px-4 py-3">วันเริ่มต้น - กำหนดส่ง</th>
-              <th className="whitespace-nowrap px-4 py-3">ระยะเวลา</th>
-              <th className="whitespace-nowrap px-4 py-3">ความสำคัญ</th>
-              <th className="whitespace-nowrap px-4 py-3">สถานะ</th>
-              <th className="whitespace-nowrap px-4 py-3 text-right">การจัดการ</th>
+              <td colSpan={6} className="text-center text-sm text-slate-500">
+                {tasks.length === 0
+                  ? 'ยังไม่มีงานในโปรเจกต์นี้'
+                  : `ไม่พบงานที่ตรงกับ “${searchQuery.trim()}”`}
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {filteredTasks.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="px-4 py-14 text-center text-sm text-slate-400">
-                  {tasks.length === 0 ? 'ยังไม่มีงานในโปรเจคนี้' : `ไม่พบงานที่ตรงกับ “${searchQuery.trim()}”`}
-                </td>
-              </tr>
-            ) : (
-              groupedTasks.map(({ task, first, count }) => {
-                const assignee = users.find((u) => u.id === task.assigneeId);
-                const milestone = visibleMilestones.find(
-                  (item) => item.id === task.milestoneId && item.projectId === task.projectId,
-                );
-                const totalDays = calculateDaysBetween(task.startDate, task.dueDate);
-                const overdue = isTaskOverdue(task, todayStr);
-                const deletable = canDeleteTask(currentUser, task, project);
-
-                return (
-                  <tr
-                    key={task.id}
-                    onClick={() => onTaskClick(task.id)}
-                    className="cursor-pointer transition-colors hover:bg-indigo-50 focus-within:bg-indigo-50"
-                  >
-                    {first && <td
-                      rowSpan={count}
-                      className="border-r border-slate-100 bg-slate-50/40 px-4 py-3 align-top font-semibold text-slate-800"
-                    >
-                      <span>{task.module?.trim() || 'ไม่ได้ระบุ Module'}</span>
-                      <span className="mt-1.5 inline-block rounded-full bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500 ring-1 ring-slate-200">{count} งาน</span>
-                    </td>}
-                    <td className="px-4 py-3.5 font-semibold text-slate-800">
-                      <div className="flex items-center gap-2">
-                        <button className="min-w-0 text-left hover:underline">{task.title}</button>
-                        {overdue && (
-                          <span className="shrink-0 rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 ring-1 ring-rose-200">
-                            เลยกำหนด
-                          </span>
-                        )}
-                      </div>
-                      {milestone && (
-                        <span className="mt-1 inline-flex rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                          Milestone: {milestone.title}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {task.feature?.trim() ? (
-                        <span className="text-slate-600">
-                          {task.feature.trim()}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">ไม่ได้ระบุ</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <AvatarCircle
-                          avatar={assignee?.avatar ?? '?'}
-                          color={assignee?.color}
-                          size="sm"
-                        />
-                        <span className="font-medium text-slate-700">{assignee?.name ?? '-'}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {formatThaiDateShort(task.startDate)} - {formatThaiDateShort(task.dueDate)}
-                    </td>
-                    <td className="px-4 py-3 font-mono font-medium text-slate-700">
-                      {totalDays} วัน
-                    </td>
-                    <td className="px-4 py-3">
-                      <PriorityBadge priority={task.priority} />
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={task.status} />
-                    </td>
-                    <td
-                      className="px-4 py-3 text-right"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {deletable && (
-                        <button
-                          type="button"
-                          title="ลบงาน"
-                          aria-label={`ลบงาน ${task.title}`}
-                          onClick={() => setDeletingTask(task)}
-                          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 hover:shadow-sm"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
           </tbody>
-        </table>
-      </div>
+        )}
+        {groupedTasks.map(([key, group]) => (
+          <tbody key={key}>
+            {(key || groupedTasks.length > 1) && (
+              <tr>
+                <th scope="rowgroup" colSpan={6}>
+                  <div className="flex items-center gap-2">
+                    <Layers size={15} className="shrink-0" />
+                    {group[0].module?.trim() || 'ไม่ได้ระบุ Module'}
+                    <span className="shrink-0 text-xs font-normal">{group.length} งาน</span>
+                  </div>
+                </th>
+              </tr>
+            )}
+            {group.map((task) => {
+              const assignee = users.find((u) => u.id === task.assigneeId);
+              const milestone = visibleMilestones.find(
+                (item) => item.id === task.milestoneId && item.projectId === task.projectId,
+              );
+              const totalDays = calculateDaysBetween(task.startDate, task.dueDate);
+              const overdue = isTaskOverdue(task, todayStr);
+              const deletable = canDeleteTask(currentUser, task, project);
+
+              return (
+                <tr
+                  key={task.id}
+                  onClick={() => onTaskClick(task.id)}
+                  className="cursor-pointer transition-colors hover:bg-indigo-50 focus-within:bg-indigo-50"
+                >
+                  <td className="task-list-title">
+                    <button type="button" className="text-left text-sm font-semibold hover:underline">
+                      {task.title}
+                    </button>
+                    {task.feature?.trim() && task.feature.trim() !== task.title.trim() && (
+                      <p className="mt-1 text-xs text-slate-500">{task.feature.trim()}</p>
+                    )}
+                    {milestone && (
+                      <span className="mt-1 inline-flex rounded-full border border-indigo-100 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                        Milestone: {milestone.title}
+                      </span>
+                    )}
+                  </td>
+                  <td className="task-list-owner">
+                    <div className="flex items-center gap-2">
+                      <AvatarCircle avatar={assignee?.avatar ?? '?'} color={assignee?.color} size="sm" />
+                      <span className="font-medium text-slate-700">{assignee?.name ?? 'ยังไม่มอบหมาย'}</span>
+                    </div>
+                  </td>
+                  <td className="task-list-dates">
+                    <div>
+                      {formatThaiDateShort(task.startDate)} – {formatThaiDateShort(task.dueDate)}
+                    </div>
+                    <div className="text-slate-500">
+                      {totalDays} วัน
+                      {overdue && <span className="ml-2 font-medium text-rose-700">เลยกำหนด</span>}
+                    </div>
+                  </td>
+                  <td className="task-list-priority">
+                    <PriorityBadge priority={task.priority} />
+                  </td>
+                  <td className="task-list-state">
+                    <StatusBadge status={task.status} />
+                  </td>
+                  <td className="task-list-action text-right" onClick={(e) => e.stopPropagation()}>
+                    {deletable && (
+                      <button
+                        type="button"
+                        title="ลบงาน"
+                        aria-label={`ลบงาน ${task.title}`}
+                        onClick={() => setDeletingTask(task)}
+                        className="rounded-lg p-2.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 hover:shadow-sm"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
+      </table>
 
       <Modal
         isOpen={Boolean(deletingTask)}
@@ -218,16 +200,10 @@ export function TaskListTable({ project, tasks, onTaskClick }: TaskListTableProp
           <p className="text-slate-600">
             คุณต้องการลบงาน <strong className="text-slate-900">{deletingTask?.title}</strong>{' '}
             พร้อมความคิดเห็นทั้งหมดอย่างถาวรใช่หรือไม่?
-            {deletingTask?.milestoneId && (
-              <span> Milestone ที่เชื่อมอยู่จะถูกลบไปพร้อมกัน</span>
-            )}
+            {deletingTask?.milestoneId && <span> Milestone ที่เชื่อมอยู่จะถูกลบไปพร้อมกัน</span>}
           </p>
           <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setDeletingTask(null)}
-              className="btn-secondary text-xs"
-            >
+            <button type="button" onClick={() => setDeletingTask(null)} className="btn-secondary text-xs">
               ยกเลิก
             </button>
             <button

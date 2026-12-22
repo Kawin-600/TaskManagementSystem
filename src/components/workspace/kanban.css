@@ -24,39 +24,127 @@
   border-color: #a5b4fc;
 }
 
-.kanban-views select {
-  background: transparent;
-  cursor: pointer;
-  min-height: 2rem;
-}
-
-.kanban-filters,
-.kanban-filters label,
-.kanban-filters select {
+/* The whole control opens the picker, including its icon and arrow. */
+.kanban-views label {
+  position: relative;
   min-width: 0;
+  padding: 0;
 }
-.kanban-filters select {
-  max-width: 10rem;
+.kanban-views label > svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+.kanban-views label::after {
+  content: '';
+  position: absolute;
+  right: 12px;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  pointer-events: none;
+  opacity: .75;
+}
+.kanban-views label select {
+  appearance: none;
+  align-items: center;
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 29px 0 32px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  outline: none;
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.kanban-filters svg {
-  flex-shrink: 0;
-}
-.kanban-filters label:focus-within {
+.kanban-views label[data-active='true'],
+.kanban-views label:focus-within {
+  color: var(--accent);
   border-color: var(--accent);
+  background: var(--tint);
+}
+.kanban-views label:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.kanban-filters { min-width: 0; }
+.kanban-filters select { width: 148px; }
+.kanban-priority select { width: 118px; }
+.kanban-views option { color: var(--ink); background: var(--paper); }
+
+/* Keep native keyboard navigation and the system picker on older browsers. */
+@supports (appearance: base-select) {
+  .kanban-views label select, .kanban-views select::picker(select) {
+    appearance: base-select;
+  }
+  .kanban-views label:has(select:open)::after {
+    transform: translateY(2px) rotate(225deg);
+  }
+  .kanban-views select::picker-icon { display: none; }
+  .kanban-views select::picker(select) {
+    min-width: max(anchor-size(width), 186px);
+    max-width: min(320px, 95vw);
+    max-height: min(320px, 45dvh);
+    margin-block: 6px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 10px 28px rgb(15 23 42 / 14%), 0 2px 6px rgb(15 23 42 / 6%);
+    font: inherit;
+    line-height: 1.5;
+  }
+  .kanban-views option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 7px 11px;
+    border-radius: 7px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .kanban-views option:checked {
+    background: var(--tint);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .kanban-views option:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+    outline-offset: -2px;
+  }
+  .kanban-views option::checkmark {
+    order: 1;
+    margin-left: auto;
+    color: var(--accent);
+  }
+  .kanban-priority option::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--priority-dot, var(--accent));
+  }
+  .kanban-priority option[value='urgent'] { --priority-dot: #f43f5e; }
+  .kanban-priority option[value='high'] { --priority-dot: #f59e0b; }
+  .kanban-priority option[value='medium'] { --priority-dot: #3b82f6; }
+  .kanban-priority option[value='low'] { --priority-dot: #94a3b8; }
 }
 @media (max-width: 767px) {
-  .kanban-filters {
-    width: 100%;
-  }
-  .kanban-filters label {
-    flex: 1;
-    min-height: 40px;
-  }
-  .kanban-filters select {
-    width: 100%;
-    max-width: none;
-  }
+  .kanban-filters { width: 100%; }
+  .kanban-filters label { flex: 1; }
+  .kanban-views label select { min-height: 40px; }
+  .kanban-options .kanban-views label { flex: 1 1 125px; }
+  .kanban-options .kanban-views select { width: 100%; }
+  .kanban-filters select { width: 100%; }
+  .kanban-views option { min-height: 44px; }
 }
 
 .kanban-options > label {
@@ -230,5 +318,5 @@
 }
 
 @media (min-width: 768px) and (max-width: 1535px) {
-  .kanban-tools > button, .kanban-views label { padding-inline: 7px; }
+  .kanban-tools > button { padding-inline: 7px; }
 }

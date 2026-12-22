@@ -33,11 +33,19 @@ function wrap(repo: LocalStorageRepository, auth: LocalAuthService, ui: JSX.Elem
 describe('Center Modals Suite', () => {
   it('keeps hidden task fields intact when saving edits in the panel', async () => {
     const { repo, auth } = await setupUser('u2');
-    const hidden = { dependsOn: ['t101'], customFields: [{ name: 'ทีม', value: 'A' }], estimate: 5 };
+    const hidden = {
+      checklist: [{ id: 'sub1', title: 'ตรวจรูปแบบ', done: false }],
+      dependsOn: ['t101'],
+      customFields: [{ name: 'ทีม', value: 'A' }],
+      estimate: 5,
+    };
     await repo.updateTask('t102', hidden);
     const onClose = vi.fn();
     wrap(repo, auth, <TaskDetailModal taskId="t102" onClose={onClose} />);
     const title = await screen.findByLabelText(/ชื่องาน/);
+    expect(screen.queryByText('งานย่อย')).toBeNull();
+    expect(screen.queryByText('ตรวจรูปแบบ')).toBeNull();
+    expect(screen.queryByLabelText('เพิ่มงานย่อย')).toBeNull();
     expect(screen.queryByText('งานที่เกี่ยวข้องและข้อมูลเพิ่มเติม')).toBeNull();
     expect(screen.queryByLabelText('เพิ่มงานที่ต้องทำก่อน')).toBeNull();
     expect(screen.queryByLabelText('ชื่อช่อง')).toBeNull();
@@ -110,7 +118,7 @@ describe('Center Modals Suite', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('opens a resizable task panel with checklist, fullscreen, and the submission flow', async () => {
+  it('opens a resizable task panel with activity, fullscreen, and the submission flow', async () => {
     const {repo,auth}=await setupUser('u3');
     wrap(repo,auth,<TaskDetailModal taskId="t103" onClose={vi.fn()}/>);
     const resize=await screen.findByRole('separator',{name:'ปรับความกว้างรายละเอียดงาน'});
@@ -118,8 +126,8 @@ describe('Center Modals Suite', () => {
     await userEvent.keyboard('{ArrowLeft}');
     expect(Number(resize.getAttribute('aria-valuenow'))).toBeGreaterThan(560);
     await userEvent.click(screen.getByRole('button',{name:'เต็มหน้าจอ'}));
-    await userEvent.type(screen.getByLabelText('เพิ่มงานย่อย'),'ตรวจรูปแบบ{Enter}');
-    expect(await screen.findByText('ตรวจรูปแบบ')).toBeVisible();
+    expect(screen.queryByLabelText('เพิ่มงานย่อย')).toBeNull();
+    expect(screen.getByText(/กิจกรรมและความคิดเห็น/)).toBeVisible();
     await userEvent.click(screen.getByRole('button',{name:'ส่งผลงาน'}));
     expect(await screen.findByLabelText('รายละเอียดผลงาน')).toBeVisible();
   });

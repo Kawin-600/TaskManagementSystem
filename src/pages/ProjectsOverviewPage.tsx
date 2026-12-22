@@ -1,6 +1,20 @@
-import { useState } from 'react';
+import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Star, Download, FileSpreadsheet, FolderOpen, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import {
+  Plus,
+  Star,
+  Download,
+  FileSpreadsheet,
+  FolderOpen,
+  Pencil,
+  Trash2,
+  LayoutGrid,
+  Table2,
+  ListTodo,
+  Clock3,
+  CircleAlert,
+  CircleCheck,
+} from 'lucide-react';
 import { canCreateProject, canManageProject } from '../domain/rbac';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -11,9 +25,14 @@ import { Modal } from '../components/ui/Modal';
 import { ExcelProjectImportModal } from '../components/modals/ExcelProjectImportModal';
 import { exportProjectsToExcel } from '../services/excelProjectExport';
 import { usePreference } from '../state/usePreference';
-import './inbox.css';
-import { getTodayStr, formatThaiDateShort, isTaskOverdue } from '../domain/dates';
+import './projects-overview.css';
+import { getTodayStr, isTaskOverdue } from '../domain/dates';
 import { useToast } from '../state/ToastContext';
+
+const views = [
+  { label: 'กริด', Icon: LayoutGrid },
+  { label: 'ตาราง', Icon: Table2 },
+];
 
 interface ProjectsOverviewPageProps {
   onOpenCreateProject: () => void;
@@ -23,12 +42,13 @@ interface ProjectsOverviewPageProps {
 export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }: ProjectsOverviewPageProps) {
   const { currentUser } = useAuth();
   const navigate = useNavigate();
-  const [layout, setLayout] = usePreference('projects.layout', 'กริด');
+  const [savedLayout, setLayout] = usePreference('projects.layout', 'กริด');
+  const layout = savedLayout === 'ตาราง' ? 'ตาราง' : 'กริด';
   const [pins, setPins] = usePreference<string[]>('favorites', []);
-  const [menu, setMenu] = useState('');
-  const { visibleProjects, visibleTasks, users, deleteProject, isLoading, visibleMilestones } = useWorkspace();
+  const { visibleProjects, visibleTasks, users, deleteProject, isLoading } = useWorkspace();
   const { showToast } = useToast();
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -41,9 +61,13 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
   );
 
   const handleConfirmDelete = async () => {
-    if (!deletingProject) return;
-    await deleteProject(deletingProject.id);
-    setDeletingProject(null);
+    if (!deletingProject || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      if (await deleteProject(deletingProject.id)) setDeletingProject(null);
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleExport = async () => {
@@ -67,48 +91,213 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
     }
   };
 
+  const grid = layout === 'กริด';
+  const items = displayedProjects.map((p) => {
+    const tasks = visibleTasks.filter((task) => task.projectId === p.id);
+    const pending = tasks.filter((task) => task.status !== 'completed');
+    const completed = tasks.length - pending.length;
+    const late = pending.filter((task) => isTaskOverdue(task, today)).length;
+    const review = pending.filter((task) => task.status === 'review').length;
+    const pct = tasks.length ? Math.round((completed * 100) / tasks.length) : 0;
+    const members = users.filter((user) => p.memberIds.includes(user.id));
+    const lead = users.find((user) => user.id === p.supervisorId);
+    const pin = pins.includes(p.id);
+    const manageable = canManageProject(currentUser, p);
+    const url = '/projects/' + p.id;
+    const openProject = (event: MouseEvent<HTMLElement>) => {
+      if (!(event.target as Element).closest('a, button')) navigate(url);
+    };
+    const identity = (
+      <Link to={url} className="project-identity">
+        <span className="project-folder" style={{ color: p.color }}>
+          <FolderOpen size={grid ? 26 : 20} aria-hidden />
+        </span>
+        <span>{p.name}</span>
+      </Link>
+    );
+    const progress = (
+      <div className="project-progress">
+        <div>
+          <span>{tasks.length ? `เสร็จแล้ว ${completed} จาก ${tasks.length} งาน` : 'ยังไม่มีงาน'}</span>
+          <strong>{pct}%</strong>
+        </div>
+        <progress aria-label={`ความคืบหน้า ${p.name}`} style={{ color: p.color }} value={pct} max={100} />
+      </div>
+    );
+    const workload = (
+      <div className="project-workload">
+        {pending.length > 0 && <span>คงเหลือ {pending.length} งาน</span>}
+        {review > 0 && (
+          <span className="project-review">
+            <Clock3 size={14} aria-hidden />
+            รอตรวจ {review}
+          </span>
+        )}
+        {late > 0 && (
+          <span className="project-late">
+            <CircleAlert size={14} aria-hidden />
+            เลยกำหนด {late}
+          </span>
+        )}
+        {!pending.length &&
+          (tasks.length ? (
+            <span className="project-done">
+              <CircleCheck size={14} aria-hidden />
+              เสร็จครบทุกงาน
+            </span>
+          ) : (
+            <span>ยังไม่เริ่ม</span>
+          ))}
+      </div>
+    );
+    const team = (
+      <div className="project-team">
+        <span>
+          หัวหน้า <b>{lead?.name ?? '—'}</b>
+        </span>
+        <span>
+          <AvatarGroup members={members} limit={3} />
+          {members.length} คน
+        </span>
+      </div>
+    );
+    const pinButton = (
+      <button
+        type="button"
+        className="project-pin"
+        title={pin ? 'เลิกปักหมุด' : 'ปักหมุด'}
+        aria-label={'ปักหมุด ' + p.name}
+        aria-pressed={pin}
+        onClick={() => setPins(pin ? pins.filter((id) => id !== p.id) : [p.id, ...pins])}
+      >
+        <Star size={18} fill={pin ? 'currentColor' : 'none'} aria-hidden />
+      </button>
+    );
+    const management = manageable && (
+      <>
+        <button
+          type="button"
+          title="แก้ไขโปรเจค"
+          aria-label={'แก้ไขโปรเจค ' + p.name}
+          onClick={() => onOpenEditProject(p)}
+        >
+          <Pencil size={16} aria-hidden />
+          {grid && 'แก้ไข'}
+        </button>
+        <button
+          type="button"
+          title="ลบโปรเจค"
+          aria-label={'ลบโปรเจค ' + p.name}
+          className="project-delete"
+          onClick={() => setDeletingProject(p)}
+        >
+          <Trash2 size={16} aria-hidden />
+          {grid && 'ลบ'}
+        </button>
+      </>
+    );
+
+    if (grid) {
+      return (
+        <article
+          key={p.id}
+          className="project-card surface"
+          onClick={openProject}
+          style={{ '--project-color': p.color } as CSSProperties}
+        >
+          <div className="project-card-head">
+            <div className="project-card-title">
+              {identity}
+              {pinButton}
+            </div>
+            {p.description && <p className="line-clamp-2">{p.description}</p>}
+          </div>
+          <div className="project-card-body">
+            {progress}
+            <dl className="project-stats">
+              <div>
+                <dt>
+                  <ListTodo size={16} aria-hidden />
+                  คงเหลือ
+                </dt>
+                <dd>{pending.length}</dd>
+              </div>
+              <div className={review ? 'project-review' : undefined}>
+                <dt>
+                  <Clock3 size={16} aria-hidden />
+                  รอตรวจ
+                </dt>
+                <dd>{review}</dd>
+              </div>
+              <div className={late ? 'project-late' : undefined}>
+                <dt>
+                  <CircleAlert size={16} aria-hidden />
+                  เลยกำหนด
+                </dt>
+                <dd>{late}</dd>
+              </div>
+            </dl>
+          </div>
+          <div className="project-card-footer">
+            {team}
+            {manageable && <div className="project-actions">{management}</div>}
+          </div>
+        </article>
+      );
+    }
+
+    return (
+      <tr key={p.id} onClick={openProject}>
+        <th scope="row">{identity}</th>
+        <td>{progress}</td>
+        <td>{workload}</td>
+        <td>{team}</td>
+        <td>
+          <div className="project-actions">
+            {pinButton}
+            {management}
+          </div>
+        </td>
+      </tr>
+    );
+  });
+
   return (
-    <div className="portfolio space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="view-tabs">
-          {['กริด', 'ตาราง', 'พอร์ตโฟลิโอ'].map((v) => (
+    <div className="project-overview-page">
+      <div className="projects-toolbar">
+        <div className="view-tabs" role="group" aria-label="มุมมองโปรเจค">
+          {views.map(({ label, Icon }) => (
             <button
-              key={v}
-              className={'view-tab ' + (layout === v ? 'view-tab-active' : 'view-tab-idle')}
-              aria-pressed={layout === v}
-              onClick={() => setLayout(v)}
+              type="button"
+              key={label}
+              className={'view-tab ' + (layout === label ? 'view-tab-active' : 'view-tab-idle')}
+              aria-pressed={layout === label}
+              onClick={() => setLayout(label)}
             >
-              {v}
+              <Icon size={16} aria-hidden />
+              {label}
             </button>
           ))}
         </div>
         {canCreateProject(currentUser) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <details className="relative">
-              <summary className="btn-secondary">เพิ่มเติม</summary>
-              <div className="absolute left-0 top-11 z-10 grid min-w-44 gap-2 rounded-xl border bg-white p-2 shadow-lg">
-                <button
-                  type="button"
-                  onClick={handleExport}
-                  disabled={visibleProjects.length === 0 || isExporting}
-                  className="btn-secondary px-3 text-[13px]"
-                >
-                  {isExporting ? <Spinner /> : <Download className="h-4 w-4" />}
-                  <span>{isExporting ? 'กำลังส่งออก...' : 'ส่งออก Excel'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsImportOpen(true)}
-                  className="btn-secondary px-3 text-[13px]"
-                >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  <span>นำเข้า Excel</span>
-                </button>
-              </div>
-            </details>
-            <button type="button" onClick={onOpenCreateProject} className="btn-primary text-[13px]">
-              <Plus className="h-4 w-4" />
-              <span>สร้างโปรเจคใหม่</span>
+          <div className="projects-tools">
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={!visibleProjects.length || isExporting}
+              aria-busy={isExporting}
+              className="btn-secondary"
+            >
+              {isExporting ? <Spinner /> : <Download size={16} aria-hidden />}
+              {isExporting ? 'กำลังส่งออก…' : 'ส่งออก Excel'}
+            </button>
+            <button type="button" onClick={() => setIsImportOpen(true)} className="btn-secondary">
+              <FileSpreadsheet size={16} aria-hidden />
+              นำเข้า Excel
+            </button>
+            <button type="button" onClick={onOpenCreateProject} className="btn-primary">
+              <Plus size={17} aria-hidden />
+              สร้างโปรเจคใหม่
             </button>
           </div>
         )}
@@ -128,10 +317,6 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
                   <Plus className="h-4 w-4" />
                   <span>สร้างโปรเจคแรก</span>
                 </button>
-                <button type="button" onClick={() => setIsImportOpen(true)} className="btn-secondary text-xs">
-                  <FileSpreadsheet className="h-4 w-4" />
-                  <span>นำเข้า Excel</span>
-                </button>
               </div>
             </>
           ) : (
@@ -144,168 +329,57 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
             </>
           )}
         </div>
+      ) : grid ? (
+        <div className="projects-grid">{items}</div>
       ) : (
-        <div
-          className={
-            layout === 'กริด' ? 'grid gap-4 md:grid-cols-2 xl:grid-cols-3' : 'surface overflow-x-auto'
-          }
-        >
-          {layout !== 'กริด' && (
-            <div className="flex min-w-[700px] justify-between border-b p-3 text-xs font-semibold text-slate-500">
-              <span>โปรเจกต์และความคืบหน้า</span>
-              <span>{layout === 'พอร์ตโฟลิโอ' ? 'กำหนดส่งถัดไป' : 'ภาระงาน'}</span>
-              <span>ทีมและการจัดการ</span>
-            </div>
-          )}
-          {displayedProjects.map((p) => {
-            const tasks = visibleTasks.filter((t) => t.projectId === p.id);
-            const pending = tasks
-              .filter((t) => t.status !== 'completed')
-              .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-            const late = pending.filter((t) => isTaskOverdue(t, today)).length;
-            const review = tasks.filter((t) => t.status === 'review').length;
-            const pct = tasks.length ? Math.round(((tasks.length - pending.length) * 100) / tasks.length) : 0;
-            const milestones = visibleMilestones
-              .filter((m) => m.projectId === p.id && m.progress < 100)
-              .sort((a, b) => a.endDate.localeCompare(b.endDate));
-            const members = users.filter((u) => p.memberIds.includes(u.id));
-            const pin = pins.includes(p.id);
-            const grid = layout === 'กริด';
-            const manageable = canManageProject(currentUser, p);
-            const url = '/projects/' + p.id;
-            const planned = tasks.filter((t) => t.dueDate <= today).length;
-            return (
-              <article
-                key={p.id}
-                onClick={(e) => {
-                  if (!(e.target as Element).closest('a,button')) navigate(url);
-                }}
-                onContextMenu={(e) => {
-                  if (manageable) {
-                    e.preventDefault();
-                    setMenu(p.id);
-                  }
-                }}
-                className={
-                  'group cursor-pointer gap-4 p-4 hover:bg-slate-50 ' +
-                  (grid
-                    ? 'project-card surface flex flex-col max-sm:gap-3'
-                    : 'grid min-w-[700px] grid-cols-[2fr_2fr_1fr_auto] items-center border-b')
-                }
-              >
-                <div className="min-w-0">
-                  <Link to={url} className="flex items-center gap-2 break-words font-semibold">
-                    <span className="relative grid h-9 w-9 shrink-0 place-items-center" style={{ color: p.color }}>
-                      <span className="absolute inset-0 rounded-xl bg-current opacity-10" />
-                      <FolderOpen size={20} aria-hidden />
-                    </span>
-                    <span className="min-w-0">{p.name}</span>
-                  </Link>
-                  {grid && (
-                    <p className="mt-2 line-clamp-2 min-h-10 text-sm text-slate-500 max-sm:hidden">{p.description}</p>
-                  )}
-                  <div className="mt-3 flex items-center gap-3 text-sm font-semibold tabular-nums">
-                    <progress className="h-1.5 min-w-0 flex-1" aria-label={`ความคืบหน้า ${p.name}`} style={{ color: p.color }} value={pct} max={100} />
-                    {pct}%
-                  </div>
-                </div>
-                <div className="space-y-1 text-[13px]">
-                  <p>
-                    {tasks.length ? `เสร็จแล้ว ${tasks.length - pending.length} จาก ${tasks.length} งาน` : 'ยังไม่มีงาน'} {review > 0 && ' · รอตรวจ ' + review}{' '}
-                    {late > 0 && <strong className="text-rose-700"> · เลยกำหนด {late}</strong>}
-                  </p>
-                  {layout === 'พอร์ตโฟลิโอ' && (
-                    <>
-                      <p>
-                        {late ? 'เสี่ยงล่าช้า' : 'ไม่มีงานล่าช้า'} · กำหนดส่ง{' '}
-                        {formatThaiDateShort(pending[0]?.dueDate ?? '')}
-                      </p>
-                      <p>
-                        ตามแผน {planned} · เสร็จจริง {tasks.length - pending.length} งาน
-                      </p>
-                      {milestones[0] && (
-                        <p>
-                          จุดหมายถัดไป {milestones[0].title} · {formatThaiDateShort(milestones[0].endDate)}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-                <div className={grid ? 'mt-auto flex items-center gap-2 border-t pt-3' : 'contents'}>
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <AvatarGroup members={members} />
-                  <span>
-                    {members.length} คน · หัวหน้า {users.find((u) => u.id === p.supervisorId)?.name ?? '—'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-end gap-1">
-                  <button
-                    className={`rounded-lg p-2 hover:bg-indigo-50 ${pin ? 'text-amber-600' : 'text-slate-500'}`}
-                    aria-label={'ปักหมุด ' + p.name}
-                    aria-pressed={pin}
-                    onClick={() => setPins(pin ? pins.filter((id) => id !== p.id) : [p.id, ...pins])}
-                  >
-                    <Star size={17} fill={pin ? 'currentColor' : 'none'} />
-                  </button>
-                  {manageable && (
-                    <button
-                      aria-label={'จัดการ ' + p.name}
-                      aria-expanded={menu === p.id}
-                      className="rounded-lg border p-2 hover:bg-indigo-50"
-                      onClick={() => setMenu(menu === p.id ? '' : p.id)}
-                    >
-                      <MoreHorizontal size={17} aria-hidden />
-                    </button>
-                  )}
-                </div>
-                </div>
-                {manageable && menu === p.id && (
-                  <div className="col-span-full flex flex-wrap justify-end gap-2 border-t pt-2 text-[13px] font-medium">
-                    <button
-                      title="แก้ไขโปรเจค"
-                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-indigo-700 hover:bg-indigo-50"
-                      onClick={() => onOpenEditProject(p)}
-                    >
-                      <Pencil size={16} aria-hidden />
-                      แก้ไข
-                    </button>
-                    <button
-                      title="ลบโปรเจค"
-                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-rose-700 hover:bg-rose-500/10"
-                      onClick={() => setDeletingProject(p)}
-                    >
-                      <Trash2 size={16} aria-hidden />
-                      ลบโปรเจกต์
-                    </button>
-                  </div>
-                )}
-              </article>
-            );
-          })}
+        <div className="projects-table surface">
+          <table aria-label="ตารางโปรเจค">
+            <thead>
+              <tr>
+                <th scope="col">โปรเจค</th>
+                <th scope="col">ความคืบหน้า</th>
+                <th scope="col">ภาระงาน</th>
+                <th scope="col">ทีม</th>
+                <th scope="col">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>{items}</tbody>
+          </table>
         </div>
       )}
 
       <Modal
         isOpen={Boolean(deletingProject)}
-        onClose={() => setDeletingProject(null)}
+        onClose={() => {
+          if (!isDeleting) setDeletingProject(null);
+        }}
+        headerAccent="#dc2626"
         title="ยืนยันการลบโปรเจค"
         size="md"
       >
-        <div className="space-y-4 text-xs">
+        <div className="space-y-4 text-sm">
           <p className="text-slate-600">
             คุณแน่ใจหรือไม่ว่าต้องการลบโปรเจค{' '}
             <strong className="text-slate-900">{deletingProject?.name}</strong> พร้อมงานทั้งหมดภายในโปรเจคนี้?
           </p>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setDeletingProject(null)} className="btn-secondary text-xs">
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => setDeletingProject(null)}
+              className="btn-secondary"
+            >
               ยกเลิก
             </button>
             <button
               type="button"
               onClick={handleConfirmDelete}
-              className="rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 px-4 py-2 font-semibold text-white shadow-md shadow-rose-600/25 transition hover:from-rose-500 hover:to-pink-500"
+              disabled={isDeleting}
+              aria-busy={isDeleting}
+              className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
             >
-              ลบโปรเจค
+              <Trash2 size={16} aria-hidden />
+              {isDeleting ? 'กำลังลบ…' : 'ลบโปรเจค'}
             </button>
           </div>
         </div>

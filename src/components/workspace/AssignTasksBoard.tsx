@@ -64,7 +64,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
               {task.title}
             </h3>
           </div>
-          <PriorityBadge priority={task.priority} />
+
         </div>
 
         {task.feature?.trim() && task.feature.trim() !== task.title.trim() && <p className="break-words text-xs leading-relaxed text-slate-500">Feature: {task.feature}</p>}
@@ -73,13 +73,16 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
           <span
             className={`flex items-center gap-1 text-xs ${
-              overdue ? 'font-bold text-rose-600' : 'text-slate-400'
+              overdue ? 'font-bold text-rose-600' : 'text-slate-500'
             }`}
           >
             <Calendar className="h-3.5 w-3.5" />
             {formatThaiDateShort(task.startDate)} – {formatThaiDateShort(task.dueDate)}
           </span>
-          <StatusBadge status={task.status} />
+          <div className="flex w-full flex-wrap items-center justify-between gap-1">
+            <PriorityBadge priority={task.priority} />
+            <StatusBadge status={task.status} />
+          </div>
         </div>
         {draggable && (
           <select className="min-h-10 w-full text-sm md:hidden" aria-label={`มอบหมาย ${task.title}`}
@@ -94,7 +97,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
   };
 
   return (
-    <div data-drag-root={boardId} className="assignment-board flex flex-col items-stretch gap-4 overflow-x-auto pb-4 md:flex-row">
+    <div data-drag-root={boardId} className="assignment-board flex flex-col items-stretch gap-3 overflow-x-auto pb-4 md:flex-row">
       <select className="min-h-10 w-full md:hidden" aria-label="ดูงานตามผู้รับผิดชอบ"
         value={activeMember} onChange={e => setSelectedMember(e.target.value)}>
         <option value="">ยังไม่มอบหมาย ({unassignedTasks.length})</option>
@@ -113,7 +116,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
       <section data-active={activeMember === ''}
         data-testid="assign-column-unassigned"
         data-drop-id=""
-        className={`relative flex w-full md:min-h-[280px] md:w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
+        className={`relative flex w-full md:min-h-[280px] md:min-w-56 md:flex-1 flex-col overflow-hidden rounded-2xl border p-2.5 pt-4 transition ${
           dragOverMemberId === ''
             ? 'border-indigo-400 bg-indigo-50 shadow-glow'
             : 'border-dashed border-slate-300 bg-slate-50/80'
@@ -128,7 +131,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
         </div>
         <div className="flex flex-1 flex-col gap-2.5">
           {unassignedTasks.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 px-3 py-10 text-center text-xs text-slate-400">
+            <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 px-3 py-8 text-center text-[13px] text-slate-500">
               งานใหม่ที่ยังไม่มีผู้รับผิดชอบจะแสดงที่นี่
             </div>
           ) : (
@@ -147,11 +150,11 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
             data-active={activeMember === member.id}
             data-testid={`assign-column-${member.id}`}
             data-drop-id={member.id}
-            className={`relative flex w-full md:min-h-[280px] md:w-80 shrink-0 flex-col overflow-hidden rounded-2xl border p-3.5 pt-4 shadow-sm transition ${
+            className={`relative flex w-full md:min-h-[280px] md:min-w-56 md:flex-1 flex-col overflow-hidden rounded-2xl border p-2.5 pt-4 transition ${
               isOver ? 'border-indigo-400 bg-indigo-50 shadow-glow' : 'border-slate-200/70 bg-slate-100/70'
             }`}
           >
-            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 to-violet-500" />
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-[var(--project-color)]" />
             <div className="mb-3 flex items-center justify-between border-b border-slate-200/60 pb-3">
               <div className="flex min-w-0 items-center gap-2">
                 <AvatarCircle avatar={member.avatar} color={member.color} size="sm" />
@@ -164,7 +167,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
 
             <div className="flex flex-1 flex-col gap-2.5">
               {memberTasks.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 px-3 py-10 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-slate-300/70 bg-white/40 px-3 py-8 text-center text-[13px] text-slate-500">
                   ลากงานมามอบหมายให้ {member.name}
                 </div>
               ) : (

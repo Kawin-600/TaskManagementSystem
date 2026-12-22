@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ArrowDownWideNarrow, Columns3, Flag, Maximize2, Minimize2, Plus, Rows3, SlidersHorizontal, UserRound, Users } from 'lucide-react';
 import { addDays, getTodayStr } from '../../domain/dates';
 import { getAssignableMembers } from '../../domain/rbac';
@@ -20,6 +20,13 @@ interface ToolsProps {
   fullscreen: boolean;
   toggleFullscreen: () => void;
   onAdd?: () => void;
+}
+
+// Let the open picker handle Escape before the surrounding dialog or fullscreen board.
+function handlePickerKey(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key === 'Escape' && event.target instanceof HTMLOptionElement) {
+    event.stopPropagation();
+  }
 }
 
 export function KanbanTools({
@@ -49,9 +56,9 @@ export function KanbanTools({
     </select></label>
   </>;
   return <>
-    <div className="kanban-tools flex flex-wrap items-center gap-1.5 text-[13px] text-slate-700">
+    <div onKeyDown={handlePickerKey} className="kanban-tools flex flex-wrap items-center gap-1.5 text-[13px] text-slate-700">
       <div className="kanban-views kanban-filters flex gap-1.5" role="group" aria-label="ตัวกรองบอร์ด">
-        <label>
+        <label data-active={!!filters.assignee}>
           <Users size={15} />
           <select data-filter aria-label="กรองผู้รับผิดชอบ" value={filters.assignee}
             onChange={e => setFilters({ ...filters, assignee: e.target.value })}>
@@ -60,7 +67,7 @@ export function KanbanTools({
             {members.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
           </select>
         </label>
-        <label>
+        <label className="kanban-priority" data-active={!!filters.priority}>
           <Flag size={15} />
           <select aria-label="กรองความสำคัญ" value={filters.priority}
             onChange={e => setFilters({ ...filters, priority: e.target.value })}>
@@ -87,7 +94,7 @@ export function KanbanTools({
     </div>
     <Modal isOpen={settingsOpen} title="ตั้งค่าบอร์ด" size="md" onClose={() => setSettingsOpen(false)}>
       <div className="kanban-options space-y-4 text-sm text-slate-700">
-        <div className="kanban-views flex flex-wrap gap-2 md:hidden">{views}</div>
+        <div onKeyDown={handlePickerKey} className="kanban-views flex flex-wrap gap-2 md:hidden">{views}</div>
         <fieldset className="grid grid-cols-2 gap-3">
           <legend className="mb-2 font-semibold">คอลัมน์ที่แสดง</legend>
           {statuses.map(id => {

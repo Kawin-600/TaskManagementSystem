@@ -192,7 +192,7 @@ export function ExcelProjectImportModal({ isOpen, onClose }: ExcelProjectImportM
       isOpen={isOpen}
       onClose={onClose}
       title="นำเข้าโปรเจคจาก Excel หรือ Google Sheets"
-      subtitle="ประเภท = ชื่อโปรเจค, Module = Module, Task = งาน, เพิ่มเติม = รายละเอียดเพิ่มเติม"
+      subtitle="ใช้คอลัมน์ ประเภท สำหรับชื่อโปรเจค และ Task สำหรับชื่องาน ระบุ Module ให้แต่ละกลุ่มงาน เพราะระบบจะข้ามงานที่ไม่มี Module"
       size="lg"
     >
       <div className="space-y-4 text-xs">

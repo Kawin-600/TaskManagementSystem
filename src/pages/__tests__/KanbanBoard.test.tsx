@@ -76,6 +76,23 @@ it('drops into an empty lane cell without borrowing anchors from another status,
   await waitFor(async () => expect((await task())?.status).toBe('completed'));
 });
 
+it('keeps fullscreen and board settings open when Escape is handled by a picker', async () => {
+  await mountBoard();
+  fireEvent.click(screen.getByLabelText('บอร์ดเต็มจอ'));
+  const priority = screen.getByLabelText('กรองความสำคัญ');
+  fireEvent.keyDown(within(priority).getByRole('option', { name: 'สูง' }), { key: 'Escape' });
+  expect(screen.getByLabelText('ออกจากโหมดเต็มจอ')).toBeVisible();
+  fireEvent.keyDown(priority, { key: 'Escape' });
+  expect(screen.getByLabelText('บอร์ดเต็มจอ')).toBeVisible();
+
+  fireEvent.click(screen.getByLabelText('ตั้งค่าบอร์ด'));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.keyDown(within(dialog).getByRole('option', { name: 'มาตรฐาน' }), { key: 'Escape' });
+  expect(dialog).toBeVisible();
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('enforces the board limit before filtering and creates tasks directly in the selected status', async () => {
   const repo = await mountBoard();
   fireEvent.click(screen.getByLabelText('ตั้งค่าบอร์ด'));

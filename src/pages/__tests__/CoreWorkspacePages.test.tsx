@@ -224,8 +224,11 @@ describe('Core Workspace Pages', () => {
     );
 
     expect(await screen.findByText(/ปรับปรุงระบบ Mobile Banking 3.0/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button',{name:'พอร์ตโฟลิโอ'}));
-    expect(screen.getByText('กำหนดส่งถัดไป')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Excel/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'พอร์ตโฟลิโอ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /แก้ไขโปรเจค|ลบโปรเจค/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'ตาราง' }));
+    expect(screen.queryByRole('button', { name: /แก้ไขโปรเจค|ลบโปรเจค/ })).toBeNull();
     expect(screen.queryByText(/พัฒนาระบบ AI Chatbot บริการลูกค้า/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /สร้างโปรเจคใหม่/i })).not.toBeInTheDocument();
     expect(screen.queryByTitle(/ลบโปรเจค/)).not.toBeInTheDocument();
@@ -237,6 +240,18 @@ describe('Core Workspace Pages', () => {
       <ProjectsOverviewPage onOpenCreateProject={vi.fn()} onOpenEditProject={vi.fn()} />,
     );
     expect(await screen.findByRole('button', { name: /สร้างโปรเจคใหม่/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ส่งออก Excel' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'นำเข้า Excel' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'ตาราง' }));
+    const table = screen.getByRole('table', { name: 'ตารางโปรเจค' });
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(5);
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
+    expect(within(table).getByRole('button', { name: /แก้ไขโปรเจค .*Mobile Banking/ })).toBeVisible();
+    expect(within(table).getByRole('button', { name: /ลบโปรเจค .*Mobile Banking/ })).toBeVisible();
+    expect(within(table).getByRole('link', { name: /Mobile Banking/ })).toHaveAttribute('href', '/projects/p1');
+    expect(screen.getByRole('button', { name: 'ส่งออก Excel' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'นำเข้า Excel' }));
+    expect(await screen.findByText('นำเข้าโปรเจคจาก Excel หรือ Google Sheets')).toBeVisible();
   });
 
   it('keeps status dragging disabled for executives but allows assignment through the mobile tray', async () => {
@@ -322,6 +337,10 @@ describe('Core Workspace Pages', () => {
     );
 
     const completedCard = await screen.findByTestId('kanban-card-t101');
+    const tabs = within(screen.getByRole('group', { name: 'มุมมองโปรเจกต์' }));
+    expect(tabs.getByRole('button', { name: 'บอร์ด' })).toHaveAttribute('aria-pressed', 'true');
+    expect(tabs.queryByRole('button', { name: 'มอบหมายงาน' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ตั้งค่าโปรเจกต์' })).toBeNull();
     const inProgressCard = screen.getByTestId('kanban-card-t102');
     expect(completedCard).toHaveAttribute('data-movable', 'false');
     expect(inProgressCard).toHaveAttribute('data-movable', 'true');
@@ -376,10 +395,14 @@ describe('Core Workspace Pages', () => {
     );
 
     const approveBtn = await screen.findByRole('button', { name: /^อนุมัติ$/ });
+    const progress = screen.getByRole('progressbar', { name: 'ความคืบหน้าโปรเจกต์' });
+    expect(progress).toHaveAttribute('value', '20');
+    expect(screen.getByRole('button', { name: 'ตั้งค่าโปรเจกต์' })).toBeVisible();
     await user.click(approveBtn);
     await waitFor(async () => {
       const snap = await repo.loadAll();
       expect(snap.tasks.find((t) => t.id === 't104')?.status).toBe('completed');
+      expect(progress).toHaveAttribute('value', '40');
     });
   });
 

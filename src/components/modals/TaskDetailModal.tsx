@@ -230,13 +230,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
       ) : <span>กำหนดส่ง · ยังไม่ระบุ</span>}
     </div>
   );
-  const extras = (
-    <TaskExtras
-      key={task.id}
-      task={task}
-      editable={editable && task.status !== 'review'}
-    />
-  );
+  const extras = <TaskExtras key={task.id} task={task} />;
   const panel = { task, onNavigate, onClose, embedded };
   if (task.status === 'in_progress' && showSubmission) {
     const canSubmit =
