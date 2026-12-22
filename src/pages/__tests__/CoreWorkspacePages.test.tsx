@@ -270,7 +270,32 @@ describe('Core Workspace Pages', () => {
     ), true);
     expect(await screen.findByTestId('kanban-card-t103')).toHaveAttribute('data-movable', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'มอบหมายงาน' }));
-    const grip = screen.getByTestId('assign-card-t103').querySelector<HTMLElement>('[data-grip]')!;
+    const card = screen.getByTestId('assign-card-t103');
+    const selector = within(card).getByRole('combobox');
+    pointer('pointerdown', selector, selector, 0);
+    pointer('pointermove', selector, selector);
+    expect(document.querySelector('.kanban-drag-image')).toBeNull();
+    pointer('pointerup', selector, selector);
+
+    const description = within(card).getByText(/รองรับ Dashboard/);
+    pointer('pointerdown', description, description, 0);
+    pointer('pointermove', description, description);
+    const preview = document.querySelector<HTMLElement>('.kanban-drag-image')!;
+    expect(preview).toHaveClass('assignment-card');
+    expect(preview).toHaveTextContent('พัฒนาหน้าแรก Mobile Banking');
+    expect(preview).toHaveTextContent('รองรับ Dashboard');
+    expect(preview).toHaveTextContent('กำลังทำ');
+    expect(preview).toHaveTextContent('สูง');
+    expect(preview.querySelector('select')).toHaveValue('u3');
+    expect(preview).toHaveAttribute('aria-hidden', 'true');
+    expect(preview).not.toHaveAttribute('data-task-id');
+    expect(card).toHaveAttribute('data-drag-origin');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(preview).not.toBeInTheDocument();
+    expect(card).not.toHaveAttribute('data-drag-origin');
+    expect((await repo.loadAll()).tasks.find(t => t.id === 't103')?.assigneeId).toBe('u3');
+
+    const grip = card.querySelector<HTMLElement>('[data-grip]')!;
     pointer('pointerdown', grip, grip, 0);
     pointer('pointermove', grip, grip);
     const tray = document.querySelector<HTMLElement>('[data-drag-tray] [data-drop-id=""]')!;
@@ -278,6 +303,7 @@ describe('Core Workspace Pages', () => {
     pointer('pointerup', grip, tray);
     await waitFor(async () => expect((await repo.loadAll()).tasks.find(t => t.id === 't103')?.assigneeId).toBe(''));
     expect(document.querySelector('[data-drag-tray]')).toBeNull();
+    expect(document.querySelector('.kanban-drag-image')).toBeNull();
   });
 
   it('inserts a card between two cards across columns and reorders within the same module', async () => {

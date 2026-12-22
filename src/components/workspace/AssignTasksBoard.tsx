@@ -52,16 +52,16 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
         key={task.id}
         data-testid={`assign-card-${task.id}`}
         data-task-id={task.id}
-        {...(draggable && source(task.id, task.title, id => void assign(task.id, id)))}
+        {...(draggable && source(task.id, { fullCard: true }, id => void assign(task.id, id)))}
         onClick={() => onTaskClick(task.id)}
-        className={`group cursor-pointer space-y-2.5 rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${
-          draggable ? 'cursor-grab active:cursor-grabbing' : ''
-        } ${draggedTaskId === task.id ? 'opacity-50 ring-2 ring-indigo-300' : ''}`}
+        className={`assignment-card group space-y-2.5 rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm transition duration-200 hover:border-indigo-200 hover:shadow-md ${
+          draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+        }`}
       >
         <div className="flex items-start gap-2">
           <div className="flex min-w-0 flex-1 items-start gap-1.5">
             {draggable && <span data-grip className="drag-grip" title="ลากเพื่อมอบหมายงาน"><GripVertical size={16} /></span>}
-            <h3 className="min-w-0 break-words text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
+            <h3 data-card-title className="min-w-0 break-words text-sm font-semibold leading-relaxed text-slate-800 group-hover:text-indigo-600">
               {task.title}
             </h3>
           </div>

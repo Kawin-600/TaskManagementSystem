@@ -222,6 +222,7 @@ body:has(.kanban-drag-image) {
   user-select: none;
 }
 .drag-label.kanban-drag-image,
+.assignment-card.kanban-drag-image,
 .kanban-card.kanban-drag-image {
   position: fixed;
   inset: 0 auto auto 0;

@@ -251,7 +251,17 @@
   .workspace-schedule .view-tab { flex: 1; }
 }
 
-.assignment-board select {
+.assignment-card[data-drag-origin] {
+  opacity: 1;
+  border: 1px dashed var(--accent);
+  background: var(--tint);
+  box-shadow: none;
+}
+.assignment-card[data-drag-origin] > * { visibility: hidden; }
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .assignment-card.kanban-drag-image { transform: rotate(-1deg); }
+}
+.assignment-board select, .assignment-card.kanban-drag-image select {
   border: 1px solid var(--line);
   padding-inline: 10px;
   background: var(--paper);

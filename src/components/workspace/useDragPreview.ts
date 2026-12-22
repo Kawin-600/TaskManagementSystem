@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEve
 
 type DragHandlers = {
   label?: string;
+  fullCard?: boolean;
   maxWidth?: number;
   start: () => void;
   hover: (element: Element | null, y: number, x: number, preview: HTMLElement) => void;
@@ -17,9 +18,10 @@ export function useDragPreview() {
     const origin = event.target as Element;
     if (event.button !== 0 || event.isPrimary === false || cleanup.current) return;
     const handle = origin.closest('[data-grip], [data-card-title]');
+    const hold = handlers.fullCard && !handle && event.pointerType === 'touch';
     if (
       !handle &&
-      (event.pointerType === 'touch' ||
+      ((event.pointerType === 'touch' && !hold) ||
         origin.closest('button, a, input, select, textarea, [contenteditable]'))
     )
       return;
@@ -37,7 +39,8 @@ export function useDragPreview() {
       ? Math.min(rect.width, handlers.maxWidth, innerWidth - 32)
       : rect.width;
     const offsetX = handlers.label ? width / 2 : (startX - rect.left) * (rect.width ? width / rect.width : 1);
-    const offsetY = handlers.label ? 54 : Math.min(startY - rect.top, 80);
+    const offsetY = handlers.label ? 54 : handlers.fullCard ? startY - rect.top : Math.min(startY - rect.top, 80);
+    const holdUntil = hold ? performance.now() + 220 : 0;
     let image: HTMLElement | undefined;
     let frame = 0;
     let pointer: PointerEvent;
@@ -84,6 +87,10 @@ export function useDragPreview() {
       if (e.pointerId !== pointerId) return;
       if (!image) {
         if (Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;
+        if (hold && performance.now() < holdUntil) {
+          stop();
+          return;
+        }
         // Document listeners also work when the browser cannot transfer capture.
         try {
           source.setPointerCapture?.(pointerId);
@@ -96,6 +103,12 @@ export function useDragPreview() {
           image.textContent = handlers.label;
         } else {
           image = source.cloneNode(true) as HTMLElement;
+          // cloneNode copies option attributes but not the current selection.
+          if (handlers.fullCard) {
+            const original = source.querySelector('select');
+            const copy = image.querySelector('select');
+            if (original && copy) copy.value = original.value;
+          }
         }
         for (const attr of ['data-testid', 'data-task-id', 'data-insert', 'data-movable'])
           image.removeAttribute(attr);
@@ -110,10 +123,16 @@ export function useDragPreview() {
       pointer = e;
       const left = e.clientX - offsetX;
       const x = Math.max(8, Math.min(left, innerWidth - width - 8));
-      image.style.translate = `${x}px ${
-        handlers.label && e.clientY < 60 ? e.clientY + 16 : e.clientY - offsetY
-      }px`;
-      handlers.hover(hit(e), e.clientY, e.clientX, image);
+      const over = hit(e);
+      let y = handlers.label && e.clientY < 60 ? e.clientY + 16 : e.clientY - offsetY;
+      if (handlers.fullCard) {
+        // Keep the member under the finger visible when the mobile tray opens.
+        const tray = over?.closest('[data-drag-tray]');
+        const bottom = tray ? tray.getBoundingClientRect().top : innerHeight;
+        y = Math.max(8, Math.min(y, bottom - image.offsetHeight - 8));
+      }
+      image.style.translate = `${x}px ${y}px`;
+      handlers.hover(over, e.clientY, e.clientX, image);
       if (!frame) frame = requestAnimationFrame(scroll);
     }
 
@@ -121,7 +140,13 @@ export function useDragPreview() {
       event.preventDefault();
     }
 
+    // A swipe on the body scrolls the board. Holding first picks up the card.
+    function preventHeldScroll(event: TouchEvent) {
+      if (event.cancelable && performance.now() >= holdUntil) event.preventDefault();
+    }
+
     function stop() {
+      source.removeEventListener('touchmove', preventHeldScroll);
       source.removeEventListener('dragstart', preventNative);
       cancelAnimationFrame(frame);
       document.removeEventListener('pointermove', move);
@@ -167,6 +192,7 @@ export function useDragPreview() {
     }
 
     source.addEventListener('dragstart', preventNative);
+    if (hold) source.addEventListener('touchmove', preventHeldScroll, { passive: false });
     document.addEventListener('pointermove', move);
     document.addEventListener('pointerup', release);
     document.addEventListener('pointercancel', cancelPointer);
@@ -188,14 +214,14 @@ export function useDropZone() {
   const [active, setActive] = useState<string>();
   const [target, setTarget] = useState<string>();
 
-  function source(id: string, label: string, drop: (to: string) => void, resolve: ResolveDrop = dropId) {
+  function source(id: string, preview: string | { fullCard: true }, drop: (to: string) => void, resolve: ResolveDrop = dropId) {
     return {
       draggable: false,
       'data-movable': true,
       'data-drag-origin': active === id || undefined,
       onPointerDown(event: ReactPointerEvent<HTMLElement>) {
         begin(event, {
-          label,
+          ...(typeof preview === 'string' ? { label: preview } : preview),
           start: () => setActive(id),
           hover: (element, _, x) => setTarget(element ? resolve(element, x) : undefined),
           finish(element, _, x) {
