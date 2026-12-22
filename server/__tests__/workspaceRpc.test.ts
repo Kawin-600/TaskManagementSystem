@@ -13,6 +13,23 @@ async function setup() {
 }
 const leaks = (v: unknown) => /"password(Hash)?"/.test(JSON.stringify(v));
 
+it('creates an empty project and ignores copy and archive options introduced during the UI redesign', async () => {
+  const { run } = await setup();
+  const before = await run((repo) => repo.loadAll());
+  const source = before.projects.find((p) => before.tasks.some((t) => t.projectId === p.id))!;
+  const { description, color, supervisorId, memberIds } = source;
+  const input = { name: 'New project', description, color, supervisorId, memberIds };
+  const created = await runWorkspaceMethod(run, 'createProject', [{ ...input, copyFrom: source.id }]) as { id: string };
+  expect(created).toEqual({ ...input, id: expect.any(String) });
+  expect(created.id).not.toBe(source.id);
+  const updated = await runWorkspaceMethod(run, 'updateProject', [created.id, { name: 'Updated', archived: true }]);
+  expect(updated).toEqual({ ...created, name: 'Updated' });
+  const after = await run((repo) => repo.loadAll());
+  expect(after.projects.find((p) => p.id === created.id)).toEqual(updated);
+  expect(after.tasks).toEqual(before.tasks);
+  expect(after.milestones).toEqual(before.milestones);
+});
+
 describe('workspace RPC strips secrets', () => {
   it('loadAll', async () => {
     const { run } = await setup();

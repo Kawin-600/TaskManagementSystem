@@ -15,7 +15,6 @@ export interface User {
 }
 
 export interface Project {
-  archived?: boolean;
   id: string;
   name: string;
   description: string;

@@ -215,7 +215,7 @@ describe('LocalStorageRepository', () => {
     };
     await refresh(repo, changed, sheetRow('Design'));
     const updated = await repo.loadAll();
-    expect(updated.projects.find((p) => p.id === project.id)?.archived).toBe(true);
+    expect(updated.projects.find((p) => p.id === project.id)).not.toHaveProperty('archived');
     const tasks = updated.tasks.filter((task) => task.projectId === project.id);
     expect(tasks.map((task) => task.id)).toEqual([ship.id, design.id]);
     expect(tasks[0]).toMatchObject({

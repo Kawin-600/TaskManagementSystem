@@ -494,7 +494,6 @@ export class LocalStorageRepository implements WorkspaceRepository {
         name,
         description: `นำเข้าจาก Excel: ${input.sourceName}`,
         color: existing?.color ?? PROJECT_COLORS[projectIndex % PROJECT_COLORS.length],
-        archived: existing?.archived,
         supervisorId: input.supervisorId,
         memberIds: dedupe([
           input.supervisorId,
