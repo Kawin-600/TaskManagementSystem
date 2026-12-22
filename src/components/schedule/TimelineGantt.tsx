@@ -1,4 +1,5 @@
-import { Fragment, useLayoutEffect, useRef, useMemo, useState, type DragEvent } from 'react';
+import { useDropZone } from '../workspace/useDragPreview';
+import { Fragment, useLayoutEffect, useRef, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Diamond } from 'lucide-react';
 import { calculateDaysBetween, formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
 import { computeGanttBarBounds } from '../../domain/scheduleLayout';
@@ -43,8 +44,7 @@ export function TimelineGantt({
   const viewport = useRef<HTMLDivElement>(null);
   const [showMarkers, setShowMarkers] = useState(() => !window.matchMedia?.('(max-width: 767px)').matches);
   const [collapsed, setCollapsed] = useState<string[]>([]);
-  const [drag, setDrag] = useState<{ id: string; field: DateField } | null>(null);
-  const [target, setTarget] = useState('');
+  const { active, target, source } = useDropZone();
   const { days, headers } = useMemo(() => timelineScale(yearMonth, todayStr, scale), [yearMonth, todayStr, scale]);
   const width = Math.round(scales[scale].dayWidth * ({ compact: 0.75, normal: 1, wide: 1.5 })[zoom]);
   const projectMap = new Map(projects.map(p => [p.id, p]));
@@ -71,21 +71,17 @@ export function TimelineGantt({
   const markers = milestones.filter(m => m.endDate >= days[0].dateStr && m.endDate <= days[days.length - 1].dateStr);
   const dayIndex = (date: string) => days.findIndex(day => day.dateStr === date);
 
-  function startDrag(event: DragEvent, id: string, field: DateField) {
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', id);
-    setDrag({ id, field });
-  }
-  function endDrag() {
-    setDrag(null);
-    setTarget('');
-  }
-  function dragDate(event: DragEvent<HTMLDivElement>, task: Task) {
-    if (drag?.id !== task.id || !editing?.canChange(task)) return '';
-    const index = Math.floor((event.clientX - event.currentTarget.getBoundingClientRect().left) / width);
-    const next = days[index]?.dateStr;
-    if (!next || (drag.field === 'startDate' ? next > task.dueDate : next < task.startDate)) return '';
-    return next;
+  function resize(task: Task, field: DateField) {
+    return source(task.id, task.title, date => {
+      if (date !== task[field]) void editing?.changeDate(task, field, date);
+    }, (element, x) => {
+      const row = element.closest<HTMLElement>('[data-gantt-row]');
+      if (row?.dataset.ganttRow !== task.id || !editing?.canChange(task)) return;
+      const index = Math.floor((x - row.getBoundingClientRect().left) / width);
+      const next = days[index]?.dateStr;
+      if (!next || (field === 'startDate' ? next > task.dueDate : next < task.startDate)) return;
+      return next;
+    });
   }
 
   return <section className="min-w-0 bg-white text-xs">
@@ -110,7 +106,7 @@ export function TimelineGantt({
       </div>
     </div>
 
-    <div ref={viewport} className="overflow-auto rounded-lg border border-slate-200">
+    <div data-drag-root ref={viewport} className="overflow-auto rounded-lg border border-slate-200">
       <div className="relative w-max [--label:160px] md:[--label:260px]">
         <div className="pointer-events-none absolute inset-y-0 left-[var(--label)] flex">
           {headers.map((header, index) => <span key={index} style={{ width: header.count * width }}
@@ -188,19 +184,7 @@ export function TimelineGantt({
                     onClick={() => onTaskClick(dependency.id)}>↳ ต้องทำก่อน · {dependency.title}</button>)}
                 </div>
                 <div style={{ width: days.length * width }} className="relative flex items-center"
-                  onDragOver={event => {
-                    if (!drag) return;
-                    event.preventDefault();
-                    const date = dragDate(event, task);
-                    event.dataTransfer.dropEffect = date ? 'move' : 'none';
-                    setTarget(date);
-                  }}
-                  onDrop={event => {
-                    event.preventDefault();
-                    const date = dragDate(event, task);
-                    if (date && drag) void editing?.changeDate(task, drag.field, date);
-                    endDrag();
-                  }}>
+                  data-gantt-row={task.id}>
                   {bounds.isVisible && <div className="absolute flex h-7 items-center"
                     style={{ left: bounds.leftPx, width: bounds.widthPx }}>
                     <button type="button" data-testid={`gantt-bar-${task.id}`} onClick={() => onTaskClick(task.id)}
@@ -211,16 +195,17 @@ export function TimelineGantt({
                       {progress !== null && <span className="absolute inset-y-0 left-0 opacity-30" style={{ backgroundColor: color, width: progress + '%' }} />}
                       <span className="relative block truncate px-3 font-semibold text-slate-900">{summary} · {task.feature || task.title}</span>
                     </button>
-                    {editable && bounds.widthPx >= 26 && (['startDate', 'dueDate'] as const).map(field => {
+                    {editable && (['startDate', 'dueDate'] as const).map(field => {
                       if (dayIndex(task[field]) === -1) return null;
-                      return <span key={field} draggable title={field === 'startDate' ? 'ลากเพื่อปรับวันเริ่มต้น' : 'ลากเพื่อปรับกำหนดส่ง'}
-                        onDragStart={event => startDrag(event, task.id, field)} onDragEnd={endDrag}
-                        className={`absolute inset-y-0 grid w-2.5 cursor-ew-resize place-items-center hover:bg-black/10 ${field === 'startDate' ? 'left-0' : 'right-0'}`}>
+                      return <span key={field} data-grip title={field === 'startDate' ? 'ลากเพื่อปรับวันเริ่มต้น' : 'ลากเพื่อปรับกำหนดส่ง'}
+                        {...resize(task, field)}
+                        style={bounds.widthPx < 32 ? { [field === 'startDate' ? 'left' : 'right']: -10 } : undefined}
+                        className={`absolute inset-y-0 grid w-4 cursor-ew-resize place-items-center hover:bg-black/10 ${field === 'startDate' ? 'left-0' : 'right-0'}`}>
                         <span className="h-3 w-0.5 bg-slate-700/50" />
                       </span>;
                     })}
                   </div>}
-                  {drag?.id === task.id && target && <span className="pointer-events-none absolute z-10 whitespace-nowrap rounded bg-indigo-700 px-2 py-1 text-white"
+                  {active === task.id && target && <span className="pointer-events-none absolute z-10 whitespace-nowrap rounded bg-indigo-700 px-2 py-1 text-white"
                     style={{ left: Math.min(width * dayIndex(target), width * days.length - 90) }}>{formatThaiDateShort(target)}</span>}
                 </div>
               </div>;

@@ -1,5 +1,6 @@
+import { useDropZone } from '../workspace/useDragPreview';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ChevronDown, Folder, FolderOpen, MoreHorizontal, Pin, PinOff } from 'lucide-react';
+import { ChevronDown, Folder, FolderOpen, GripVertical, MoreHorizontal, Pin, PinOff } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { canApproveOrRejectTask } from '../../domain/rbac';
 import { usePreference } from '../../state/usePreference';
@@ -10,6 +11,7 @@ import type { Project } from '../../types/models';
 export function ProjectTree({ close }: { close?: () => void }) {
   const { currentUser: user } = useAuth();
   const { visibleProjects: projects, visibleTasks } = useWorkspace();
+  const drag = useDropZone();
   const [pins, setPins] = usePreference<string[]>('favorites', []);
   const [menu, setMenu] = useState('');
   const openRow = useRef<HTMLDivElement>(null);
@@ -43,7 +45,7 @@ export function ProjectTree({ close }: { close?: () => void }) {
   function group(items: Project[], isPinned: boolean) {
     if (!items.length) return null;
     return (
-      <details open>
+      <details open data-drag-root>
         <summary>
           {isPinned && <Pin size={14} aria-hidden />}
           {isPinned ? 'ปักหมุดไว้' : pinned.length ? 'โปรเจคอื่น' : 'รายการโปรเจค'}
@@ -57,21 +59,14 @@ export function ProjectTree({ close }: { close?: () => void }) {
             <div
               key={pid}
               ref={isOpen ? openRow : undefined}
-              draggable={isPinned}
-              onDragStart={(e) => {
-                if (isPinned) e.dataTransfer.setData('application/taskflow-pin', pid);
-              }}
-              onDragOver={(e) => {
-                if (isPinned) e.preventDefault();
-              }}
-              onDrop={(e) => {
-                const from = e.dataTransfer.getData('application/taskflow-pin');
-                if (!isPinned || !pins.includes(from) || from === pid) return;
-                e.preventDefault();
-                const sorted = pins.filter((x) => x !== from);
-                sorted.splice(pins.indexOf(pid), 0, from);
+              data-drop-id={isPinned ? pid : undefined}
+              data-drag-over={drag.target === pid && drag.active !== pid}
+              {...(isPinned && items.length > 1 && drag.source(pid, p.name, to => {
+                if (to === pid || !pins.includes(to)) return;
+                const sorted = pins.filter(x => x !== pid);
+                sorted.splice(pins.indexOf(to), 0, pid);
                 setPins(sorted);
-              }}
+              }))}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenu(pid);
@@ -86,7 +81,9 @@ export function ProjectTree({ close }: { close?: () => void }) {
               }}
             >
               <div className="tree-row" data-active={pid === id}>
+                {isPinned && items.length > 1 && <span data-grip className="drag-grip" title="ลากเพื่อเรียงโปรเจค"><GripVertical size={15} /></span>}
                 <Link
+                  draggable={false} data-card-title={isPinned && items.length > 1 ? '' : undefined}
                   aria-current={pid === id ? 'page' : undefined}
                   onClick={() => {
                     setMenu('');

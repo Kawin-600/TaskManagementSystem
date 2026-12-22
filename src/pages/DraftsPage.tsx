@@ -1,3 +1,4 @@
+import { useDropZone } from '../components/workspace/useDragPreview';
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import {
   UserRoundPlus,
@@ -347,6 +348,7 @@ function AssignmentRow({job,busy,assign}:{job:PendingJob;busy:boolean;assign:(jo
 
 const equal = (x: Row, y: Row) => (Object.keys(y) as (keyof Row)[]).every((k) => (x[k] ?? '') === (y[k] ?? ''));
 function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Model; direct: boolean; close: (message: string) => void }) {
+  const drag = useDropZone();
   const actions = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const footer = actions.current;
@@ -633,7 +635,7 @@ function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Mod
     </button>
   );
   return (
-    <div className="draft-width draft-content">
+    <div data-drag-root className="draft-width draft-content">
       {!direct && (
         <button
           className="draft-link"
@@ -751,11 +753,8 @@ function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Mod
                   <div
                     key={key}
                     className="draft-feature"
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      const id = e.dataTransfer.getData('text/plain');
-                      if (active.some((r) => r.id === id)) patch([id], { module: m, feature: f });
-                    }}
+                    data-drop-id={key}
+                    data-drag-over={drag.target === key}
                   >
                     <div className="draft-line feature-head">
                       <button className="draft-link" onClick={() => toggle(key)}>
@@ -781,11 +780,14 @@ function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Mod
                           key={r.id}
                           data-kind={kind(r)}
                           data-check={!r.removed&&invalid(r)}
-                          draggable={!r.removed}
-                          onDragStart={(e) => e.dataTransfer.setData('text/plain', r.id)}
+                          {...(!r.removed && drag.source(r.id, r.title || 'ยังไม่มีชื่องาน', to => {
+                            if (to === key || !active.some(item => item.id === r.id)) return;
+                            const [module, feature] = JSON.parse(to);
+                            patch([r.id], { module, feature });
+                          }))}
                         >
                           <div className="draft-line">
-                            <GripVertical size={15} />
+                            {!r.removed && <span data-grip className="drag-grip" title="ลากไปยัง Feature อื่น"><GripVertical size={15} /></span>}
                             <input
                               type="checkbox"
                               aria-label={'เลือก ' + r.title}
@@ -797,7 +799,7 @@ function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Mod
                                 )
                               }
                             />
-                            <button data-edit-task disabled={r.removed} className="draft-link task-title" onClick={() => openEdit(r)}>
+                            <button data-card-title data-edit-task disabled={r.removed} className="draft-link task-title" onClick={() => openEdit(r)}>
                               <span>{r.title||'ยังไม่มีชื่องาน'}</span>
                               {invalid(r) && !r.removed && <span className="draft-issue"><AlertCircle/>{issue(r)}</span>}
                             </button>

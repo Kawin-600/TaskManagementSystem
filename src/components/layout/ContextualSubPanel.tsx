@@ -62,7 +62,7 @@ export function ContextualSubPanel({
         </div>
       </div>
 
-      <div className="flex-1 space-y-1 overflow-y-auto p-2.5">
+      <div data-drag-pane className="flex-1 space-y-1 overflow-y-auto p-2.5">
         {mode === 'projects' ? (
           <>
             <Link

@@ -1,3 +1,4 @@
+import { useDropZone } from '../components/workspace/useDragPreview';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -479,9 +480,8 @@ function PersonalGroup({
   today: string;
   filtered: boolean;
 }) {
-  const [drag, setDrag] = useState<{ from: number; to: number }>();
+  const drag = useDropZone();
   const [expanded, setExpanded] = useState('');
-  const list = useRef<HTMLUListElement>(null);
   const { load, busy } = controls;
   const finished = items[0].done;
   const ordered = items.slice().sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
@@ -493,18 +493,19 @@ function PersonalGroup({
     void load('reorder', { ids });
   };
   const entries = (
-    <ul ref={list} className="divide-y">
+    <ul data-drag-root className="divide-y">
       {ordered.map((row, index) => {
         const open = expanded === row.id;
         const advance = !!row.repeatDays && row.canSchedule;
         const toggle = () => setExpanded(open ? '' : row.id);
         const date = row.due.slice(0, 10);
-        const marked = drag?.to === index && drag.from !== index;
+        const marked = drag.target === String(index) && drag.active !== String(index);
         return (
           <li
             key={row.id}
-            data-dragging={drag?.from === index}
-            data-drop={marked ? (drag.from > index ? 'above' : 'below') : undefined}
+            data-drop-id={index}
+            data-dragging={drag.active === String(index)}
+            data-drop={marked ? (Number(drag.active) > index ? 'above' : 'below') : undefined}
           >
             <div className="notebook-line">
               {sortable && (
@@ -513,26 +514,9 @@ function PersonalGroup({
                   aria-label={'จัดลำดับ ' + row.title}
                   title="ลากภายในกลุ่มหรือใช้ปุ่มลูกศรขึ้นลง"
                   disabled={busy}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0 || !e.isPrimary) return;
-                    e.currentTarget.focus({ preventScroll: true });
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setDrag({ from: index, to: index });
-                  }}
-                  onPointerMove={(e) => {
-                    if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                    const target = document.elementFromPoint(e.clientX, e.clientY)?.closest('li');
-                    if (!target || !list.current || target.parentElement !== list.current) return;
-                    const to = Array.from(list.current.children).indexOf(target);
-                    if (to !== drag.to) setDrag({ ...drag, to });
-                  }}
-                  onPointerUp={() => {
-                    if (drag) move(drag.from, drag.to);
-                    setDrag(undefined);
-                  }}
-                  onLostPointerCapture={() => setDrag(undefined)}
+                  data-grip
+                  {...(!busy && drag.source(String(index), row.title, to => move(index, Number(to))))}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape') setDrag(undefined);
                     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
                       e.preventDefault();
                       move(index, index + (e.key === 'ArrowUp' ? -1 : 1));

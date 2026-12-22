@@ -1,23 +1,94 @@
 import { useEffect, useState } from 'react';
 import { submittedBy } from '../domain/taskReview';
 import { Link, useSearchParams } from 'react-router-dom';
-import { LayoutList, Table2, Columns3, GripVertical, Bookmark, RotateCcw } from 'lucide-react';
+import {
+  LayoutList,
+  Table2,
+  Columns3,
+  GripVertical,
+  Bookmark,
+  RotateCcw,
+  CalendarDays,
+  CalendarRange,
+  ClockAlert,
+  Clock3,
+  Circle,
+  CircleDashed,
+  CircleCheck,
+  Layers3,
+  Send,
+  Flag,
+  Folder,
+  Focus,
+  ArrowDownWideNarrow,
+  ChevronDown,
+  ListChecks,
+  X,
+} from 'lucide-react';
 import { canCreateTask, canEditTask, participatesInTask, validateTaskStatusTransition } from '../domain/rbac';
-import { addDays, deadlineDates, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
+import {
+  addDays,
+  calculateDaysBetween,
+  deadlineDates,
+  formatThaiDateShort,
+  getTodayStr,
+  isTaskOverdue,
+} from '../domain/dates';
 import { readOnboardingState, updateOnboardingState } from '../domain/onboarding';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { useAuth } from '../state/AuthContext';
 import { usePreference } from '../state/usePreference';
 import { getThaiStatusName, PriorityBadge, StatusBadge } from '../components/ui/Badges';
-import type { Task, TaskStatus } from '../types/models';
+import type { KanbanPlacement, Task, TaskStatus } from '../types/models';
+import { statuses } from '../components/workspace/kanbanView';
+import { useMyTaskDrag } from './useMyTaskDrag';
 import { WorkspaceSkeleton } from '../components/ui/Loading';
 import './inbox.css';
 
+const filterIcons = {
+  all: Layers3,
+  today: CalendarDays,
+  week: CalendarRange,
+  deadlines: CalendarRange,
+  overdue: ClockAlert,
+  submitted: Send,
+  todo: Circle,
+  in_progress: CircleDashed,
+  review: Clock3,
+  completed: CircleCheck,
+};
+const compactLabels = {
+  all: 'ทั้งหมด',
+  today: 'วันนี้',
+  week: '7 วันถัดไป',
+  deadlines: '7 วันรวมวันนี้',
+  overdue: 'เลยกำหนด',
+  submitted: 'ส่งตรวจ',
+  todo: 'รอทำ',
+  in_progress: 'กำลังทำ',
+  review: 'รอตรวจ',
+  completed: 'เสร็จสิ้น',
+};
+const periodTones = {
+  เลยกำหนด: 'overdue',
+  วันนี้: 'today',
+  '7 วันถัดไป': 'week',
+  ภายหลัง: 'later',
+  เสร็จสิ้น: 'completed',
+} as const;
+const periods = Object.keys(periodTones);
+
 const ranks = { urgent: 0, high: 1, medium: 2, low: 3 };
-const statuses: TaskStatus[] = ['todo', 'in_progress', 'review', 'completed'];
 const filters = [
-  'all', 'today', 'week', 'overdue', 'submitted',
-  'todo', 'in_progress', 'review', 'completed',
+  'all',
+  'today',
+  'week',
+  'overdue',
+  'submitted',
+  'todo',
+  'in_progress',
+  'review',
+  'completed',
 ] as const;
 const labels = {
   all: 'ทั้งหมด',
@@ -46,6 +117,14 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
   const [busy, setBusy] = useState(false);
   const [collapsed, fold] = useState<string[]>([]);
   const [error, setError] = useState('');
+  const { begin, columnProps, placement, dragging } = useMyTaskDrag(
+    user,
+    visibleTasks,
+    async (task, target) => {
+      if (target.status && task.status !== target.status && !(await apply([task], target.status))) return;
+      if (target.placement) reorder(task.id, target.placement);
+    },
+  );
   const key = params.get('filter') as FilterKey;
   const filter: FilterKey = key === 'deadlines' || filters.includes(key) ? key : 'all';
   const today = getTodayStr();
@@ -93,35 +172,33 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
     );
   const board = view.layout === 'บอร์ด';
   const table = view.layout === 'ตาราง';
+  const byStatus = board || view.group === 'status';
   const groups = new Map<string, Task[]>();
-  const periods = ['เลยกำหนด', 'วันนี้', '7 วันถัดไป', 'ภายหลัง', 'เสร็จสิ้น'];
   for (const t of list) {
-    const name =
-      board || view.group === 'status'
-        ? getThaiStatusName(t.status)
-        : view.group === 'project'
-        ? [project(t)?.name, t.module].filter(Boolean).join(' · ')
-        : view.group === 'none'
-        ? 'งานทั้งหมด'
-        : periods[
-            t.status === 'completed'
-              ? 4
-              : isTaskOverdue(t, today)
-              ? 0
-              : t.dueDate === today
-              ? 1
-              : match(t, 'week')
-              ? 2
-              : 3
-          ];
+    const name = byStatus
+      ? getThaiStatusName(t.status)
+      : view.group === 'project'
+      ? [project(t)?.name, t.module].filter(Boolean).join(' · ')
+      : view.group === 'none'
+      ? 'งานทั้งหมด'
+      : periods[
+          t.status === 'completed'
+            ? 4
+            : isTaskOverdue(t, today)
+            ? 0
+            : t.dueDate === today
+            ? 1
+            : match(t, 'week')
+            ? 2
+            : 3
+        ];
     groups.set(name, [...(groups.get(name) ?? []), t]);
   }
-  const sequence =
-    board || view.group === 'status'
-      ? statuses.map(getThaiStatusName)
-      : view.group === 'due'
-      ? periods
-      : [...groups.keys()];
+  const sequence = byStatus
+    ? statuses.map(getThaiStatusName)
+    : view.group === 'due'
+    ? periods
+    : [...groups.keys()];
   const editable = (t: Task) => canEditTask(user, t, project(t));
   const allow = (t: Task, s: TaskStatus) =>
     editable(t) && s !== t.status && validateTaskStatusTransition(user, t, s, project(t)).allowed;
@@ -153,91 +230,122 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
         const ok = status ? await moveTaskStatus(t.id, status) : await updateTask(t.id, { dueDate });
         if (!ok) {
           setError('ไม่สามารถบันทึก ' + t.title);
-          break;
+          return false;
         }
         pick((ids) => ids.filter((id) => id !== t.id));
       }
+      return true;
     } finally {
       setBusy(false);
     }
   }
-  function reorder(from: string, to: string) {
-    if (from === to || !list.some((t) => t.id === from)) return;
-    const ids = list.map((t) => t.id);
-    const index = ids.indexOf(to);
-    ids.splice(ids.indexOf(from), 1);
-    ids.splice(index, 0, from);
+  function reorder(from: string, { anchorId, edge }: KanbanPlacement) {
+    const ids = list.filter((t) => t.id !== from).map((t) => t.id);
+    const index = ids.indexOf(anchorId);
+    if (index < 0) return;
+    ids.splice(index + (edge === 'after' ? 1 : 0), 0, from);
     setManual([...ids, ...manual.filter((id) => !ids.includes(id))]);
-    change({ ...view, sort: 'manual', group: board ? view.group : 'none' });
+    const sameGroup = [...groups.values()].some(
+      (tasks) => tasks.some((t) => t.id === from) && tasks.some((t) => t.id === anchorId),
+    );
+    change({ ...view, sort: 'manual', group: byStatus || sameGroup ? view.group : 'none' });
   }
   function row(t: Task) {
     const can = editable(t);
+    const movable = can && user?.role !== 'executive' && !busy;
     const options = statuses.filter((s) => allow(t, s));
+    const owner = project(t);
+    const late = isTaskOverdue(t, today);
+    const canChangeDate = can && canDates;
+    const due = formatThaiDateShort(t.dueDate);
+    const delay = late ? 'เลยมา ' + (calculateDaysBetween(t.dueDate, today) - 1) + ' วัน' : '';
     const cells = [
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        <GripVertical aria-hidden size={15} className="shrink-0 cursor-grab text-slate-400" />
-        {can && (
+      <div className="inbox-task">
+        {movable && (
+          <span data-grip className="inbox-grip" title="ลากเพื่อเรียงงานหรือวางบนสถานะ">
+            <GripVertical size={16} aria-hidden />
+          </span>
+        )}
+        {can ? (
           <input
             type="checkbox"
             aria-label={'เลือก ' + t.title}
             checked={picked.includes(t.id)}
             onChange={(e) => pick(e.target.checked ? [...picked, t.id] : picked.filter((id) => id !== t.id))}
           />
+        ) : t.status === 'completed' ? (
+          <CircleCheck size={17} className="inbox-done" aria-label="เสร็จแล้ว" />
+        ) : (
+          <span className="inbox-spacer" />
         )}
-        <button className="min-w-0 flex-1 text-left hover:text-indigo-600" onClick={() => open(t.id)}>
-          <strong className="block break-words font-medium">{t.title}</strong>
-          <small className="block truncate text-xs text-slate-500">
-            {[project(t)?.name, t.module].filter(Boolean).join(' · ')}
+        <button data-card-title className="inbox-title" onClick={() => open(t.id)}>
+          <strong>{t.title}</strong>
+          <small title={[owner?.name, t.module].filter(Boolean).join(' · ')}>
+            <i style={{ background: owner?.color }} aria-hidden />
+            {[owner?.name, t.module].filter(Boolean).join(' · ')}
           </small>
         </button>
       </div>,
-      <PriorityBadge priority={t.priority} />,
-      can && canDates ? (
-        <input
-          aria-label={'กำหนดส่งของ ' + t.title}
-          type="date"
-          min={t.startDate}
-          value={t.dueDate}
-          disabled={busy}
-          onChange={(e) => void apply([t], undefined, e.target.value)}
-        />
-      ) : (
-        <time className={isTaskOverdue(t, today) ? 'text-rose-700' : ''}>
-          {formatThaiDateShort(t.dueDate)}
+      <span className="inbox-priority" data-priority={t.priority}>
+        <Flag size={14} aria-hidden />
+        <PriorityBadge priority={t.priority} />
+      </span>,
+      <div className="inbox-due" data-late={late} title={delay || due}>
+        <time dateTime={t.dueDate}>
+          {late ? <ClockAlert aria-hidden size={15} /> : <CalendarDays aria-hidden size={15} />}
+          {due}
         </time>
-      ),
-      options.length ? (
-        <select
-          aria-label={'สถานะของ ' + t.title}
-          value={t.status}
-          disabled={busy}
-          onChange={(e) => void apply([t], e.target.value as TaskStatus)}
-        >
-          {[t.status, ...options].map((s) => (
-            <option key={s} value={s}>
-              {getThaiStatusName(s)}
-            </option>
-          ))}
-        </select>
-      ) : (
+        {late && <small>{delay}</small>}
+        {canChangeDate && (
+          <input
+            aria-label={'กำหนดส่งของ ' + t.title}
+            type="date"
+            min={t.startDate}
+            value={t.dueDate}
+            disabled={busy}
+            onChange={(e) => void apply([t], undefined, e.target.value)}
+          />
+        )}
+      </div>,
+      <div className="inbox-status">
         <StatusBadge status={t.status} />
-      ),
+        {options.length > 0 && (
+          <>
+            <ChevronDown aria-hidden size={13} />
+            <select
+              aria-label={'สถานะของ ' + t.title}
+              value={t.status}
+              disabled={busy}
+              onChange={(e) => void apply([t], e.target.value as TaskStatus)}
+            >
+              {[t.status, ...options].map((s) => (
+                <option key={s} value={s}>
+                  {getThaiStatusName(s)}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </div>,
     ];
     const drag = {
       'data-task-id': t.id,
-      draggable: true,
-      onDragStart: (e: React.DragEvent) => e.dataTransfer.setData('application/taskflow-mine', t.id),
-      onDragOver: (e: React.DragEvent) => e.preventDefault(),
-      onDrop: (e: React.DragEvent) => reorder(e.dataTransfer.getData('application/taskflow-mine'), t.id),
+      'data-selected': selected.includes(t),
+      'data-complete': t.status === 'completed',
+      'data-movable': movable,
+      'data-insert': placement?.anchorId === t.id ? placement.edge : undefined,
+      'data-drag-source': dragging === t.id,
+      draggable: false,
+      onPointerDown: movable ? (event: React.PointerEvent<HTMLElement>) => begin(event, t) : undefined,
     };
     return table ? (
-      <tr key={t.id} {...drag}>
+      <tr key={t.id} className="inbox-card" {...drag}>
         {cells.map((cell, i) => (
           <td key={i}>{cell}</td>
         ))}
       </tr>
     ) : (
-      <div className="inbox-row" key={t.id} {...drag}>
+      <div className="inbox-card inbox-row" key={t.id} {...drag}>
         {cells.map((cell, i) => (
           <div key={i}>{cell}</div>
         ))}
@@ -245,129 +353,171 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
     );
   }
   const tabs = (keys: readonly FilterKey[]) =>
-    keys.map((k) => (
-      <button
-        key={k}
-        data-filter-key={k}
-        aria-pressed={filter === k}
-        className={'view-tab ' + (filter === k ? 'view-tab-active' : 'view-tab-idle')}
-        onClick={() => choose(k)}
-      >
-        {label(k)} ({scope(k).filter((t) => match(t, k)).length})
-      </button>
-    ));
+    keys.map((k) => {
+      const Icon = filterIcons[k];
+      const count = scope(k).filter((t) => match(t, k)).length;
+      const name = label(k);
+      return (
+        <button
+          key={k}
+          data-filter-key={k}
+          {...columnProps(statuses.find((s) => s === k))}
+          data-tone={k}
+          aria-pressed={filter === k}
+          aria-label={name + ' (' + count + ')'}
+          title={name}
+          onClick={() => choose(k)}
+        >
+          <Icon size={16} aria-hidden />
+          <span className="inbox-full">{name}</span>
+          <span className="inbox-short">{compactLabels[k]}</span>
+          <b>{count}</b>
+        </button>
+      );
+    });
+  const reset = () => {
+    change(defaults);
+    choose('all');
+  };
+  const filtering = filter !== 'all' || view.project !== 'all';
   return (
-    <div className="inbox space-y-4">
-      <div className="space-y-3" role="group" aria-label="ตัวกรองงานของฉัน">
-        <div className="view-tabs inbox-tabs">{tabs(filter === 'deadlines' ? filters.map(k => k === 'week' ? 'deadlines' : k) : filters)}</div>
-        <div className="inbox-filters flex flex-wrap items-center gap-2">
-          <div className="view-tabs inbox-layout">
+    <div
+      className="inbox"
+      data-drag-root data-kanban-board
+      data-dragging={!!dragging}
+      onDragStart={(e) => e.preventDefault()}
+    >
+      <div className="inbox-controls" data-drag-toolbar role="group" aria-label="ตัวกรองงานของฉัน">
+        <div className="inbox-tabs">
+          <div className="inbox-periods">
+            {tabs(['all', 'today', filter === 'deadlines' ? 'deadlines' : 'week', 'overdue'])}
+          </div>
+          <div className="inbox-states">{tabs([...statuses, 'submitted'])}</div>
+        </div>
+        <div className="inbox-filters">
+          <div className="inbox-layout" role="group" aria-label="มุมมองงาน">
             {Object.entries({ รายการ: LayoutList, ตาราง: Table2, บอร์ด: Columns3 }).map(([layout, Icon]) => (
               <button
                 key={layout}
                 title={layout}
                 aria-label={layout}
                 aria-pressed={layout === view.layout}
-                className={'view-tab ' + (layout === view.layout ? 'view-tab-active' : 'view-tab-idle')}
                 onClick={() => change({ ...view, layout })}
               >
-                <Icon size={16} aria-hidden /> <span>{layout}</span>
+                <Icon size={17} aria-hidden />
               </button>
             ))}
           </div>
-          <select
-            data-filter
-            aria-label="กรองตามโปรเจค"
-            value={view.project}
-            onChange={(e) => {
-              change({ ...view, project: e.target.value });
-              pick([]);
-            }}
-          >
-            <option value="all">ทุกโปรเจคของฉัน</option>
-            {visibleProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="จัดกลุ่ม"
-            disabled={board}
-            value={board ? 'status' : view.group}
-            onChange={(e) => change({ ...view, group: e.target.value })}
-          >
-            <option value="due">กลุ่มกำหนดส่ง</option>
-            <option value="status">กลุ่มสถานะ</option>
-            <option value="project">กลุ่มโปรเจกต์</option>
-            <option value="none">ไม่จัดกลุ่ม</option>
-          </select>
-          <select
-            aria-label="เรียงลำดับ"
-            value={view.sort}
-            onChange={(e) => change({ ...view, sort: e.target.value })}
-          >
-            <option value="date">เรียงตามกำหนดส่ง</option>
-            <option value="priority">เรียงตามความสำคัญ</option>
-            <option value="manual">เรียงเอง</option>
-          </select>
-          <button
-            className="btn-secondary"
-            onClick={() => {
-              choose('in_progress');
-              change({ ...view, group: 'none', layout: 'รายการ' });
-            }}
-          >
-            โฟกัสงานที่กำลังทำ
-          </button>
-          <button
-            className="btn-secondary"
-            onClick={() =>
-              save([
-                ...saved.filter((s) => JSON.stringify(s) !== JSON.stringify({ ...view, filter })),
-                { ...view, filter },
-              ])
-            }
-          >
-            <Bookmark size={15} />
-            บันทึกมุมมอง
-          </button>
+          <label className="inbox-field inbox-project">
+            <Folder size={16} aria-hidden />
+            <select
+              data-filter
+              aria-label="กรองตามโปรเจค"
+              value={view.project}
+              onChange={(e) => {
+                change({ ...view, project: e.target.value });
+                pick([]);
+              }}
+            >
+              <option value="all">ทุกโปรเจคของฉัน</option>
+              {visibleProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </label>
+          <label className="inbox-field">
+            <Layers3 size={16} aria-hidden />
+            <select
+              aria-label="จัดกลุ่ม"
+              disabled={board}
+              value={board ? 'status' : view.group}
+              onChange={(e) => change({ ...view, group: e.target.value })}
+            >
+              <option value="due">กลุ่มวันส่ง</option>
+              <option value="status">กลุ่มสถานะ</option>
+              <option value="project">กลุ่มโปรเจกต์</option>
+              <option value="none">ไม่จัดกลุ่ม</option>
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </label>
+          <label className="inbox-field">
+            <ArrowDownWideNarrow size={16} aria-hidden />
+            <select
+              aria-label="เรียงลำดับ"
+              value={view.sort}
+              onChange={(e) => change({ ...view, sort: e.target.value })}
+            >
+              <option value="date">เรียงตามวันส่ง</option>
+              <option value="priority">ความสำคัญ</option>
+              <option value="manual">เรียงเอง</option>
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </label>
+          <div className="inbox-actions">
+            <button
+              title="โฟกัสงานที่กำลังทำ"
+              aria-label="โฟกัสงานที่กำลังทำ"
+              onClick={() => {
+                choose('in_progress');
+                change({ ...view, group: 'none', layout: 'รายการ' });
+              }}
+            >
+              <Focus size={17} aria-hidden />
+              <span>โฟกัสงานที่กำลังทำ</span>
+            </button>
+            <button
+              title="บันทึกมุมมอง"
+              aria-label="บันทึกมุมมอง"
+              onClick={() =>
+                save([
+                  ...saved.filter((s) => JSON.stringify(s) !== JSON.stringify({ ...view, filter })),
+                  { ...view, filter },
+                ])
+              }
+            >
+              <Bookmark size={16} aria-hidden />
+              <span>บันทึกมุมมอง</span>
+            </button>
+          </div>
         </div>
       </div>
       {!!saved.length && (
-        <div className="flex flex-wrap gap-2">
+        <div className="inbox-saved">
           {saved.map((v, i) => (
-            <div className="flex gap-2 rounded-lg border px-2 py-1" key={i}>
+            <div className="inbox-bookmark" key={i}>
               <button
                 onClick={() => {
                   change(v);
                   choose(v.filter);
                 }}
               >
+                <Bookmark aria-hidden size={14} />
                 {v.layout} · {label(v.filter)} ·{' '}
                 {visibleProjects.find((p) => p.id === v.project)?.name ?? 'ทุกโปรเจกต์'}
               </button>
               <button aria-label="ลบมุมมอง" onClick={() => save(saved.filter((_, j) => i !== j))}>
-                ×
+                <X size={14} aria-hidden />
               </button>
             </div>
           ))}
         </div>
       )}
-      {(filter !== 'all' || view.project !== 'all') && (
-        <button
-          className="flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
-          onClick={() => {
-            change(defaults);
-            choose('all');
-          }}
-        >
-          <RotateCcw size={14} />
-          {date ? formatThaiDateShort(date) : label(filter)} · ล้างตัวกรอง
-        </button>
+      {filtering && (
+        <div className="inbox-results">
+          <span aria-live="polite">
+            {date ? formatThaiDateShort(date) : label(filter)} · {list.length} งาน
+          </span>
+          <button onClick={reset}>
+            <RotateCcw size={14} aria-hidden />
+            ล้างตัวกรอง
+          </button>
+        </div>
       )}
       {!!selected.length && (
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="inbox-bulk">
           <b>เลือก {selected.length} งาน</b>
           <button onClick={() => pick(list.filter(editable).map((t) => t.id))}>เลือกทั้งหมด</button>
           {canDates && (
@@ -406,13 +556,18 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
         </p>
       )}
       {!list.length && (
-        <div className="empty-state">
+        <div className="empty-state inbox-empty">
+          <ListChecks size={29} aria-hidden />
           {!visibleProjects.length && user.role === 'staff'
             ? 'คุณยังไม่ได้รับเพิ่มเข้าโปรเจคใด กรุณารอหัวหน้างาน'
             : mine.length
             ? 'ไม่มีงานที่ตรงกับตัวกรองที่เลือก'
             : 'ยังไม่มีงานที่ได้รับมอบหมาย'}
-          {canCreateTask(user) && !!visibleProjects.length ? (
+          {filtering && mine.length ? (
+            <button className="btn-secondary" onClick={reset}>
+              ดูงานทั้งหมด
+            </button>
+          ) : canCreateTask(user) && !!visibleProjects.length ? (
             <button className="btn-secondary" onClick={() => onOpenCreateTask()}>
               สร้างงานใหม่
             </button>
@@ -421,39 +576,63 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
           )}
         </div>
       )}
-      <div className={board ? 'inbox-board' : 'space-y-4'}>
-        {sequence.map((name) => {
-          const tasks = groups.get(name);
-          if (!tasks) return null;
+      <div className={board ? 'inbox-board' : 'inbox-groups'} data-drag-scroll={board ? '' : undefined}>
+        {sequence.map((name, index) => {
+          const tasks = groups.get(name) ?? [];
+          const column = byStatus ? statuses[index] : undefined;
+          const drop = columnProps(column);
+          if (!tasks.length && (!byStatus || !list.length)) return null;
+          const tone = column
+            ? column
+            : view.group === 'due'
+            ? periodTones[name as keyof typeof periodTones]
+            : view.group === 'project'
+            ? 'project'
+            : 'all';
+          const Icon = tone === 'project' ? Folder : tone === 'later' ? CalendarDays : filterIcons[tone];
           return (
-            <section key={name} className="surface overflow-hidden">
+            <section key={name} className="inbox-group" data-tone={tone} {...drop}>
               <button
-                className="w-full p-3 text-left font-semibold"
+                className="inbox-heading"
                 aria-expanded={!collapsed.includes(name)}
                 onClick={() =>
                   fold(collapsed.includes(name) ? collapsed.filter((n) => n !== name) : [...collapsed, name])
                 }
               >
-                {collapsed.includes(name) ? '▸' : '▾'} {name} · {tasks.length}
+                <Icon size={17} aria-hidden />
+                <span>{name}</span>
+                <b>{tasks.length}</b>
+                <ChevronDown size={16} aria-hidden />
               </button>
-              {!collapsed.includes(name) &&
-                (table ? (
-                  <div className="overflow-auto">
-                    <table className="w-full text-left">
-                      <thead>
-                        <tr>
-                          <th>งาน</th>
-                          <th>ความสำคัญ</th>
-                          <th>กำหนดส่ง</th>
-                          <th>สถานะ</th>
-                        </tr>
-                      </thead>
-                      <tbody>{tasks.map(row)}</tbody>
-                    </table>
-                  </div>
-                ) : (
-                  tasks.map(row)
-                ))}
+              {!collapsed.includes(name) && (
+                <div className="inbox-sheet">
+                  {!tasks.length ? (
+                    <div className="inbox-drop-empty">
+                      {drop['data-drop'] === 'blocked'
+                        ? 'ย้ายมาที่นี่ไม่ได้'
+                        : drop['data-drop'] === 'available' || drop['data-drop'] === 'over'
+                        ? 'วางงานที่นี่'
+                        : 'ยังไม่มีงาน'}
+                    </div>
+                  ) : table ? (
+                    <div className="overflow-auto" data-drag-scroll>
+                      <table className="w-full text-left">
+                        <thead>
+                          <tr>
+                            <th>งาน</th>
+                            <th>ความสำคัญ</th>
+                            <th>กำหนดส่ง</th>
+                            <th>สถานะ</th>
+                          </tr>
+                        </thead>
+                        <tbody>{tasks.map(row)}</tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    tasks.map(row)
+                  )}
+                </div>
+              )}
             </section>
           );
         })}

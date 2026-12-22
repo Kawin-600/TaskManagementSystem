@@ -1,5 +1,6 @@
+import { useDropZone } from '../workspace/useDragPreview';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { CalendarDays, GripVertical, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import {
   addDays, calculateDaysBetween, formatThaiDateFull, formatThaiDateShort, getThaiMonthYearString,
   isTaskOverdue, shiftMonth,
@@ -34,8 +35,7 @@ export function CalendarBoard({
   const [selected, setSelected] = useState(todayStr);
   const [panelOpen, setPanelOpen] = useState(false);
   const [expandedWeeks, setExpandedWeeks] = useState<string[]>([]);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [target, setTarget] = useState('');
+  const { active: dragId, target, source } = useDropZone();
   const inspector = useRef<HTMLElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
   const date = selected.startsWith(yearMonth) ? selected : yearMonth + '-01';
@@ -142,7 +142,7 @@ export function CalendarBoard({
         {taskList(inRange(yearMonth + '-01', addDays(shiftMonth(yearMonth, 1) + '-01', -1)), 'ไม่พบงานในเดือนนี้ ลองเปลี่ยนเดือนหรือตัวกรอง')}
       </> : view === 'day' ? dailyList() : (
         <div className="flex flex-col gap-3 xl:flex-row">
-          <div className="min-w-0 flex-1 overflow-x-auto [container-type:inline-size]">
+          <div data-drag-root className="min-w-0 flex-1 overflow-x-auto [container-type:inline-size]">
             <div className="min-w-[630px] overflow-hidden rounded-lg border border-slate-200">
               <div className="grid grid-cols-7 bg-slate-50 py-2 text-center text-xs font-medium text-slate-600">
                 {THAI_DAYS.map(name => <span key={name}>{name}</span>)}
@@ -156,21 +156,9 @@ export function CalendarBoard({
                 return <div key={start} data-week={start} className="relative min-h-[94px] border-t border-slate-200">
                   <div className="absolute inset-0 grid grid-cols-7 divide-x divide-slate-100">
                     {days.map(day => {
-                      const allowed = dragging && day.dateStr >= dragging.startDate && editing?.canChange(dragging);
                       return <div key={day.dateStr} className={`group relative ${target === day.dateStr ? 'bg-indigo-100' :
                         date === day.dateStr ? 'bg-indigo-50' : day.isWeekend || !day.isCurrentMonth ? 'bg-slate-50' : ''}`}
-                        onDragOver={event => {
-                          if (!dragging) return;
-                          event.preventDefault();
-                          event.dataTransfer.dropEffect = allowed ? 'move' : 'none';
-                          setTarget(allowed ? day.dateStr : '');
-                        }}
-                        onDrop={event => {
-                          event.preventDefault();
-                          if (allowed) void editing?.changeDate(dragging, 'dueDate', day.dateStr);
-                          setDragId(null);
-                          setTarget('');
-                        }}>
+                        data-drop-id={day.dateStr}>
                         <button type="button" className="flex h-full w-full items-start p-1 hover:bg-indigo-50/60"
                           aria-label={formatThaiDateFull(day.dateStr)} aria-pressed={date === day.dateStr}
                           aria-current={day.isToday ? 'date' : undefined}
@@ -200,13 +188,16 @@ export function CalendarBoard({
                           const overdue = isTaskOverdue(task, todayStr);
                           const duration = calculateDaysBetween(task.startDate, task.dueDate);
                           const label = task.title + featureLabel(task);
-                          return <button key={task.id} type="button" draggable={!!editing?.canChange(task)}
-                            onDragStart={event => {
-                              event.dataTransfer.effectAllowed = 'move';
-                              event.dataTransfer.setData('text/plain', task.id);
-                              setDragId(task.id);
-                            }}
-                            onDragEnd={() => { setDragId(null); setTarget(''); }}
+                          return <button key={task.id} type="button"
+                            {...(editing?.canChange(task) && {
+                              ...source(task.id, label, date => {
+                                if (date !== task.dueDate) void editing.changeDate(task, 'dueDate', date);
+                              }, element => {
+                                const day = element.closest<HTMLElement>('[data-drop-id]')?.dataset.dropId;
+                                return day && day >= task.startDate ? day : undefined;
+                              }),
+                              'data-grip': '',
+                            })}
                             onClick={() => onTaskClick(task.id)}
                             title={`${label} · ${duration} วัน · ${formatThaiDateShort(task.dueDate)}`}
                             style={{ gridColumn: `${startCol + 1} / span ${spanCols}`, backgroundColor: color }}
@@ -216,7 +207,7 @@ export function CalendarBoard({
                               ${dragging ? '' : 'pointer-events-auto'}`}>
                             {overdue && <span className="sr-only">เลยกำหนด </span>}
                             <span className="flex min-w-0 items-center gap-1.5">
-                              <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/90" />
+                              {editing?.canChange(task) ? <GripVertical size={14} className="shrink-0" /> : <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/90" />}
                               <span className="truncate">{label}</span>
                             </span>
                             <span className="ml-1 shrink-0 rounded-md bg-black/20 px-1 py-0.5 text-[10px] tabular-nums">

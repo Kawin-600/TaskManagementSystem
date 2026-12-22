@@ -1,3 +1,4 @@
+import { pointerDrag } from '../../../test/pointerDrag';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import type { Milestone, Project, Task, User } from '../../../types/models';
@@ -68,12 +69,9 @@ describe('Schedule planning', () => {
     const update = vi.fn().mockResolvedValue(task);
     const { result } = renderHook(() => useScheduleEditing(user, [project], update));
     render(<CalendarBoard {...calendar} editing={result.current} />);
-    const dataTransfer = { setData: vi.fn() };
-    fireEvent.dragStart(screen.getAllByText(task.title)[0], { dataTransfer });
-    fireEvent.drop(screen.getByRole('button', { name: '1 ธันวาคม 2569' }), { dataTransfer });
+    pointerDrag(screen.getAllByText(task.title)[0], screen.getByRole('button', { name: '1 ธันวาคม 2569' }));
     expect(update).not.toHaveBeenCalled();
-    fireEvent.dragStart(screen.getAllByText(task.title)[0], { dataTransfer });
-    fireEvent.drop(screen.getByRole('button', { name: '6 ธันวาคม 2569' }), { dataTransfer });
+    pointerDrag(screen.getAllByText(task.title)[0], screen.getByRole('button', { name: '6 ธันวาคม 2569' }));
     expect(update).toHaveBeenCalledWith('t', { dueDate: '2026-12-06' });
     const staff = renderHook(() => useScheduleEditing({ ...user, role: 'staff', id: 's' }, [project], update));
     expect(staff.result.current.canChange(task)).toBe(false);
@@ -113,8 +111,7 @@ describe('Schedule planning', () => {
       editing={{ canChange: () => true, changeDate }} onZoomChange={vi.fn()} onColorModeChange={vi.fn()} />);
     const resize = (title: string, day: number) => {
       const handle = screen.getByTitle(title);
-      fireEvent.dragStart(handle, { dataTransfer: { setData: vi.fn() } });
-      fireEvent(handle, new MouseEvent('drop', { bubbles: true, clientX: (day - 1) * 40 + 5 }));
+      pointerDrag(handle, handle, (day - 1) * 40 + 5);
     };
     resize('ลากเพื่อปรับวันเริ่มต้น', 3);
     expect(changeDate).toHaveBeenLastCalledWith(task, 'startDate', '2026-12-03');

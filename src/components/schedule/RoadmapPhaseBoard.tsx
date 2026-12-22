@@ -1,5 +1,6 @@
-import { useMemo, useState, type DragEvent } from 'react';
-import { Calendar as CalendarIcon, Plus } from 'lucide-react';
+import { useDropZone } from '../workspace/useDragPreview';
+import { useMemo } from 'react';
+import { Calendar as CalendarIcon, GripVertical, Plus } from 'lucide-react';
 import { formatThaiDateShort } from '../../domain/dates';
 import {
   MILESTONE_STATUS_LABELS,
@@ -27,8 +28,7 @@ export function RoadmapPhaseBoard({
   onMovePhase,
   onAddInPhase,
 }: RoadmapPhaseBoardProps) {
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const { active: draggedId, target: dragOverKey, source } = useDropZone();
   const userNames = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users]);
 
   const sections = useMemo(
@@ -48,20 +48,15 @@ export function RoadmapPhaseBoard({
     [projects, milestones],
   );
 
-  const handleDrop = (
-    e: DragEvent<HTMLDivElement>,
-    projectId: string,
-    phase: number | null,
-  ) => {
-    e.preventDefault();
-    setDragOverKey(null);
-    const id = draggedId || e.dataTransfer?.getData('text/plain');
-    setDraggedId(null);
-    const milestone = milestones.find((m) => m.id === id);
-    // A card only moves between phases of its own project.
-    if (!canManageProject(projectId) || !milestone || milestone.projectId !== projectId || milestone.phase === phase) return;
-    onMovePhase(milestone, phase);
-  };
+  function moveCard(m: Milestone) {
+    return source(m.id, m.title, key => {
+      const value = key.slice(m.projectId.length + 1);
+      const phase = value === 'unassigned' ? null : value === 'new'
+        ? getPhaseCount(milestones.filter(item => item.projectId === m.projectId)) + 1
+        : Number(value);
+      if (canManageProject(m.projectId) && m.phase !== phase) onMovePhase(m, phase);
+    });
+  }
 
   const renderMilestoneCard = (m: Milestone, manageable: boolean) => {
     const status = getMilestoneStatus(m, todayStr);
@@ -71,19 +66,7 @@ export function RoadmapPhaseBoard({
         key={m.id}
         data-testid={`phase-card-${m.id}`}
         data-phase={m.phase ?? ''}
-        draggable={manageable}
-        onDragStart={(e) => {
-          if (!manageable) {
-            e.preventDefault();
-            return;
-          }
-          setDraggedId(m.id);
-          e.dataTransfer?.setData('text/plain', m.id);
-        }}
-        onDragEnd={() => {
-          setDraggedId(null);
-          setDragOverKey(null);
-        }}
+        {...(manageable && moveCard(m))}
         role={manageable ? 'button' : undefined}
         tabIndex={manageable ? 0 : undefined}
         onKeyDown={event => {
@@ -100,7 +83,8 @@ export function RoadmapPhaseBoard({
         } ${draggedId === m.id ? 'rotate-1 opacity-50' : ''}`}
       >
         <div className="flex items-start justify-between gap-2">
-          <p className="font-bold leading-snug text-slate-800">{m.title}</p>
+          {manageable && <span className="drag-grip" data-grip title="ลากเพื่อย้าย Phase"><GripVertical size={16} /></span>}
+          <p className="flex-1 font-bold leading-snug text-slate-800">{m.title}</p>
           <span
             className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${styles.badge}`}
           >
@@ -128,18 +112,6 @@ export function RoadmapPhaseBoard({
     <div className="space-y-8 p-4 md:p-5">
       {sections.map(({ project, projectMilestones, unassignedMilestones, phases, phaseCount }) => {
         const manageable = canManageProject(project.id);
-        const dropProps = (phase: number | null, key: string) =>
-          manageable
-            ? {
-                onDragOver: (e: DragEvent<HTMLDivElement>) => {
-                  e.preventDefault();
-                  setDragOverKey(key);
-                },
-                onDragLeave: () => setDragOverKey(null),
-                onDrop: (e: DragEvent<HTMLDivElement>) => handleDrop(e, project.id, phase),
-              }
-            : {};
-
         return (
           <section key={project.id} aria-label={project.name}>
             <div className="mb-3 flex items-center gap-2.5 text-sm">
@@ -153,11 +125,11 @@ export function RoadmapPhaseBoard({
               </span>
             </div>
 
-            <div className="flex items-stretch gap-4 overflow-x-auto pb-3">
+            <div data-drag-root className="flex items-stretch gap-4 overflow-x-auto pb-3">
               {(manageable || unassignedMilestones.length > 0) && (
                 <div
                   data-testid={`phase-col-${project.id}-unassigned`}
-                  {...dropProps(null, `${project.id}-unassigned`)}
+                  data-drop-id={`${project.id}-unassigned`}
                   className={`flex w-72 shrink-0 flex-col rounded-2xl border p-3 transition ${
                     dragOverKey === `${project.id}-unassigned`
                       ? 'border-indigo-400 bg-indigo-50/80'
@@ -183,7 +155,7 @@ export function RoadmapPhaseBoard({
                   <div
                     key={key}
                     data-testid={`phase-col-${project.id}-${phase}`}
-                    {...dropProps(phase, key)}
+                    data-drop-id={key}
                     className={`flex w-72 shrink-0 flex-col rounded-2xl border p-3 transition ${
                       dragOverKey === key
                         ? 'border-indigo-400 bg-indigo-50/80'
@@ -240,19 +212,7 @@ export function RoadmapPhaseBoard({
                               key={m.id}
                               data-testid={`phase-card-${m.id}`}
                               data-phase={m.phase ?? ''}
-                              draggable={manageable}
-                              onDragStart={(e) => {
-                                if (!manageable) {
-                                  e.preventDefault();
-                                  return;
-                                }
-                                setDraggedId(m.id);
-                                e.dataTransfer?.setData('text/plain', m.id);
-                              }}
-                              onDragEnd={() => {
-                                setDraggedId(null);
-                                setDragOverKey(null);
-                              }}
+                              {...(manageable && moveCard(m))}
                               onClick={() => manageable && onMilestoneClick(m)}
                               className={`p-3 text-xs transition ${
                                 manageable
@@ -261,7 +221,8 @@ export function RoadmapPhaseBoard({
                               } ${draggedId === m.id ? 'opacity-50' : ''}`}
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <p className="font-bold leading-snug text-slate-800">{m.title}</p>
+                                {manageable && <span className="drag-grip" data-grip title="ลากเพื่อย้าย Phase"><GripVertical size={16} /></span>}
+                                <p className="flex-1 font-bold leading-snug text-slate-800">{m.title}</p>
                                 <span
                                   className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${styles.badge}`}
                                 >
@@ -287,7 +248,7 @@ export function RoadmapPhaseBoard({
               {manageable && (
                 <div
                   data-testid={`phase-col-${project.id}-new`}
-                  {...dropProps(phaseCount + 1, `${project.id}-new`)}
+                  data-drop-id={`${project.id}-new`}
                   className={`flex w-56 shrink-0 flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-4 text-center text-xs transition ${
                     dragOverKey === `${project.id}-new`
                       ? 'border-indigo-400 bg-indigo-50/80 text-indigo-700'

@@ -1,5 +1,6 @@
+import { pointerDrag } from '../../test/pointerDrag';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LocalStorageRepository } from '../../services/workspaceRepository';
@@ -35,12 +36,7 @@ async function mountPhaseBoard(userId: string) {
 }
 
 function dragCardTo(cardId: string, columnTestId: string) {
-  fireEvent.dragStart(screen.getByTestId(`phase-card-${cardId}`), {
-    dataTransfer: { setData: vi.fn(), getData: () => cardId },
-  });
-  fireEvent.drop(screen.getByTestId(columnTestId), {
-    dataTransfer: { getData: () => cardId },
-  });
+  pointerDrag(screen.getByTestId(`phase-card-${cardId}`), screen.getByTestId(columnTestId));
 }
 
 describe('Roadmap phase board', () => {

@@ -17,10 +17,11 @@ function LocationDisplay() {
   return <div data-testid="loc">{`${loc.pathname}${loc.search}`}</div>;
 }
 
-async function mountWithUser(userId: string, initialEntries: string[], ui: JSX.Element) {
+async function mountWithUser(userId: string, initialEntries: string[], ui: JSX.Element, executive = false) {
   localStorage.clear();
   const repo = new LocalStorageRepository(() => '2026-11-20');
   const auth = new LocalAuthService(repo);
+  if (executive) await repo.updateUserRole(userId, 'executive', 'u1');
   await auth.loginAsDemoUser(userId);
 
   return {
@@ -106,6 +107,85 @@ describe('Core Workspace Pages', () => {
     expect(container.querySelectorAll('[data-task-id]')).toHaveLength(count);
   });
 
+  it('drags My Tasks into an empty status, keeps review routing and blocks direct completion by staff', async () => {
+    const open = vi.fn();
+    const { container, repo } = await mountWithUser(
+      'u3', ['/my-tasks'], <MyTasksPage onOpenTaskDetail={open} onOpenCreateTask={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'บอร์ด' }));
+    const column = (status: string) => container.querySelector<HTMLElement>(`section[data-column="${status}"]`)!;
+    const find = (id: string) => container.querySelector<HTMLElement>(`[data-task-id="${id}"]`)!;
+    const move = (id: string, status: string) => {
+      const card = find(id);
+      const target = column(status);
+      pointer('pointerdown', card, card);
+      pointer('pointermove', card, target, 80);
+      // A touch grip loses its initial capture when the card captures the pointer.
+      pointer('lostpointercapture', card.querySelector<HTMLElement>('[data-grip]')!, target);
+      expect(document.querySelectorAll('.kanban-drag-image')).toHaveLength(1);
+      pointer('pointerup', card, target, 80);
+      expect(document.querySelector('.kanban-drag-image')).toBeNull();
+    };
+    expect(column('review').querySelector('[data-task-id]')).toBeNull();
+    expect(find('t101')).toHaveAttribute('data-movable', 'false');
+    move('t102', 'completed');
+    expect(column('in_progress')).toContainElement(find('t102'));
+    move('t102', 'review');
+    expect(open).toHaveBeenCalledWith('t102');
+    expect((await repo.loadAll()).tasks.find(t => t.id === 't102')?.status).toBe('in_progress');
+    move('t105', 'in_progress');
+    await waitFor(() => expect(column('in_progress')).toContainElement(find('t105')));
+    move('t105', 'todo');
+    await waitFor(() => expect(column('todo')).toContainElement(find('t105')));
+  });
+
+  it('cancels a drag, reorders locally and respects the project WIP limit on My Tasks', async () => {
+    const { container, repo } = await mountWithUser(
+      'u3', ['/my-tasks'], <MyTasksPage onOpenTaskDetail={vi.fn()} onOpenCreateTask={vi.fn()} />,
+    );
+    await screen.findByText(/ออกแบบ DB และ API Architecture/);
+    const card = container.querySelector<HTMLElement>('[data-task-id="t105"]')!;
+    const first = container.querySelector<HTMLElement>('[data-task-id="t102"]')!;
+    const status = container.querySelector<HTMLElement>('button[data-column="in_progress"]')!;
+    const change = vi.spyOn(repo, 'updateTask');
+    pointer('pointerdown', card, card);
+    pointer('pointermove', card, first, 80);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.querySelector('.kanban-drag-image')).toBeNull();
+    expect(screen.getByLabelText('เรียงลำดับ')).toHaveValue('date');
+    localStorage.setItem('taskflow.ui.u3.kanban.p1', JSON.stringify({ wip: 1 }));
+    pointer('pointerdown', card, card);
+    pointer('pointermove', card, status, 80);
+    expect(status).toHaveAttribute('data-drop', 'blocked');
+    pointer('pointerup', card, status, 80);
+    pointer('pointerdown', card, card);
+    pointer('pointermove', card, first, 80);
+    pointer('pointerup', card, first, 80);
+    expect(screen.getByLabelText('เรียงลำดับ')).toHaveValue('manual');
+    expect(container.querySelector('[data-task-id]')).toHaveAttribute('data-task-id', 't105');
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it('keeps the project and status filters when restoring a board and clears bulk selection', async () => {
+    const user = userEvent.setup();
+    const { container } = await mountWithUser('u3', ['/my-tasks'],
+      <MyTasksPage onOpenTaskDetail={vi.fn()} onOpenCreateTask={vi.fn()} />,
+    );
+    await user.selectOptions(await screen.findByLabelText('กรองตามโปรเจค'), 'p1');
+    await user.click(screen.getByRole('button', { name: 'กำลังทำ (2)' }));
+    await user.click(screen.getByRole('button', { name: 'บอร์ด' }));
+    expect(screen.getByLabelText('จัดกลุ่ม')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'บันทึกมุมมอง' }));
+    await user.click(screen.getByRole('checkbox', { name: /เลือก ออกแบบ DB/ }));
+    expect(screen.getByText('เลือก 1 งาน')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+    expect(screen.queryByText('เลือก 1 งาน')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /บอร์ด.*กำลังทำ.*Mobile Banking/ }));
+    expect(screen.getByRole('button', { name: 'บอร์ด', pressed: true })).toBeVisible();
+    expect(screen.getByLabelText('กรองตามโปรเจค')).toHaveValue('p1');
+    expect(container.querySelectorAll('[data-task-id]')).toHaveLength(2);
+  });
+
   it('MyTasksPage lists only current user tasks and honors ?filter=overdue query param', async () => {
     const user = userEvent.setup();
     await mountWithUser(
@@ -157,6 +237,30 @@ describe('Core Workspace Pages', () => {
       <ProjectsOverviewPage onOpenCreateProject={vi.fn()} onOpenEditProject={vi.fn()} />,
     );
     expect(await screen.findByRole('button', { name: /สร้างโปรเจคใหม่/i })).toBeInTheDocument();
+  });
+
+  it('keeps status dragging disabled for executives but allows assignment through the mobile tray', async () => {
+    const personal = await mountWithUser('u3', ['/my-tasks'],
+      <MyTasksPage onOpenTaskDetail={vi.fn()} onOpenCreateTask={vi.fn()} />, true);
+    await screen.findByText(/ออกแบบ DB และ API Architecture/);
+    expect(personal.container.querySelector('[data-task-id="t105"]')).toHaveAttribute('data-movable', 'false');
+    personal.unmount();
+    const { repo } = await mountWithUser('u3', ['/projects/p1'], (
+      <Routes><Route path="/projects/:projectId" element={
+        <ProjectWorkspacePage onOpenCreateTask={vi.fn()} onOpenTaskDetail={vi.fn()}
+          onOpenEditProject={vi.fn()} onOpenMembers={vi.fn()} />
+      } /></Routes>
+    ), true);
+    expect(await screen.findByTestId('kanban-card-t103')).toHaveAttribute('data-movable', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'มอบหมายงาน' }));
+    const grip = screen.getByTestId('assign-card-t103').querySelector<HTMLElement>('[data-grip]')!;
+    pointer('pointerdown', grip, grip, 0);
+    pointer('pointermove', grip, grip);
+    const tray = document.querySelector<HTMLElement>('[data-drag-tray] [data-drop-id=""]')!;
+    expect(tray).toBeInTheDocument();
+    pointer('pointerup', grip, tray);
+    await waitFor(async () => expect((await repo.loadAll()).tasks.find(t => t.id === 't103')?.assigneeId).toBe(''));
+    expect(document.querySelector('[data-drag-tray]')).toBeNull();
   });
 
   it('inserts a card between two cards across columns and reorders within the same module', async () => {

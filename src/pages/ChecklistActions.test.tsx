@@ -1,3 +1,4 @@
+import { pointerDrag } from '../test/pointerDrag';
 import { afterEach, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -66,4 +67,10 @@ it('hides conversion for staff', async () => {
   const { client } = setup();
   await client.click(await screen.findByText('รายงาน'));
   expect(screen.queryByText('เปลี่ยนเป็นงาน')).toBeNull();
+});
+
+it('saves a touch reorder from the grip within a checklist group', async () => {
+  const { requests } = setup();
+  pointerDrag(await screen.findByLabelText('จัดลำดับ รายงาน'), screen.getByLabelText('จัดลำดับ ประชุม'), 60, 'touch');
+  await waitFor(() => expect(requests).toContainEqual({ uid: 'u', op: 'reorder', ids: ['1', '0'] }));
 });

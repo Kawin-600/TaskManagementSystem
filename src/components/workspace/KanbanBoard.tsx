@@ -15,7 +15,7 @@ import { getThaiStatusName } from '../ui/Badges';
 import { KanbanCard } from './KanbanCard';
 import { KanbanQuickAdd, KanbanTools } from './KanbanTools';
 import { TaskModuleGroups } from './TaskModuleGroups';
-import { useKanbanDragPreview } from './useKanbanDragPreview';
+import { useDragPreview } from './useDragPreview';
 import {
   defaultBoard, emptyFilters, filterBoard, recordMove, replayMove, statuses,
   type BoardSort, type CardMove, type Destination,
@@ -62,7 +62,7 @@ export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardP
   const { currentUser } = useAuth();
   const { users, moveTaskStatus, approveTask } = useWorkspace();
   const { showToast } = useToast();
-  const startPreview = useKanbanDragPreview();
+  const startPreview = useDragPreview();
   const [prefs, setPrefs] = usePreference('kanban.' + project.id, defaultBoard);
   const [filters, setFilters] = useState(emptyFilters);
   const [sort, setSort] = useState<BoardSort>('manual');
@@ -147,6 +147,7 @@ export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardP
       return { status, placement: sort === 'manual' ? insertionAt(element, y, task) : undefined };
     }
     startPreview(event, {
+      label: event.pointerType === 'touch' ? task.title : undefined,
       start: () => setDraggedTaskId(task.id),
       hover(element, y) {
         const next = destination(element, y);
@@ -158,7 +159,12 @@ export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardP
         setTarget(null);
         setDraggedTaskId(null);
         const next = destination(element, y);
-        if (next) void move(task, next);
+        if (!next) return;
+        if (next.status === task.status && !next.placement && element?.closest('[data-task-id]')?.getAttribute('data-task-id') !== task.id) {
+          showToast(sort === 'manual' ? 'ลากไปวางบนงานใน Module เดียวกันเพื่อจัดลำดับ' : 'เลือก “เรียงเอง” ก่อนจัดลำดับงาน', 'warning');
+          return;
+        }
+        void move(task, next);
       },
     });
   }
@@ -234,8 +240,8 @@ export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardP
         <UndoIcon size={15} />{history.redo ? 'ทำซ้ำการย้าย' : 'ย้อนการย้าย'}
       </button>}
     </div>
-    <div ref={scroll} data-kanban-board data-dragging={!!dragged} className="kanban-scroll" onDragStart={event => event.preventDefault()}>
-      <div className="kanban-mobile-tabs">
+    <div ref={scroll} data-drag-root data-kanban-board data-dragging={!!dragged} className="kanban-scroll" onDragStart={event => event.preventDefault()}>
+      <div className="kanban-mobile-tabs" data-drag-toolbar>
         {visible.map(id => <button type="button" key={id} data-column={id}
           className={`kanban-col ${dropClass(id)}`} aria-pressed={active === id}
           onClick={() => { setSelected(id); if (scroll.current) scroll.current.scrollTop = 0; }}>
