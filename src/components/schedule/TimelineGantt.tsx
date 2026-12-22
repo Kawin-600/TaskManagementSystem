@@ -1,12 +1,13 @@
-import { useDropZone } from '../workspace/useDragPreview';
-import { Fragment, useLayoutEffect, useRef, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Diamond } from 'lucide-react';
-import { calculateDaysBetween, formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
+import { useDragPreview } from '../workspace/useDragPreview';
+import { Fragment, useLayoutEffect, useRef, useMemo, useState, type PointerEvent } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Diamond, LockKeyhole } from 'lucide-react';
+import { addDays, calculateDaysBetween, formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
 import { computeGanttBarBounds } from '../../domain/scheduleLayout';
 import type { Milestone, Project, Task, TaskStatus, User } from '../../types/models';
 import { AvatarCircle, getThaiStatusName } from '../ui/Badges';
 import { scales, taskProgress, timelineScale, type Scale } from './timelineScale';
-import type { DateField, ScheduleEditing } from './useScheduleEditing';
+import { proposedDates, type ScheduleAction, type ScheduleEditing } from './useScheduleEditing';
+import { DateEdge, useScheduleChange } from './useScheduleChange';
 import './schedule.css';
 
 export type TimelineZoom = 'compact' | 'normal' | 'wide';
@@ -44,7 +45,9 @@ export function TimelineGantt({
   const viewport = useRef<HTMLDivElement>(null);
   const [showMarkers, setShowMarkers] = useState(() => !window.matchMedia?.('(max-width: 767px)').matches);
   const [collapsed, setCollapsed] = useState<string[]>([]);
-  const { active, target, source } = useDropZone();
+  const beginDrag = useDragPreview();
+  const [preview, setPreview] = useState<Task>();
+  const { requestChange, confirming, confirmation } = useScheduleChange(tasks, projects, editing);
   const { days, headers } = useMemo(() => timelineScale(yearMonth, todayStr, scale), [yearMonth, todayStr, scale]);
   const width = Math.round(scales[scale].dayWidth * ({ compact: 0.75, normal: 1, wide: 1.5 })[zoom]);
   const projectMap = new Map(projects.map(p => [p.id, p]));
@@ -71,16 +74,52 @@ export function TimelineGantt({
   const markers = milestones.filter(m => m.endDate >= days[0].dateStr && m.endDate <= days[days.length - 1].dateStr);
   const dayIndex = (date: string) => days.findIndex(day => day.dateStr === date);
 
-  function resize(task: Task, field: DateField) {
-    return source(task.id, task.title, date => {
-      if (date !== task[field]) void editing?.changeDate(task, field, date);
-    }, (element, x) => {
-      const row = element.closest<HTMLElement>('[data-gantt-row]');
-      if (row?.dataset.ganttRow !== task.id || !editing?.canChange(task)) return;
-      const index = Math.floor((x - row.getBoundingClientRect().left) / width);
-      const next = days[index]?.dateStr;
-      if (!next || (field === 'startDate' ? next > task.dueDate : next < task.startDate)) return;
-      return next;
+  function pan(direction: number) {
+    const el = viewport.current;
+    if (!el) return;
+    const label = el.querySelector<HTMLElement>('.timeline-label')?.offsetWidth ?? 0;
+    const step = Math.max(1, Math.floor((el.clientWidth - label) * .8 / width));
+    el.scrollBy({ left: direction * step * width,
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
+
+  function dragDates(event: PointerEvent<HTMLElement>, task: Task, action: ScheduleAction) {
+    const row = event.currentTarget.closest<HTMLElement>('[data-gantt-row]');
+    if (!row || confirming || !editing?.canChange(task)) return;
+    const startX = event.clientX - row.getBoundingClientRect().left;
+    const original = action === 'dueDate' ? task.dueDate : task.startDate;
+    // Measure movement within the row, including horizontal auto-scroll and clipped bars.
+    function targetDate(element: Element | null, x: number) {
+      if (!element || !row?.contains(element)) return;
+      const offset = x - row.getBoundingClientRect().left;
+      if (offset < 0 || offset >= days.length * width) return;
+      const shift = Math.round((offset - startX) / width);
+      const date = addDays(original, shift);
+      if (action !== 'move' && dayIndex(date) < 0) return;
+      return date;
+    }
+    let last: string | undefined | null = null;
+    beginDrag(event, {
+      label: task.title || 'ปรับวันที่',
+      holdOnTouch: action === 'move',
+      horizontalInset: viewport.current?.querySelector<HTMLElement>('.timeline-label')?.offsetWidth ?? 0,
+      start: () => setPreview(task),
+      hover(element, _, x, image) {
+        const date = targetDate(element, x);
+        if (date === last) return;
+        last = date;
+        const dates = date && proposedDates(task, action, date);
+        image.textContent = dates
+          ? `${formatThaiDateShort(dates.startDate)} – ${formatThaiDateShort(dates.dueDate)} · ${calculateDaysBetween(dates.startDate, dates.dueDate)} วัน`
+          : date ? 'วันเริ่มต้นต้องไม่เกินกำหนดส่ง' : 'วางในแถวเดิมของงาน';
+        image.classList.add('calendar-resize-label');
+        image.dataset.invalid = String(!dates);
+        setPreview(dates ? { ...task, ...dates } : task);
+      },
+      finish(element, _, x) {
+        setPreview(undefined);
+        requestChange(task, action, targetDate(element, x));
+      },
     });
   }
 
@@ -106,6 +145,15 @@ export function TimelineGantt({
       </div>
     </div>
 
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="flex shrink-0 rounded-lg border border-slate-200" role="group" aria-label="เลื่อนดูไทม์ไลน์">
+        <button type="button" className="schedule-control" aria-label="เลื่อนไปทางซ้าย" onClick={() => pan(-1)}><ChevronLeft size={16} /></button>
+        <button type="button" className="schedule-control" aria-label="เลื่อนไปทางขวา" onClick={() => pan(1)}><ChevronRight size={16} /></button>
+      </div>
+      {tasks.some(task => editing?.canChange(task)) && (
+        <p className="text-right text-slate-500">กดค้างแล้วลากแถบเพื่อย้ายงาน หรือลากขอบเพื่อปรับวันที่</p>
+      )}
+    </div>
     <div data-drag-root ref={viewport} className="overflow-auto rounded-lg border border-slate-200">
       <div className="relative w-max [--label:160px] md:[--label:260px]">
         <div className="pointer-events-none absolute inset-y-0 left-[var(--label)] flex">
@@ -166,13 +214,16 @@ export function TimelineGantt({
               const color = colorMode === 'status' ? STATUS_BAR_COLORS[task.status] : project?.color ?? '#4f46e5';
               const progress = taskProgress(task);
               const summary = progress === null ? getThaiStatusName(task.status) : progress + '%';
-              const editable = editing?.canChange(task);
+              const locked = task.status === 'completed';
+              const editable = !locked && editing?.canChange(task);
+              const proposed = preview?.id === task.id ? computeGanttBarBounds(preview, days, width) : null;
               const dependencies = (task.dependsOn || []).map(id => taskMap.get(id)).filter((t): t is Task => !!t && t.id !== task.id);
               return <div key={task.id} className="timeline-row relative flex border-b border-slate-100">
                 <div className="timeline-label flex-col !items-stretch">
                   <button type="button" data-task-id={task.id} className="flex min-w-0 items-center gap-2 text-left hover:underline"
                     title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)}`} onClick={() => onTaskClick(task.id)}>
-                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: project?.color }} />
+                    {locked ? <LockKeyhole size={14} className="shrink-0 text-emerald-600" aria-label="ล็อกงานที่เสร็จแล้ว" />
+                      : <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: project?.color }} />}
                     <span className="min-w-0 flex-1">
                       <span className={`block truncate font-medium ${overdue ? 'text-rose-700' : ''}`}>{task.title}</span>
                       <span className="block truncate text-[11px] text-slate-500">{task.feature || getThaiStatusName(task.status)}</span>
@@ -185,28 +236,40 @@ export function TimelineGantt({
                 </div>
                 <div style={{ width: days.length * width }} className="relative flex items-center"
                   data-gantt-row={task.id}>
-                  {bounds.isVisible && <div className="absolute flex h-7 items-center"
+                  {bounds.isVisible && <div className="absolute flex h-7 items-center" data-drag-origin={!!proposed || undefined}
                     style={{ left: bounds.leftPx, width: bounds.widthPx }}>
                     <button type="button" data-task-id={task.id} data-testid={`gantt-bar-${task.id}`} onClick={() => onTaskClick(task.id)}
+                      data-completed={locked} data-grip={editable ? '' : undefined}
+                      onPointerDown={editable ? event => dragDates(event, task, 'move') : undefined}
+                      onKeyDown={editable ? event => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                        event.preventDefault();
+                        requestChange(task, 'move', addDays(task.startDate, event.key === 'ArrowLeft' ? -1 : 1));
+                      } : undefined}
                       aria-label={task.title + ' · ' + summary} title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)} · ${calculateDaysBetween(task.startDate, task.dueDate)} วัน · ${summary}`}
                       style={{ backgroundColor: color }}
-                      className={`relative h-full w-full overflow-hidden rounded text-left text-[11px] ${task.status === 'completed' ? 'ring-2 ring-emerald-500' : overdue ? 'ring-1 ring-rose-500' : ''}`}>
+                      className={`timeline-bar relative h-full w-full overflow-hidden rounded text-left text-[11px] ${locked ? 'ring-2 ring-emerald-500' : overdue ? 'ring-1 ring-rose-500' : ''}`}>
                       <span className="absolute inset-0 bg-[var(--paper)] opacity-80" />
                       {progress !== null && <span className="absolute inset-y-0 left-0 opacity-30" style={{ backgroundColor: color, width: progress + '%' }} />}
                       <span className="relative block truncate px-3 font-semibold text-slate-900">{summary} · {task.feature || task.title}</span>
                     </button>
                     {editable && (['startDate', 'dueDate'] as const).map(field => {
                       if (dayIndex(task[field]) === -1) return null;
-                      return <span key={field} data-grip title={field === 'startDate' ? 'ลากเพื่อปรับวันเริ่มต้น' : 'ลากเพื่อปรับกำหนดส่ง'}
-                        {...resize(task, field)}
-                        style={bounds.widthPx < 32 ? { [field === 'startDate' ? 'left' : 'right']: -10 } : undefined}
-                        className={`absolute inset-y-0 grid w-4 cursor-ew-resize place-items-center hover:bg-black/10 ${field === 'startDate' ? 'left-0' : 'right-0'}`}>
+                      const left = field === 'startDate';
+                      // Leave the middle of short bars available for opening and moving the task.
+                      const space = left ? bounds.leftPx : days.length * width - bounds.leftPx - bounds.widthPx;
+                      const narrow = bounds.widthPx < 48;
+                      const side = narrow && space >= 16 ? (left ? 'right-full' : 'left-full') : (left ? 'left-0' : 'right-0');
+                      const vertical = narrow && space < 16 ? 'top-0 h-3.5' : 'inset-y-0';
+                      return <DateEdge key={field} task={task} field={field} first={days[0].dateStr} last={days[days.length - 1].dateStr}
+                        requestChange={requestChange} onPointerDown={event => dragDates(event, task, field)}
+                        className={`absolute grid w-4 cursor-ew-resize place-items-center hover:bg-black/10 ${side} ${vertical}`}>
                         <span className="h-3 w-0.5 bg-slate-700/50" />
-                      </span>;
+                      </DateEdge>;
                     })}
                   </div>}
-                  {active === task.id && target && <span className="pointer-events-none absolute z-10 whitespace-nowrap rounded bg-indigo-700 px-2 py-1 text-white"
-                    style={{ left: Math.min(width * dayIndex(target), width * days.length - 90) }}>{formatThaiDateShort(target)}</span>}
+                  {proposed?.isVisible && <span className="pointer-events-none absolute h-7 rounded border-2 border-indigo-600 bg-indigo-500/20"
+                    style={{ left: proposed.leftPx, width: proposed.widthPx }} />}
                 </div>
               </div>;
             })}
@@ -215,6 +278,7 @@ export function TimelineGantt({
         {!tasks.length && <div className="timeline-label">ไม่มีรายการงาน</div>}
       </div>
     </div>
+    {confirmation}
     <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-slate-600">
       {todayIndex >= 0 && <span className="border-l-2 border-rose-500 pl-2">วันนี้</span>}
       {markers.length > 0 && <span className="flex items-center gap-1"><Diamond size={12} className="fill-indigo-600 text-indigo-600" />กำหนดส่ง Milestone</span>}

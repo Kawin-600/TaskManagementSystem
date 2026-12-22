@@ -10,3 +10,8 @@ dist/
 cloudflared.exe
 .line-tunnel.log
 .line-tunnel-status/
+
+.agents/skills/design-taste-frontend
+.agents/skills/taste-copywriting
+.agents/skills/frontend-design
+skills-lock.json

@@ -39,6 +39,7 @@
   }
 }
 
+.timeline-bar[data-grip] { touch-action: pan-x pan-y; }
 .timeline-label {
   position: sticky;
   left: 0;

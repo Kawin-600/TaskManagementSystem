@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEve
 type DragHandlers = {
   label?: string;
   fullCard?: boolean;
+  holdOnTouch?: boolean;
+  horizontalInset?: number;
   maxWidth?: number;
   start: () => void;
   hover: (element: Element | null, y: number, x: number, preview: HTMLElement) => void;
@@ -18,7 +20,7 @@ export function useDragPreview() {
     const origin = event.target as Element;
     if (event.button !== 0 || event.isPrimary === false || cleanup.current) return;
     const handle = origin.closest('[data-grip], [data-card-title]');
-    const hold = handlers.fullCard && !handle && event.pointerType === 'touch';
+    const hold = event.pointerType === 'touch' && (handlers.holdOnTouch || (handlers.fullCard && !handle));
     if (
       !handle &&
       ((event.pointerType === 'touch' && !hold) ||
@@ -61,8 +63,14 @@ export function useDragPreview() {
       const pane = over?.closest<HTMLElement>('[data-drag-tray]') ?? board;
       const { top, bottom, left, right } = pane.getBoundingClientRect();
       const { clientX: x, clientY: y } = pointer;
-      const dx = x < left + 40 ? -12 : x > right - 40 ? 12 : 0;
-      const dy = y < Math.max(top, 0) + 60 ? -12 : y > Math.min(bottom, innerHeight) - 52 ? 12 : 0;
+      const start = left + (handlers.horizontalInset ?? 0);
+      const horizontalOnly = handlers.horizontalInset !== undefined;
+      const edge = horizontalOnly ? Math.min(40, (right - start) / 4) : 40;
+      // An edge handle can start inside the scroll zone. Dragging inward must not scroll it away.
+      const dx = x < start + edge && (!horizontalOnly || x < startX) ? -12
+        : x > right - edge && (!horizontalOnly || x > startX) ? 12 : 0;
+      const dy = horizontalOnly ? 0
+        : y < Math.max(top, 0) + 60 ? -12 : y > Math.min(bottom, innerHeight) - 52 ? 12 : 0;
       const previousTop = pane.scrollTop;
       const previousLeft = pane.scrollLeft;
       const previousPaneTop = scrollPane?.scrollTop;

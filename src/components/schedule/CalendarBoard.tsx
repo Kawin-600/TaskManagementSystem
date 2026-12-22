@@ -8,7 +8,7 @@ import {
 import { buildCalendarWeeks, packWeekLanes } from '../../domain/scheduleLayout';
 import type { Project, Task } from '../../types/models';
 import { StatusBadge } from '../ui/Badges';
-import { Modal } from '../ui/Modal';
+import { DateEdge, useScheduleChange } from './useScheduleChange';
 import { proposedDates, type DateField, type ScheduleAction, type ScheduleEditing } from './useScheduleEditing';
 import './schedule.css';
 
@@ -29,7 +29,6 @@ const views = { day: 'วัน', week: 'สัปดาห์', month: 'เด�
 type View = keyof typeof views;
 const MAX_VISIBLE_LANES = 3;
 
-type DateChange = { task: Task; action: ScheduleAction; date: string };
 type ResizePreview = { task: Task; target?: string };
 
 // Before pointer capture takes effect the pointer may still be over a bar.
@@ -51,10 +50,7 @@ export function CalendarBoard({
   const [panelOpen, setPanelOpen] = useState(false);
   const [expandedWeeks, setExpandedWeeks] = useState<string[]>([]);
   const beginDrag = useDragPreview();
-  const [change, setChange] = useState<DateChange>();
-  const proposed = change && proposedDates(change.task, change.action, change.date);
-  const current = change && tasks.find(task => task.id === change.task.id);
-  const unchanged = current && editing?.canChange(current) && JSON.stringify(current) === JSON.stringify(change?.task);
+  const { requestChange, confirming, confirmation } = useScheduleChange(tasks, projects, editing);
   const [preview, setPreview] = useState<ResizePreview>();
   const inspector = useRef<HTMLElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
@@ -70,15 +66,8 @@ export function CalendarBoard({
     ? formatThaiDateShort(week[0].dateStr) + ' – ' + formatThaiDateShort(week[6].dateStr)
     : getThaiMonthYearString(yearMonth);
 
-  function requestChange(task: Task, action: ScheduleAction, next?: string) {
-    if (!next || !editing?.canChange(task) || change) return;
-    const dates = proposedDates(task, action, next);
-    if (!dates || (dates.startDate === task.startDate && dates.dueDate === task.dueDate)) return;
-    setChange({ task, action, date: next });
-  }
-
   function dragDates(event: PointerEvent<HTMLElement>, task: Task, action: ScheduleAction, segmentStart?: string) {
-    if (change || !editing?.canChange(task)) return;
+    if (confirming || !editing?.canChange(task)) return;
     // Keep the grabbed day under the pointer, even on a continuation in a later week.
     const grabbed = calendarDateAt(event.currentTarget, event.clientX) ?? segmentStart ?? task.startDate;
     const offset = action === 'move' ? calculateDaysBetween(task.startDate, grabbed) - 1 : 0;
@@ -108,33 +97,9 @@ export function CalendarBoard({
   }
 
   function resizeHandle(task: Task, field: DateField) {
-    const left = field === 'startDate';
-    const title = left ? 'ลากเพื่อปรับวันเริ่มต้น' : 'ลากเพื่อปรับกำหนดส่ง';
-    const first = daysShown[0][0].dateStr;
-    const last = daysShown[daysShown.length - 1][6].dateStr;
-    const min = !left && task.startDate > first ? task.startDate : first;
-    const max = left && task.dueDate < last ? task.dueDate : last;
-    function commit(next: string) {
-      if (next >= min && next <= max) requestChange(task, field, next);
-    }
-
-    return <span data-grip data-edge={field} title={title}
-      className="calendar-edge cursor-ew-resize" tabIndex={0} role="slider"
-      aria-label={`${left ? 'วันเริ่มต้น' : 'กำหนดส่ง'} ${task.title}`}
-      aria-valuemin={1} aria-valuemax={calculateDaysBetween(min, max)}
-      aria-valuenow={calculateDaysBetween(min, task[field])}
-      aria-valuetext={formatThaiDateFull(task[field])}
-      onKeyDown={event => {
-        const key = event.key;
-        if (key === 'Home') commit(min);
-        else if (key === 'End') commit(max);
-        else if (key === 'ArrowRight' || key === 'ArrowUp') commit(addDays(task[field], 1));
-        else if (key === 'ArrowLeft' || key === 'ArrowDown') commit(addDays(task[field], -1));
-        else return;
-        event.preventDefault();
-      }}
-      onPointerDown={event => dragDates(event, task, field)}
-    />;
+    return <DateEdge task={task} field={field} className="calendar-edge cursor-ew-resize"
+      first={daysShown[0][0].dateStr} last={daysShown[daysShown.length - 1][6].dateStr}
+      requestChange={requestChange} onPointerDown={event => dragDates(event, task, field)} />;
   }
 
   function toggleWeek(start: string) {
@@ -368,35 +333,7 @@ export function CalendarBoard({
         </div>
       )}
 
-      {change && proposed && (
-        <Modal isOpen title={change.action === 'move' ? 'ยืนยันย้ายงาน' : 'ยืนยันปรับวันที่'} size="md"
-          onClose={() => setChange(undefined)} headerAccent={projectMap.get(change.task.projectId)?.color}>
-          <div className="space-y-4 text-sm">
-            <p className="font-semibold [overflow-wrap:anywhere]">{change.task.title}</p>
-            <dl className="space-y-2">
-              {([['เดิม', change.task], ['ใหม่', proposed]] as const).map(([label, dates]) => (
-                <div key={label} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2.5 ${label === 'ใหม่' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-50 text-slate-600'}`}>
-                  <dt className="font-semibold">{label}</dt>
-                  <dd>{formatThaiDateShort(dates.startDate)} – {formatThaiDateShort(dates.dueDate)}</dd>
-                  <dd className="ml-auto font-medium">{calculateDaysBetween(dates.startDate, dates.dueDate)} วัน</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="text-[13px] leading-relaxed text-amber-700" role="alert">
-              {unchanged ? 'การเปลี่ยนวันที่อาจกระทบแผนงานของทีม กรุณาตรวจสอบก่อนยืนยัน'
-                : 'งานหรือสิทธิ์มีการเปลี่ยนแปลง กรุณาปิดหน้าต่างแล้วตรวจสอบงานอีกครั้ง'}
-            </p>
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn-secondary" autoFocus onClick={() => setChange(undefined)}>ยกเลิก</button>
-              <button type="button" className="btn-primary" disabled={!unchanged} onClick={() => {
-                if (!unchanged) return;
-                setChange(undefined);
-                void editing?.changeDate(change.task, change.action, change.date);
-              }}>ยืนยันการเปลี่ยนวันที่</button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      {confirmation}
 
       {(view === 'week' || view === 'month') && tasks.some(task => editing?.canChange(task)) && (
         <p className="mt-2 text-xs text-slate-500">ลากกลางแถบเพื่อย้ายทั้งช่วง หรือลากขอบเพื่อปรับวันเริ่มต้นและกำหนดส่ง</p>

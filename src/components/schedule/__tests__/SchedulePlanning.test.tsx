@@ -207,16 +207,85 @@ describe('Schedule planning', () => {
     const changeDate = vi.fn();
     render(<TimelineGantt {...props} users={[user]} zoom="normal" colorMode="project"
       editing={{ canChange: () => true, changeDate }} onZoomChange={vi.fn()} onColorModeChange={vi.fn()} />);
-    const resize = (title: string, day: number) => {
+    const resize = (title: string, delta: number) => {
       const handle = screen.getByTitle(title);
-      pointerDrag(handle, handle, (day - 1) * 40 + 5);
+      pointerDrag(handle, handle, delta * 40);
     };
-    resize('ลากเพื่อปรับวันเริ่มต้น', 3);
+    resize('ลากเพื่อปรับวันเริ่มต้น', 1);
+    expect(changeDate).not.toHaveBeenCalled();
+    confirmDates();
     expect(changeDate).toHaveBeenLastCalledWith(task, 'startDate', '2026-12-03');
-    resize('ลากเพื่อปรับกำหนดส่ง', 10);
+    resize('ลากเพื่อปรับกำหนดส่ง', 2);
+    confirmDates();
     expect(changeDate).toHaveBeenLastCalledWith(task, 'dueDate', '2026-12-10');
-    resize('ลากเพื่อปรับกำหนดส่ง', 1);
+    resize('ลากเพื่อปรับกำหนดส่ง', -7);
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(changeDate).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not scroll backwards when dragging a handle away from the left edge', () => {
+    render(<TimelineGantt {...props} users={[user]} zoom="normal" colorMode="project"
+      editing={{ canChange: () => true, changeDate: vi.fn() }} onZoomChange={vi.fn()} onColorModeChange={vi.fn()} />);
+    const handle = screen.getByTitle('ลากเพื่อปรับวันเริ่มต้น');
+    const viewport = handle.closest<HTMLElement>('[data-drag-root]')!;
+    vi.spyOn(viewport, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 400));
+    viewport.scrollLeft = 100;
+    const frame = vi.fn().mockImplementationOnce((callback: FrameRequestCallback) => callback(0));
+    vi.stubGlobal('requestAnimationFrame', frame);
+    pointerDrag(handle, handle, 12);
+    expect(frame).toHaveBeenCalled();
+    expect(viewport.scrollLeft).toBe(100);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('moves the whole timeline interval after confirmation, and ignores cancellation and off-row drops', () => {
+    const update = vi.fn();
+    const { result } = renderHook(() => useScheduleEditing(user, [project], update));
+    const other = { ...task, id: 'other', title: 'Other task' };
+    render(<TimelineGantt {...props} tasks={[task, other]} users={[user]} zoom="normal" colorMode="project"
+      editing={result.current} onZoomChange={vi.fn()} onColorModeChange={vi.fn()} />);
+    const bar = screen.getByTestId('gantt-bar-t');
+    pointerDrag(bar, screen.getByTestId('gantt-bar-other'), 80);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    pointerDrag(bar, bar, 80);
+    expect(screen.getByRole('dialog', { name: 'ยืนยันย้ายงาน' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    expect(update).not.toHaveBeenCalled();
+    const row = bar.closest<HTMLElement>('[data-gantt-row]')!;
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(-100, 0, 1240, 44));
+    pointerDrag(bar, bar, -40);
+    expect(update).not.toHaveBeenCalled();
+    confirmDates();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('t', { startDate: '2026-12-01', dueDate: '2026-12-07' }, task);
+  });
+
+  it('guards timeline dates against changes while confirming and locks completed and read-only tasks', () => {
+    const changeDate = vi.fn();
+    const onTaskClick = vi.fn();
+    const board = (item: Task, allowed = true) => <TimelineGantt {...props} tasks={[item]} users={[user]}
+      zoom="normal" colorMode="project" onTaskClick={onTaskClick} editing={{ canChange: () => allowed, changeDate }}
+      onZoomChange={vi.fn()} onColorModeChange={vi.fn()} />;
+    const { rerender } = render(board(task));
+    const bar = screen.getByTestId('gantt-bar-t');
+    fireEvent.keyDown(bar, { key: 'ArrowRight' });
+    rerender(board({ ...task, description: 'Edited by someone else' }));
+    expect(screen.getByRole('button', { name: 'ยืนยันการเปลี่ยนวันที่' })).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('slider', { name: /กำหนดส่ง/ }), { key: 'ArrowLeft' });
+    rerender(board(task, false));
+    expect(screen.getByRole('button', { name: 'ยืนยันการเปลี่ยนวันที่' })).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(bar).not.toHaveAttribute('data-grip');
+    rerender(board({ ...task, status: 'completed' }));
+    expect(bar).toHaveAttribute('data-completed', 'true');
+    expect(screen.queryByRole('slider')).toBeNull();
+    pointerDrag(bar, bar, 80);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(changeDate).not.toHaveBeenCalled();
+    fireEvent.click(bar);
+    expect(onTaskClick).toHaveBeenCalledWith(task.id);
   });
 
   it('compares recorded progress with elapsed days and displays the source of phase risk', () => {
