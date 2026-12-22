@@ -2,6 +2,7 @@ import { TaskCollaborators } from './TaskCollaborators';
 import { useLayoutEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   MessageSquare,
+  Pencil,
   CalendarDays,
   Send,
   CheckCircle2,
@@ -234,7 +235,6 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
       key={task.id}
       task={task}
       editable={editable && task.status !== 'review'}
-      planning={editable && !isStaff && task.status !== 'review'}
     />
   );
   const panel = { task, onNavigate, onClose, embedded };
@@ -681,7 +681,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
         value={statusEditable ? status : task.status}
         disabled={!statusEditable}
         onChange={(e) => setStatus(e.target.value as TaskStatus)}
-        className={`w-full rounded-xl border px-3.5 py-2.5 text-sm font-semibold shadow-sm outline-none transition focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:opacity-80 ${statusStyles[status]}`}
+        className={`task-input font-semibold ${statusStyles[status]}`}
       >
         <option value="todo">รอดำเนินการ</option>
         <option value="in_progress">กำลังทำ</option>
@@ -694,26 +694,85 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
   const durationDays =
     startDate && dueDate && dueDate >= startDate ? calculateDaysBetween(startDate, dueDate) : 0;
 
-  return (
-    <TaskPanel {...panel} title={task.title} subtitle={project?.name}
-      onEditTitle={editable ? () => {
-        setCompletedTab('details');
-        requestAnimationFrame(() => document.getElementById('edit-task-title')?.focus());
-      } : undefined}>
-      {summary}
-      {task.status === 'in_progress' &&
-        commentable &&
-        validateTaskStatusTransition(currentUser, task, 'review', project).allowed && (
+  const showDetails = task.status !== 'completed' || completedTab === 'details';
+  const canSubmitWork = task.status === 'in_progress' && commentable &&
+    validateTaskStatusTransition(currentUser, task, 'review', project).allowed;
+  const footer = showDetails && (!isStaff || editable) && (
+    <div className="task-save-bar">
+      {deletable ? (
+        confirmingDelete ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-rose-600">
+              ยืนยันลบงานนี้?
+              {task.milestoneId && ' Milestone ที่เชื่อมอยู่จะถูกลบไปพร้อมกัน'}
+            </span>
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 px-3 py-1.5 font-semibold text-white shadow-sm shadow-rose-600/25 transition hover:from-rose-400 hover:to-pink-500"
+            >
+              ลบเลย
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingDelete(false)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              ยกเลิก
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
-            className="btn-primary mb-4"
-            disabled={submitting}
-            onClick={() => void handleSave()}
+            onClick={() => setConfirmingDelete(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold text-rose-600 transition hover:bg-rose-50"
           >
-            ส่งผลงาน
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>ลบงานนี้</span>
+          </button>
+        )
+      ) : (
+        <span />
+      )}
+
+      <div className="flex items-center gap-2">
+        {!isStaff && (
+          <button type="button" onClick={onClose} className="btn-secondary">
+            ปิด
           </button>
         )}
-      {extras}
+        {editable && (
+          <button type="submit" form="edit-task" disabled={submitting} aria-busy={submitting} className="btn-primary px-5">
+            {submitting ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <TaskPanel {...panel} title={task.title} subtitle={project?.name} footer={footer}
+      action={canSubmitWork && (
+        <button type="button" className="task-submit" disabled={submitting} onClick={() => void handleSave()}>
+          <Send size={15} aria-hidden /> ส่งผลงาน
+        </button>
+      )}
+      titleEditor={showDetails ? (
+        <label className="task-title-editor">
+          <span className="sr-only">ชื่องาน *</span>
+          <textarea id="edit-task-title" form="edit-task" rows={1} value={title}
+            disabled={!editable} required placeholder="ชื่องาน"
+            onChange={e => setTitle(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.ctrlKey && !e.metaKey) {
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }
+            }} />
+          {editable && <Pencil size={16} aria-hidden />}
+        </label>
+      ) : undefined}>
+      {(isStaff || !showDetails) && summary}
       <div className="space-y-4 text-xs">
         {task.status === 'completed' && (
           <div
@@ -767,7 +826,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
             {historySection || <p className="empty-state">ยังไม่มีประวัติการส่งและตรวจงาน</p>}
           </div>
         )}
-        {(task.status !== 'completed' || completedTab === 'details') && (
+        {showDetails && (
           <>
             {isStaffCompletedLock && (
               <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50 to-teal-50/60 px-4 py-3 text-emerald-800">
@@ -789,96 +848,13 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
               </div>
             )}
 
-            <form onSubmit={handleSave} noValidate className="space-y-4">
-              <section
-                aria-label="ข้อมูลงาน"
-                className="space-y-3 rounded-2xl border border-slate-100 bg-white p-4 shadow-card"
-              >
-                <div>
-                  <label
-                    htmlFor="edit-task-title"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    ชื่องาน *
-                  </label>
-                  <input
-                    id="edit-task-title"
-                    type="text"
-                    value={title}
-                    disabled={!editable}
-                    onChange={(e) => setTitle(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="edit-task-module"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    Module
-                  </label>
-                  <input
-                    id="edit-task-module"
-                    value={module}
-                    disabled={!editable}
-                    onChange={(e) => setModule(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="edit-task-feature"
-                    className="mb-1.5 block text-xs font-semibold text-slate-700"
-                  >
-                    Feature
-                  </label>
-                  <input
-                    id="edit-task-feature"
-                    type="text"
-                    value={feature}
-                    disabled={!editable}
-                    onChange={(e) => setFeature(e.target.value)}
-                    placeholder="เช่น สมัครใช้งาน หรือ หน้าการเงิน"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-                  />
-                </div>
-
-                {!isStaff && (
-                  <div>
-                    <label
-                      htmlFor="edit-task-milestone"
-                      className="mb-1.5 block text-xs font-semibold text-slate-700"
-                    >
-                      Milestone (ไม่บังคับ)
-                    </label>
-                    <select
-                      id="edit-task-milestone"
-                      value={
-                        projectMilestones.some((milestone) => milestone.id === milestoneId) ? milestoneId : ''
-                      }
-                      disabled={!editable}
-                      onChange={(e) => setMilestoneId(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-                    >
-                      <option value="">ไม่เชื่อมกับ Milestone</option>
-                      {projectMilestones.map((milestone) => (
-                        <option key={milestone.id} value={milestone.id}>
-                          {milestone.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </section>
-
+            <form id="edit-task" onSubmit={handleSave} noValidate className="task-editor">
               {isStaff ? (
                 <section
                   aria-label="สรุปงาน"
-                  className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-card"
+                  className="task-staff-summary"
                 >
-                  <div className="grid items-center gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_11rem]">
+                  <div className="task-pair items-center">
                     <dl className="flex flex-wrap items-center gap-x-6 gap-y-3">
                       <div>
                         <dt className="font-medium text-slate-600">ความสำคัญ</dt>
@@ -903,41 +879,15 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                   )}
                 </section>
               ) : (
-                <fieldset className="space-y-3 rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/50 px-4 pb-4">
-                  <legend className="rounded-full bg-white px-3 py-0.5 text-sm font-bold text-indigo-900 shadow-sm ring-1 ring-indigo-100">
+                <fieldset className="task-plan">
+                  <legend className="sr-only">
                     แผนการดำเนินงาน
                   </legend>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div>
-                      <label
-                        htmlFor="edit-task-assignee"
-                        className="mb-1.5 block text-xs font-semibold text-slate-700"
-                      >
-                        ผู้รับผิดชอบหลัก
-                      </label>
-                      <select
-                        id="edit-task-assignee"
-                        value={assigneeId}
-                        disabled={!editable || currentUser.role === 'staff'}
-                        onChange={(e) => setAssigneeId(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-                      >
-                        <option value="">ยังไม่มอบหมาย</option>
-                        {assigneeOptions.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
+                  <div className="task-pair">
                     {statusField}
 
                     <div>
-                      <label
-                        htmlFor="edit-task-priority"
-                        className="mb-1.5 block text-xs font-semibold text-slate-700"
-                      >
+                      <label htmlFor="edit-task-priority">
                         ความสำคัญ
                       </label>
                       <select
@@ -945,7 +895,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                         value={priorityEditable ? priority : task.priority}
                         disabled={!priorityEditable}
                         onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+                        className="task-input"
                       >
                         <option value="low">ต่ำ</option>
                         <option value="medium">ปานกลาง</option>
@@ -955,12 +905,9 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                     </div>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="task-pair task-dates">
                     <div>
-                      <label
-                        htmlFor="edit-task-start"
-                        className="mb-1.5 block text-xs font-semibold text-slate-700"
-                      >
+                      <label htmlFor="edit-task-start">
                         วันเริ่มต้น
                       </label>
                       <input
@@ -969,20 +916,12 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                         value={startDate}
                         disabled={!datesEditable}
                         onChange={(e) => setStartDate(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+                        className="task-input"
                       />
                     </div>
                     <div>
-                      <label
-                        htmlFor="edit-task-due"
-                        className="mb-1.5 block text-xs font-semibold text-slate-700"
-                      >
-                        {isTaskOverdue({ dueDate, status }) && (
-                          <span className="mr-2 rounded-full bg-rose-100 px-2 py-0.5 text-rose-700 ring-1 ring-rose-200">
-                            เลยกำหนด
-                          </span>
-                        )}
-                        วันกำหนดส่ง {durationDays > 0 ? `(${durationDays} วัน)` : ''}
+                      <label htmlFor="edit-task-due" data-late={isTaskOverdue({ dueDate, status })}>
+                        วันกำหนดส่ง {isTaskOverdue({ dueDate, status }) ? '· เลยกำหนด' : durationDays > 0 ? `(${durationDays} วัน)` : ''}
                       </label>
                       <input
                         id="edit-task-due"
@@ -990,11 +929,31 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                         value={dueDate}
                         disabled={!datesEditable}
                         onChange={(e) => setDueDate(e.target.value)}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
+                        className="task-input"
+                        aria-invalid={dueDate && startDate ? dueDate < startDate : undefined}
                       />
                     </div>
                   </div>
 
+                  <div>
+                    <label htmlFor="edit-task-assignee">
+                      ผู้รับผิดชอบหลัก
+                    </label>
+                    <select
+                      id="edit-task-assignee"
+                      value={assigneeId}
+                      disabled={!editable || currentUser.role === 'staff'}
+                      onChange={(e) => setAssigneeId(e.target.value)}
+                      className="task-input"
+                    >
+                      <option value="">ยังไม่มอบหมาย</option>
+                      {assigneeOptions.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <TaskCollaborators
                     members={assignable}
                     ownerId={assigneeId}
@@ -1004,19 +963,74 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                 </fieldset>
               )}
 
-              <div>
-                <label htmlFor="edit-task-desc" className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  เพิ่มเติม
-                </label>
-                <textarea
-                  id="edit-task-desc"
-                  rows={2}
-                  value={description}
-                  disabled={!editable}
-                  onChange={(e) => setDescription(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
-                />
-              </div>
+              <section aria-label="ข้อมูลงาน" className="task-spec">
+                <div>
+                  <label htmlFor="edit-task-desc">
+                    รายละเอียดงาน
+                  </label>
+                  <textarea
+                    id="edit-task-desc"
+                    rows={3}
+                    value={description}
+                    disabled={!editable}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="task-input"
+                  />
+                </div>
+                <div className="task-pair">
+                  <div>
+                    <label htmlFor="edit-task-module">
+                      Module
+                    </label>
+                    <input
+                      id="edit-task-module"
+                      placeholder="ระบุ Module"
+                      value={module}
+                      disabled={!editable}
+                      onChange={(e) => setModule(e.target.value)}
+                      className="task-input"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="edit-task-feature">
+                      Feature
+                    </label>
+                    <input
+                      id="edit-task-feature"
+                      type="text"
+                      value={feature}
+                      disabled={!editable}
+                      onChange={(e) => setFeature(e.target.value)}
+                      placeholder="ระบุ Feature"
+                      className="task-input"
+                    />
+                  </div>
+                </div>
+                {!isStaff && (
+                  <div>
+                    <label htmlFor="edit-task-milestone">
+                      Milestone
+                    </label>
+                    <select
+                      id="edit-task-milestone"
+                      value={
+                        projectMilestones.some((milestone) => milestone.id === milestoneId) ? milestoneId : ''
+                      }
+                      disabled={!editable}
+                      onChange={(e) => setMilestoneId(e.target.value)}
+                      className="task-input"
+                    >
+                      <option value="">ไม่เชื่อมกับ Milestone</option>
+                      {projectMilestones.map((milestone) => (
+                        <option key={milestone.id} value={milestone.id}>
+                          {milestone.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </section>
 
               {canApprove && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50 to-orange-50/60 p-4 shadow-sm">
@@ -1045,60 +1059,9 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                 </div>
               )}
 
-              {/* Footer Save / Delete */}
-              {(!isStaff || editable) && (
-                <div className="flex items-center justify-between border-t border-slate-100 pt-5">
-                  {deletable ? (
-                    confirmingDelete ? (
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-rose-600">
-                          ยืนยันลบงานนี้?
-                          {task.milestoneId && ' Milestone ที่เชื่อมอยู่จะถูกลบไปพร้อมกัน'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleDelete}
-                          className="rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 px-3 py-1.5 font-semibold text-white shadow-sm shadow-rose-600/25 transition hover:from-rose-400 hover:to-pink-500"
-                        >
-                          ลบเลย
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmingDelete(false)}
-                          className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 transition hover:bg-slate-50"
-                        >
-                          ยกเลิก
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingDelete(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 font-semibold text-rose-600 transition hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>ลบงานนี้</span>
-                      </button>
-                    )
-                  ) : (
-                    <span />
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    {!isStaff && (
-                      <button type="button" onClick={onClose} className="btn-secondary">
-                        ปิด
-                      </button>
-                    )}
-                    {editable && (
-                      <button type="submit" disabled={submitting} aria-busy={submitting} className="btn-primary px-5">
-                        {submitting ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
             </form>
+
+            {extras}
 
             {/* Comments Section */}
             {!!task.collaboratorIds?.length && (

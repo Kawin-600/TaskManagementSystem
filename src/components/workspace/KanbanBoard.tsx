@@ -23,6 +23,7 @@ import {
 import './kanban.css';
 
 interface KanbanBoardProps {
+  focusedTaskId?: string | null;
   project: Project;
   tasks: Task[];
   onTaskClick: (taskId: string) => void;
@@ -58,7 +59,7 @@ function insertionAt(target: Element, y: number, moving: Task): KanbanPlacement 
 }
 
 
-export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardProps) {
+export function KanbanBoard({ project, tasks, focusedTaskId, onTaskClick, onAdd }: KanbanBoardProps) {
   const { currentUser } = useAuth();
   const { users, moveTaskStatus, approveTask } = useWorkspace();
   const { showToast } = useToast();
@@ -76,6 +77,18 @@ export function KanbanBoard({ project, tasks, onTaskClick, onAdd }: KanbanBoardP
   const pending = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const focusedStatus = focusedTaskId ? tasks.find(task => task.id === focusedTaskId)?.status : undefined;
+
+  useEffect(() => {
+    if (!focusedTaskId || !focusedStatus) return;
+    setSelected(focusedStatus);
+    const frame = requestAnimationFrame(() => {
+      const cards = scroll.current?.querySelectorAll<HTMLElement>('[data-task-id]');
+      const card = Array.from(cards ?? []).find(item => item.dataset.taskId === focusedTaskId);
+      card?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusedTaskId, focusedStatus]);
 
   useEffect(() => {
     if (!menu && !fullscreen) return;

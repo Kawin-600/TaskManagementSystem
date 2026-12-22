@@ -31,6 +31,22 @@ function wrap(repo: LocalStorageRepository, auth: LocalAuthService, ui: JSX.Elem
 }
 
 describe('Center Modals Suite', () => {
+  it('keeps hidden task fields intact when saving edits in the panel', async () => {
+    const { repo, auth } = await setupUser('u2');
+    const hidden = { dependsOn: ['t101'], customFields: [{ name: 'ทีม', value: 'A' }], estimate: 5 };
+    await repo.updateTask('t102', hidden);
+    const onClose = vi.fn();
+    wrap(repo, auth, <TaskDetailModal taskId="t102" onClose={onClose} />);
+    const title = await screen.findByLabelText(/ชื่องาน/);
+    expect(screen.queryByText('งานที่เกี่ยวข้องและข้อมูลเพิ่มเติม')).toBeNull();
+    expect(screen.queryByLabelText('เพิ่มงานที่ต้องทำก่อน')).toBeNull();
+    expect(screen.queryByLabelText('ชื่อช่อง')).toBeNull();
+    fireEvent.change(title, { target: { value: 'ตรวจข้อมูล' } });
+    await userEvent.click(screen.getByRole('button', { name: 'บันทึกการแก้ไข' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await repo.loadAll()).tasks.find(t => t.id === 't102')).toMatchObject({ ...hidden, title: 'ตรวจข้อมูล' });
+  });
+
   it('keeps link sharing without task duplication or saved template controls', async () => {
     const { repo, auth } = await setupUser('u2');
     localStorage.setItem('taskflow.ui.u2.task.templates', JSON.stringify(['t102']));

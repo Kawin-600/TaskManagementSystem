@@ -43,6 +43,23 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     localStorage.clear();
   });
 
+  it('opens the selected task in its project and leaves the project open when closed', async () => {
+    const repo = new LocalStorageRepository();
+    await new LocalAuthService(repo).loginAsDemoUser('u2');
+    localStorage.setItem('taskflow.onboarding.u2', JSON.stringify({ welcomeSeen: true }));
+    const user = userEvent.setup();
+    renderApp(['/my-tasks?filter=todo']);
+    await user.click(await screen.findByText('เชื่อมต่อ Line OA Webhook Widget'));
+    const location = screen.getByTestId('location-display');
+    expect(location.textContent).toBe('/projects/p2?task=t202');
+    const panel = await screen.findByRole('dialog', { name: 'เชื่อมต่อ Line OA Webhook Widget' });
+    await user.click(within(panel).getByRole('button', { name: 'งานก่อนหน้า' }));
+    expect(location.textContent).toBe('/projects/p2?task=t201');
+    await user.click(within(panel).getByRole('button', { name: 'ปิดหน้าต่าง' }));
+    expect(location.textContent).toBe('/projects/p2');
+    expect(panel).not.toBeInTheDocument();
+  });
+
   it('keeps previously archived projects visible and limits project management to edit and delete', async () => {
     const repo = new LocalStorageRepository();
     await new LocalAuthService(repo).loginAsDemoUser('u1');

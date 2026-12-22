@@ -5,6 +5,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -144,10 +145,10 @@ export function AppRoutes({
     unassigned?: boolean;
   }>({ isOpen: false });
   const [params, setParams] = useSearchParams();
-  const [detailTaskId, setDetailTaskId] = useState<string | null>(null);
+  const { pathname } = useLocation();
+  const { visibleTasks } = useWorkspace();
   const { currentUser: activeUser } = useAuth();
   const closeTask = () => {
-    setDetailTaskId(null);
     if (params.has('task')) {
       const next = new URLSearchParams(params);
       next.delete('task');
@@ -171,8 +172,14 @@ export function AppRoutes({
   };
 
   const handleOpenTaskDetail = (taskId: string) => {
+    const task = visibleTasks.find(item => item.id === taskId);
+    if (!task) return;
     testOnOpenTaskDetail?.(taskId);
-    setDetailTaskId(taskId);
+    const projectPath = '/projects/' + encodeURIComponent(task.projectId);
+    const sameProject = pathname === projectPath;
+    const search = new URLSearchParams(sameProject ? params : undefined);
+    search.set('task', task.id);
+    navigate({ pathname: projectPath, search: search.toString() }, { replace: sameProject });
   };
 
   const handleOpenCreateProject = () => {
@@ -313,7 +320,7 @@ export function AppRoutes({
       />
       <TaskDetailModal
         key={activeUser?.id}
-        taskId={activeUser ? detailTaskId ?? params.get('task') : null}
+        taskId={activeUser ? params.get('task') : null}
         onNavigate={handleOpenTaskDetail}
         onClose={closeTask}
       />

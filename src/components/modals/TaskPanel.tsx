@@ -8,7 +8,7 @@ import {
   Link2,
   Maximize2,
   Minimize2,
-  Pencil,
+  FolderKanban,
   X,
 } from 'lucide-react';
 import { usePreference } from '../../state/usePreference';
@@ -20,14 +20,16 @@ type Props = {
   task: Task;
   title: string;
   subtitle?: string;
-  onEditTitle?: () => void;
+  titleEditor?: ReactNode;
+  action?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
   onClose: () => void;
   onNavigate?: (id: string) => void;
   onBack?: () => void;
   embedded?: boolean;
 };
-export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClose, onNavigate, onBack, embedded }: Props) {
+export function TaskPanel({ task, title, subtitle, titleEditor, action, footer, children, onClose, onNavigate, onBack, embedded }: Props) {
   const { visibleTasks } = useWorkspace();
   const [width, resize] = usePreference('task-panel.width', 560);
   const [full, setFull] = useState(false);
@@ -67,7 +69,9 @@ export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClos
       <section className="surface min-w-0 p-4">
         <h2 className="text-lg font-semibold">{task.title}</h2>
         <p className="mb-4 text-sm text-slate-500">{subtitle}</p>
+        {action}
         {children}
+        {footer}
       </section>
     );
   return createPortal(
@@ -109,7 +113,7 @@ export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClos
             }
           }
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-            const form = (e.target as HTMLElement).closest('form');
+            const form = (e.target as HTMLInputElement).form ?? (e.target as HTMLElement).closest('form');
             if (form) {
               e.preventDefault();
               form.requestSubmit();
@@ -176,6 +180,7 @@ export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClos
             </>
           )}
           <span className="flex-1" />
+          {action}
           <button title="คัดลอกลิงก์งาน" onClick={() => void copyLink()}>
             {copy === 'done' ? <Check /> : <Link2 />}
           </button>
@@ -190,17 +195,13 @@ export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClos
           <input aria-label="ลิงก์งาน" value={copy} readOnly onFocus={(e) => e.target.select()} />
         )}
         <div className="task-panel-content">
-          <h2 className="break-words text-xl font-semibold">
-            {onEditTitle ? (
-              <button type="button" className="max-w-full text-left hover:text-indigo-700"
-                title="แก้ไขชื่องาน" onClick={onEditTitle}>
-                {title} <Pencil size={15} aria-hidden className="inline text-slate-500" />
-              </button>
-            ) : title}
-          </h2>
-          <p className="mb-4 break-words text-sm text-slate-500">{subtitle}</p>
+          <header className="task-panel-heading">
+            {subtitle && <p><FolderKanban size={16} aria-hidden />{subtitle}</p>}
+            {titleEditor ?? <h2 className="break-words text-xl font-semibold">{title}</h2>}
+          </header>
           {children}
         </div>
+        {footer}
       </div>
     </div>,
     document.body,

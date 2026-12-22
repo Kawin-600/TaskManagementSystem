@@ -25,20 +25,14 @@ const names: Record<string, string> = {
 export function TaskExtras({
   task,
   editable,
-  planning,
 }: {
   task: Task;
   editable: boolean;
-  planning: boolean;
 }) {
-  const { visibleTasks, visibleProjects, updateTask } = useWorkspace();
-  const linked = visibleProjects.find((p) => p.id === task.projectId)?.sourceSheetUrl;
+  const { updateTask } = useWorkspace();
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const checklist = task.checklist ?? [];
-  const fields = task.customFields ?? [];
-  const deps = task.dependsOn ?? [];
-  const siblings = visibleTasks.filter((t) => t.projectId === task.projectId && t.id !== task.id);
   async function save(patch: UpdateTaskInput) {
     if (busy) return;
     setBusy(true);
@@ -108,109 +102,6 @@ export function TaskExtras({
           </button>
         </form>
       )}
-      <details>
-        <summary>งานที่เกี่ยวข้องและข้อมูลเพิ่มเติม</summary>
-        {planning && (
-          <>
-            <label>
-              ประมาณการ (ชม.)
-              <input
-                key={task.estimate}
-                type="number"
-                min={0}
-                step={0.5}
-                defaultValue={task.estimate}
-                disabled={busy}
-                className="w-24"
-                onBlur={(e) => {
-                  if (e.target.checkValidity() && Number(e.target.value) !== task.estimate)
-                    void save({ estimate: Number(e.target.value) });
-                }}
-              />
-            </label>
-            {linked ? (
-              <p className="text-slate-500">จัดการรอบงานที่เชื่อมกับ Google Sheets ในชีตต้นทาง</p>
-            ) : (
-              <label>
-                เมื่อเสร็จ สร้างงานรอบถัดไป
-                <select
-                  value={task.recurrence ?? 'none'}
-                  disabled={busy || task.status === 'completed'}
-                  onChange={(e) => void save({ recurrence: e.target.value as Task['recurrence'] })}
-                >
-                  <option value="none">ไม่ทำซ้ำ</option>
-                  <option value="daily">ทุกวัน</option>
-                  <option value="weekly">ทุกสัปดาห์</option>
-                </select>
-              </label>
-            )}
-            <select
-              aria-label="เพิ่มงานที่ต้องทำก่อน"
-              value=""
-              disabled={busy}
-              onChange={(e) => void save({ dependsOn: [...deps, e.target.value] })}
-            >
-              <option value="" disabled>
-                เพิ่มงานที่ต้องทำก่อน
-              </option>
-              {siblings
-                .filter((t) => !deps.includes(t.id))
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
-                  </option>
-                ))}
-            </select>
-          </>
-        )}
-        {siblings
-          .filter((t) => deps.includes(t.id))
-          .map((t) => (
-            <p key={t.id}>
-              {t.title} · {getThaiStatusName(t.status)}{' '}
-              {planning && (
-                <button onClick={() => void save({ dependsOn: deps.filter((id) => id !== t.id) })}>
-                  เอาออก
-                </button>
-              )}
-            </p>
-          ))}
-        {fields.map((field, i) => (
-          <p className="my-2 break-words" key={i}>
-            <strong>{field.name}</strong> {field.value}{' '}
-            {planning && (
-              <button
-                aria-label={'ลบ ' + field.name}
-                onClick={() => void save({ customFields: fields.filter((f) => f !== field) })}
-              >
-                ×
-              </button>
-            )}
-          </p>
-        ))}
-        {planning && (
-          <form
-            className="mt-3 grid grid-cols-[1fr_1fr_auto] gap-1"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const form = e.currentTarget;
-              const data = new FormData(form);
-              const name = String(data.get('key')).trim(),
-                value = String(data.get('value')).trim();
-              if (
-                name &&
-                value &&
-                (await save({ customFields: [...fields.filter((f) => f.name !== name), { name, value }] }))
-              )
-                form.reset();
-            }}
-          >
-            <input placeholder="ชื่อช่อง" aria-label="ชื่อช่อง" name="key" required />
-            <input placeholder="ค่า" aria-label="ค่า" name="value" required />
-            <button disabled={busy}>บันทึก</button>
-          </form>
-        )}
-      </details>
       <details onToggle={(e) => setExpanded(e.currentTarget.open)}>
         <summary>กิจกรรมและความคิดเห็น ({(task.history?.length ?? 0) + task.comments.length})</summary>
         {expanded &&

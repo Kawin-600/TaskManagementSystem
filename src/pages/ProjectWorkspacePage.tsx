@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Kanban,
   List,
@@ -53,6 +53,7 @@ export function ProjectWorkspacePage({
   onOpenMembers,
 }: ProjectWorkspacePageProps) {
   const { projectId } = useParams();
+  const [params] = useSearchParams();
   const { currentUser } = useAuth();
   const { visibleProjects, visibleTasks, users, visibleMilestones, updateTask } = useWorkspace();
   const editing = useScheduleEditing(currentUser, visibleProjects, updateTask);
@@ -178,7 +179,8 @@ export function ProjectWorkspacePage({
           </button>}
       </div>
       {activeTab === 'kanban' && (
-        <KanbanBoard key={`${currentUser.id}:${project.id}`} project={project} tasks={projectTasks} onTaskClick={onOpenTaskDetail} onAdd={() => onOpenCreateTask({ projectId: project.id })} />
+        <KanbanBoard key={`${currentUser.id}:${project.id}`} project={project} tasks={projectTasks}
+          focusedTaskId={params.get('task')} onTaskClick={onOpenTaskDetail} onAdd={() => onOpenCreateTask({ projectId: project.id })} />
       )}
       {activeTab === 'list' && (
         <TaskListTable project={project} tasks={projectTasks} onTaskClick={onOpenTaskDetail} />
