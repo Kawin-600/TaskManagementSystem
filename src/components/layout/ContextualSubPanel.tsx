@@ -73,7 +73,7 @@ export function ContextualSubPanel({
             >
               <LayoutGrid size={17} aria-hidden />
               <span>โปรเจคทั้งหมด</span>
-              <span className="project-count">{visibleProjects.filter((p) => !p.archived).length}</span>
+              <span className="project-count">{visibleProjects.length}</span>
             </Link>
 
             <ProjectTree close={onNavigate} />

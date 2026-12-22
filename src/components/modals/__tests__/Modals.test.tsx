@@ -31,6 +31,18 @@ function wrap(repo: LocalStorageRepository, auth: LocalAuthService, ui: JSX.Elem
 }
 
 describe('Center Modals Suite', () => {
+  it('keeps link sharing without task duplication or saved template controls', async () => {
+    const { repo, auth } = await setupUser('u2');
+    localStorage.setItem('taskflow.ui.u2.task.templates', JSON.stringify(['t102']));
+    const detail = wrap(repo, auth, <TaskDetailModal taskId="t102" onClose={vi.fn()} />);
+    expect(await screen.findByTitle('คัดลอกลิงก์งาน')).toBeVisible();
+    expect(screen.queryByTitle(/ทำสำเนา|แม่แบบ/)).toBeNull();
+    detail.unmount();
+    wrap(repo, auth, <CreateTaskModal isOpen onClose={vi.fn()} defaultProjectId="p1" />);
+    expect(await screen.findByLabelText(/หัวข้องาน/)).toBeVisible();
+    expect(screen.queryByLabelText('แม่แบบงาน')).toBeNull();
+  });
+
   it('preserves in-progress edits before opening the submission form and stops on failure', async () => {
     const {repo,auth} = await setupUser('u3');
     wrap(repo, auth, <TaskDetailModal taskId="t102" onClose={vi.fn()} />);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Archive, ChevronDown, Folder, FolderOpen, MoreHorizontal, Pin, PinOff } from 'lucide-react';
+import { ChevronDown, Folder, FolderOpen, MoreHorizontal, Pin, PinOff } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { canApproveOrRejectTask, canManageProject } from '../../domain/rbac';
+import { canApproveOrRejectTask } from '../../domain/rbac';
 import { usePreference } from '../../state/usePreference';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
@@ -9,7 +9,7 @@ import type { Project } from '../../types/models';
 
 export function ProjectTree({ close }: { close?: () => void }) {
   const { currentUser: user } = useAuth();
-  const { visibleProjects: projects, visibleTasks, updateProject } = useWorkspace();
+  const { visibleProjects: projects, visibleTasks } = useWorkspace();
   const [pins, setPins] = usePreference<string[]>('favorites', []);
   const [menu, setMenu] = useState('');
   const openRow = useRef<HTMLDivElement>(null);
@@ -36,13 +36,12 @@ export function ProjectTree({ close }: { close?: () => void }) {
       reviews.set(task.projectId, (reviews.get(task.projectId) ?? 0) + 1);
     }
   }
-  const active = projects.filter((p) => !p.archived);
-  const byId = new Map(active.map((p) => [p.id, p]));
+  const byId = new Map(projects.map((p) => [p.id, p]));
   const pinned = pins.map((pid) => byId.get(pid)).filter((p): p is Project => !!p);
-  const others = active.filter((p) => !pins.includes(p.id));
+  const others = projects.filter((p) => !pins.includes(p.id));
 
   function group(items: Project[], isPinned: boolean) {
-    if (!items.length || !user) return null;
+    if (!items.length) return null;
     return (
       <details open>
         <summary>
@@ -127,17 +126,6 @@ export function ProjectTree({ close }: { close?: () => void }) {
                     {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
                     {isPinned ? 'เลิกปักหมุด' : 'ปักหมุด'}
                   </button>
-                  {canManageProject(user, p) && (
-                    <button
-                      onClick={() => {
-                        void updateProject(pid, { archived: true });
-                        setMenu('');
-                      }}
-                    >
-                      <Archive size={15} />
-                      เก็บเข้าคลัง
-                    </button>
-                  )}
                 </div>
               )}
             </div>
@@ -151,7 +139,7 @@ export function ProjectTree({ close }: { close?: () => void }) {
     <div className="project-tree">
       {group(pinned, true)}
       {group(others, false)}
-      {!active.length && <p className="px-3 py-4 text-sm text-slate-500">ยังไม่มีโปรเจคที่เข้าร่วม</p>}
+      {!projects.length && <p className="px-3 py-4 text-sm text-slate-500">ยังไม่มีโปรเจคที่เข้าร่วม</p>}
     </div>
   );
 }

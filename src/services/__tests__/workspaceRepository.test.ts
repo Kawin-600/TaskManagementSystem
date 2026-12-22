@@ -65,21 +65,26 @@ describe('LocalStorageRepository', () => {
     localStorage.clear();
   });
 
-  it('creates one follow-up on completion, and clones a project without copying activity', async () => {
+  it('creates one follow-up on completion', async () => {
     const repo = new LocalStorageRepository();
     const original = (await repo.loadAll()).tasks.find((t) => t.id === 't103')!;
     await repo.updateTask(original.id, { recurrence: 'weekly', status: 'completed' });
     await repo.updateTask(original.id, { status: 'completed' });
     const snap = await repo.loadAll();
     expect(snap.tasks.filter((t) => t.previousOccurrence === original.id)).toHaveLength(1);
-    const copy = await repo.createProject({
-      ...snap.projects.find((p) => p.id === original.projectId)!,
-      name: 'New',
-      copyFrom: original.projectId,
-    });
-    const cloned = (await repo.loadAll()).tasks.filter((t) => t.projectId === copy.id);
-    expect(cloned.length).toBeGreaterThan(0);
-    expect(cloned.every((t) => t.status === 'todo' && !t.comments.length)).toBe(true);
+  });
+
+  it('ignores retired copy and archive fields from older clients', async () => {
+    const repo = new LocalStorageRepository();
+    const before = await repo.loadAll();
+    const legacyCreate = { ...before.projects[0], name: 'New', copyFrom: before.projects[0].id };
+    const project = await repo.createProject(legacyCreate);
+    const legacyUpdate = { name: 'Renamed', archived: true };
+    await repo.updateProject(project.id, legacyUpdate);
+    const after = await repo.loadAll();
+    expect(after.tasks).toEqual(before.tasks);
+    expect(after.milestones).toEqual(before.milestones);
+    expect(after.projects.find((p) => p.id === project.id)).toEqual({ ...project, name: 'Renamed' });
   });
 
   it('persists Kanban placement within a module without reordering the source rows', async () => {
@@ -183,7 +188,10 @@ describe('LocalStorageRepository', () => {
     const original = await repo.loadAll();
     const project = original.projects.find((p) => p.name === 'Linked')!;
     const [design, removed, ship] = original.tasks.filter((task) => task.projectId === project.id);
-    await repo.updateProject(project.id, { archived: true });
+    localStorage.setItem(
+      STORAGE_KEYS.projects,
+      JSON.stringify(original.projects.map((p) => p.id === project.id ? { ...p, archived: true } : p)),
+    );
     const extras = {
       estimate: 4,
       checklist: [{ id: 'a', title: 'Test', done: true }],

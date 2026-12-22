@@ -7,7 +7,6 @@ import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import type { TaskPriority } from '../../types/models';
 import { Modal } from '../ui/Modal';
-import { usePreference } from '../../state/usePreference';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
@@ -31,10 +30,7 @@ export function CreateTaskModal({
   defaultUnassigned = false,
 }: CreateTaskModalProps) {
   const { currentUser } = useAuth();
-  const { visibleProjects, visibleTasks, users, createTask } = useWorkspace();
-  const [templates] = usePreference<string[]>('task.templates', []);
-  const [template, setTemplate] = useState('');
-  const source = visibleTasks.find((t) => t.id === template && templates.includes(t.id));
+  const { visibleProjects, users, createTask } = useWorkspace();
   const draftKey =
     'taskflow.draft.' +
     currentUser?.id +
@@ -66,7 +62,6 @@ export function CreateTaskModal({
     setProjectId(defaultProjectId ?? '');
     setTitle(defaultTitle ?? '');
     setExpanded(false);
-    setTemplate('');
     try {
       setRestore(!!sessionStorage.getItem(draftKey));
     } catch {
@@ -100,7 +95,6 @@ export function CreateTaskModal({
             startDate,
             dueDate,
             collaboratorIds,
-            template,
           }),
         );
         setRestore(false);
@@ -123,7 +117,6 @@ export function CreateTaskModal({
     startDate,
     dueDate,
     collaboratorIds,
-    template,
   ]);
 
   const effectiveProjectId =
@@ -177,11 +170,6 @@ export function CreateTaskModal({
 
     setCreating(true);
     const created = await createTask({
-      ...(source && {
-        checklist: source.checklist?.map((c) => ({ ...c, done: false })),
-        customFields: source.customFields,
-        estimate: source.estimate,
-      }),
       projectId: effectiveProjectId,
       title: title.trim(),
       module: module.trim(),
@@ -233,7 +221,6 @@ export function CreateTaskModal({
                   setStartDate(draft.startDate);
                   setDueDate(draft.dueDate);
                   setCollaboratorIds(draft.collaboratorIds);
-                  setTemplate(draft.template);
                 }
               } catch {
                 setFormError('ไม่สามารถกู้ฉบับร่างได้');
@@ -243,34 +230,6 @@ export function CreateTaskModal({
           >
             กู้ฉบับร่างล่าสุด
           </button>
-        )}
-        {templates.length > 0 && (
-          <select
-            aria-label="แม่แบบงาน"
-            className="w-full border p-2"
-            value={template}
-            onChange={(e) => {
-              const t = visibleTasks.find((t) => t.id === e.target.value);
-              setTemplate(e.target.value);
-              if (t) {
-                setTitle(t.title);
-                setExpanded(true);
-                setDescription(t.description);
-                setPriority(t.priority);
-                setModule(t.module ?? '');
-                setFeature(t.feature ?? '');
-              }
-            }}
-          >
-            <option value="">เลือกแม่แบบงาน</option>
-            {visibleTasks
-              .filter((t) => templates.includes(t.id))
-              .map((t) => (
-                <option value={t.id} key={t.id}>
-                  {t.title}
-                </option>
-              ))}
-          </select>
         )}
         {formError && (
           <div

@@ -5,18 +5,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
   Link2,
   Maximize2,
   Minimize2,
   Pencil,
-  Star,
   X,
 } from 'lucide-react';
 import { usePreference } from '../../state/usePreference';
 import { useWorkspace } from '../../state/WorkspaceContext';
-import { useAuth } from '../../state/AuthContext';
-import { canCreateTask } from '../../domain/rbac';
 import type { Task } from '../../types/models';
 import './task-panel.css';
 
@@ -32,16 +28,12 @@ type Props = {
   embedded?: boolean;
 };
 export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClose, onNavigate, onBack, embedded }: Props) {
-  const { visibleTasks, createTask } = useWorkspace();
-  const { currentUser } = useAuth();
+  const { visibleTasks } = useWorkspace();
   const [width, resize] = usePreference('task-panel.width', 560);
-  const [templates, setTemplates] = usePreference<string[]>('task.templates', []);
   const [full, setFull] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [copy, setCopy] = useState('');
   const frame = useRef<HTMLDivElement>(null);
   const grip = useRef<number | null>(null);
-  const template = templates.includes(task.id);
   const tasks = visibleTasks.filter((t) => t.projectId === task.projectId);
   const index = tasks.findIndex((t) => t.id === task.id);
   const clamp = (n: number) => Math.min(1100, Math.max(400, n));
@@ -68,41 +60,6 @@ export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClos
     } catch {
       setCopy(url.href);
     }
-  }
-  async function duplicate() {
-    setBusy(true);
-    const {
-      title,
-      description,
-      projectId,
-      assigneeId,
-      collaboratorIds,
-      priority,
-      startDate,
-      dueDate,
-      module,
-      feature,
-      checklist,
-      customFields,
-      estimate,
-    } = task;
-    const saved = await createTask({
-      title: title + ' (สำเนา)',
-      description,
-      projectId,
-      assigneeId,
-      collaboratorIds,
-      priority,
-      startDate,
-      dueDate,
-      module,
-      feature,
-      checklist: checklist?.map((c) => ({ ...c, done: false })),
-      customFields,
-      estimate,
-    });
-    setBusy(false);
-    if (saved) onNavigate?.(saved.id);
   }
   const Size = full ? Minimize2 : Maximize2;
   if (embedded)
@@ -219,22 +176,6 @@ export function TaskPanel({ task, title, subtitle, onEditTitle, children, onClos
             </>
           )}
           <span className="flex-1" />
-          {currentUser && canCreateTask(currentUser) && (
-            <>
-              <button
-                title="เก็บเป็นแม่แบบงาน"
-                aria-pressed={template}
-                onClick={() =>
-                  setTemplates(template ? templates.filter((id) => id !== task.id) : [...templates, task.id])
-                }
-              >
-                <Star fill={template ? 'currentColor' : 'none'} />
-              </button>
-              <button title="ทำสำเนางาน" disabled={busy} onClick={() => void duplicate()}>
-                <Copy />
-              </button>
-            </>
-          )}
           <button title="คัดลอกลิงก์งาน" onClick={() => void copyLink()}>
             {copy === 'done' ? <Check /> : <Link2 />}
           </button>

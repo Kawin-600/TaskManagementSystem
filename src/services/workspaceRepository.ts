@@ -466,25 +466,6 @@ export class LocalStorageRepository implements WorkspaceRepository {
       memberIds: dedupe([input.supervisorId, ...input.memberIds]),
     };
     snap.projects = [...snap.projects, project];
-    if (input.copyFrom) {
-      if (!snap.projects.some((p) => p.id === input.copyFrom)) throw new Error('ไม่พบโปรเจคต้นแบบ');
-      const map = new Map<string, string>();
-      const source = snap.tasks.filter((t) => t.projectId === input.copyFrom);
-      for (const task of source) map.set(task.id, generateId('t'));
-      for (const m of snap.milestones.filter((m) => m.projectId === input.copyFrom)) {
-        const id = generateId('m');
-        map.set(m.id, id);
-        snap.milestones.push({ ...m, id, projectId: project.id, progress: 0, createdAt: this.getToday() });
-      }
-      for (const task of source) {
-        const next = freshTask(task, map.get(task.id)!, this.getToday());
-        next.projectId = project.id;
-        next.milestoneId = task.milestoneId ? map.get(task.milestoneId) : undefined;
-        next.dependsOn = task.dependsOn?.flatMap((id) => map.get(id) ?? []);
-        recordChanges(next);
-        snap.tasks.push(next);
-      }
-    }
     this.writeSnapshot(snap);
     return project;
   }
@@ -633,7 +614,6 @@ export class LocalStorageRepository implements WorkspaceRepository {
 
     const updated: Project = {
       ...existing,
-      ...(typeof input.archived === 'boolean' && { archived: input.archived }),
       name: input.name !== undefined ? input.name.trim() : existing.name,
       description: input.description !== undefined ? input.description.trim() : existing.description,
       color: input.color ?? existing.color,

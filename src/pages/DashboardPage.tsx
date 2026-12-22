@@ -106,7 +106,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
   }));
   const upcoming = deadlines.flatMap(({ date, items }) => !day || day === date ? items : []);
   const nextDue = deadlines.find(({ date, items }) => date > today && items.length)?.date;
-  const projectsShown = (staff || ownOnly ? myProjects : projects).filter((p) => !p.archived);
+  const projectsShown = staff || ownOnly ? myProjects : projects;
   const team = visibleTeamUsers
     .map((member) => {
       const open = tasks.filter(t => t.status !== 'completed' && participatesInTask(t, member.id));

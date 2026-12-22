@@ -341,8 +341,7 @@ export function WorkspaceProvider({
 
   const createProject = useCallback(
     async (input: CreateProjectInput): Promise<Project | null> => {
-      const source = projects.find(p=>p.id===input.copyFrom);
-      if (!currentUser || !canCreateProject(currentUser) || (input.copyFrom && (!source || !canManageProject(currentUser,source)))) {
+      if (!currentUser || !canCreateProject(currentUser)) {
         showToast('คุณไม่มีสิทธิ์สร้างโปรเจคใหม่', 'error');
         return null;
       }
@@ -356,7 +355,7 @@ export function WorkspaceProvider({
         return null;
       }
     },
-    [currentUser, projects, repository, reload, showToast],
+    [currentUser, repository, reload, showToast],
   );
 
   const updateProject = useCallback(

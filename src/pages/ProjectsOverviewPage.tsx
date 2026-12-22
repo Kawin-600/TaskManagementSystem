@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus, Star, Download, FileSpreadsheet, FolderOpen } from 'lucide-react';
+import { Plus, Star, Download, FileSpreadsheet, FolderOpen, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { canCreateProject, canManageProject } from '../domain/rbac';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -25,53 +25,20 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
   const navigate = useNavigate();
   const [layout, setLayout] = usePreference('projects.layout', 'กริด');
   const [pins, setPins] = usePreference<string[]>('favorites', []);
-  const [templates, setTemplates] = usePreference<string[]>('project.templates', []);
-  const [copy, setCopy] = useState<Project | null>(null);
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState('');
-  const {
-    visibleProjects,
-    visibleTasks,
-    users,
-    deleteProject,
-    isLoading,
-    createProject,
-    updateProject,
-    visibleMilestones,
-  } = useWorkspace();
+  const { visibleProjects, visibleTasks, users, deleteProject, isLoading, visibleMilestones } = useWorkspace();
   const { showToast } = useToast();
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [showCompleted, setShowCompleted] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   if (!currentUser) return null;
   if (isLoading) return <WorkspaceSkeleton label="กำลังโหลดโปรเจค..." />;
 
   const today = getTodayStr();
-  const todayTime = Date.parse(`${today}T00:00:00Z`);
-  const isArchived = (project: Project) =>
-    project.archived ??
-    Boolean(
-      project.completedSince && todayTime - Date.parse(`${project.completedSince}T00:00:00Z`) >= 7 * 86400000,
-    );
-  void now;
-  const archivedProjects = visibleProjects.filter(isArchived);
-  const displayedProjects = visibleProjects
-    .filter((project) => isArchived(project) === showCompleted)
-    .sort((a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)));
-  const clone = (p: Project) => {
-    setName(p.name + ' (สำเนา)');
-    setCopy(p);
-    setMenu('');
-  };
+  const displayedProjects = [...visibleProjects].sort(
+    (a, b) => Number(pins.includes(b.id)) - Number(pins.includes(a.id)),
+  );
 
   const handleConfirmDelete = async () => {
     if (!deletingProject) return;
@@ -120,13 +87,6 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
             <details className="relative">
               <summary className="btn-secondary">เพิ่มเติม</summary>
               <div className="absolute left-0 top-11 z-10 grid min-w-44 gap-2 rounded-xl border bg-white p-2 shadow-lg">
-                {visibleProjects
-                  .filter((p) => templates.includes(p.id) && canManageProject(currentUser, p))
-                  .map((p) => (
-                    <button key={p.id} className="btn-secondary" onClick={() => clone(p)}>
-                      ใช้แม่แบบ {p.name}
-                    </button>
-                  ))}
                 <button
                   type="button"
                   onClick={handleExport}
@@ -154,47 +114,12 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2" aria-label="ประเภทโปรเจค">
-        <div className="view-tabs bg-slate-200/70 max-sm:grid max-sm:w-full">
-          <button
-            type="button"
-            onClick={() => setShowCompleted(false)}
-            aria-pressed={!showCompleted}
-            className={`view-tab ${!showCompleted ? 'view-tab-active' : 'view-tab-idle'}`}
-          >
-            โปรเจคปัจจุบัน ({visibleProjects.length - archivedProjects.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCompleted(true)}
-            aria-pressed={showCompleted}
-            className={`view-tab ${showCompleted ? 'view-tab-active' : 'view-tab-idle'}`}
-          >
-            คลังและโปรเจกต์ที่เสร็จแล้ว ({archivedProjects.length})
-          </button>
-        </div>
-      </div>
-
       {displayedProjects.length === 0 ? (
         <div className="empty-state py-16">
           <FolderOpen className="h-10 w-10 text-slate-300" />
-          {showCompleted ? (
+          {canCreateProject(currentUser) ? (
             <>
-              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคที่ดำเนินการเรียบร้อยแล้ว</p>
-              <p className="max-w-md text-xs text-slate-500">
-                โปรเจคที่ทุกงานเสร็จสิ้นครบเกิน 7 วันจะถูกย้ายมาเก็บไว้ในหน้านี้โดยอัตโนมัติ
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowCompleted(false)}
-                className="btn-secondary mt-2 text-xs"
-              >
-                กลับไปดูโปรเจคปัจจุบัน
-              </button>
-            </>
-          ) : canCreateProject(currentUser) ? (
-            <>
-              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคปัจจุบันในระบบ</p>
+              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคในระบบ</p>
               <p className="max-w-md text-xs text-slate-500">
                 สร้างโปรเจคแรกหรือนำเข้าข้อมูลจากไฟล์ Excel เพื่อเริ่มจัดการงานและติดตามความคืบหน้าของทีม
               </p>
@@ -211,7 +136,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
             </>
           ) : (
             <>
-              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคปัจจุบันที่คุณมีสิทธิ์เข้าถึง</p>
+              <p className="font-semibold text-slate-600">ยังไม่มีโปรเจคที่คุณมีสิทธิ์เข้าถึง</p>
               <p className="max-w-md text-xs text-slate-500">
                 กรุณารอหัวหน้างาน (Supervisor) หรือ Admin เพิ่มคุณเป็นสมาชิกในโปรเจคก่อน
                 จึงจะสามารถเข้าดูและทำงานในโปรเจคได้
@@ -245,7 +170,6 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
               .sort((a, b) => a.endDate.localeCompare(b.endDate));
             const members = users.filter((u) => p.memberIds.includes(u.id));
             const pin = pins.includes(p.id);
-            const template = templates.includes(p.id);
             const grid = layout === 'กริด';
             const manageable = canManageProject(currentUser, p);
             const url = '/projects/' + p.id;
@@ -327,31 +251,30 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
                     <button
                       aria-label={'จัดการ ' + p.name}
                       aria-expanded={menu === p.id}
-                      className="rounded-lg border px-3 py-1"
+                      className="rounded-lg border p-2 hover:bg-indigo-50"
                       onClick={() => setMenu(menu === p.id ? '' : p.id)}
                     >
-                      •••
+                      <MoreHorizontal size={17} aria-hidden />
                     </button>
                   )}
                 </div>
                 </div>
                 {manageable && menu === p.id && (
-                  <div className="col-span-full flex flex-wrap gap-3 border-t pt-3 text-[13px]">
-                    <button title="แก้ไขโปรเจค" onClick={() => onOpenEditProject(p)}>
+                  <div className="col-span-full flex flex-wrap justify-end gap-2 border-t pt-2 text-[13px] font-medium">
+                    <button
+                      title="แก้ไขโปรเจค"
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-indigo-700 hover:bg-indigo-50"
+                      onClick={() => onOpenEditProject(p)}
+                    >
+                      <Pencil size={16} aria-hidden />
                       แก้ไข
                     </button>
-                    <button onClick={() => clone(p)}>ทำสำเนา</button>
                     <button
-                      onClick={() =>
-                        setTemplates(template ? templates.filter((id) => id !== p.id) : [p.id, ...templates])
-                      }
+                      title="ลบโปรเจค"
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-rose-700 hover:bg-rose-500/10"
+                      onClick={() => setDeletingProject(p)}
                     >
-                      {template ? 'เลิกใช้เป็นแม่แบบ' : 'ใช้เป็นแม่แบบ'}
-                    </button>
-                    <button onClick={() => void updateProject(p.id, { archived: !showCompleted })}>
-                      {showCompleted ? 'นำออกจากคลัง' : 'เก็บเข้าคลัง'}
-                    </button>
-                    <button title="ลบโปรเจค" className="text-rose-700" onClick={() => setDeletingProject(p)}>
+                      <Trash2 size={16} aria-hidden />
                       ลบโปรเจกต์
                     </button>
                   </div>
@@ -361,45 +284,6 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
           })}
         </div>
       )}
-
-      <Modal isOpen={!!copy} size="md" title="สร้างจากโปรเจกต์" onClose={() => setCopy(null)}>
-        <form
-          className="grid gap-4"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!copy || !name.trim() || busy) return;
-            setBusy(true);
-            const result = await createProject({
-              name,
-              description: copy.description,
-              color: copy.color,
-              supervisorId: copy.supervisorId,
-              memberIds: copy.memberIds,
-              copyFrom: copy.id,
-            });
-            setBusy(false);
-            if (result) {
-              setCopy(null);
-              navigate('/projects/' + result.id);
-            }
-          }}
-        >
-          <p>คัดลอกทีม โครงสร้าง และรายการงาน เริ่มงานใหม่ที่รอดำเนินการโดยไม่มีประวัติเดิม</p>
-          <input
-            aria-label="ชื่อโปรเจกต์ใหม่"
-            className="rounded-lg border p-3"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            className="btn-primary"
-            disabled={busy || !name.trim() || visibleProjects.some((p) => p.name === name.trim())}
-          >
-            สร้างโปรเจกต์
-          </button>
-        </form>
-      </Modal>
 
       <Modal
         isOpen={Boolean(deletingProject)}

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { STORAGE_KEYS } from '../../../config/appConfig';
 import { LocalStorageRepository } from '../../../services/workspaceRepository';
 import { LocalAuthService } from '../../../services/authService';
 import { ToastProvider } from '../../../state/ToastContext';
@@ -40,6 +41,29 @@ function renderApp(initialEntries: string[], onOpenTaskDetail?: (taskId: string)
 describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it('keeps previously archived projects visible and limits project management to edit and delete', async () => {
+    const repo = new LocalStorageRepository();
+    await new LocalAuthService(repo).loginAsDemoUser('u1');
+    const { projects } = await repo.loadAll();
+    localStorage.setItem(
+      STORAGE_KEYS.projects,
+      JSON.stringify(projects.map((p) => p.id === 'p1' ? { ...p, archived: true } : p)),
+    );
+    localStorage.setItem('taskflow.onboarding.u1', JSON.stringify({ welcomeSeen: true }));
+    localStorage.setItem('taskflow.ui.u1.project.templates', JSON.stringify(['p1']));
+    const user = userEvent.setup();
+    renderApp(['/projects']);
+    const manage = await screen.findByRole('button', { name: /จัดการ .*Mobile Banking/ }, { timeout: 10000 });
+    await user.click(manage);
+    expect(screen.getByTitle('แก้ไขโปรเจค')).toBeVisible();
+    expect(screen.getByTitle('ลบโปรเจค')).toBeVisible();
+    expect(screen.queryByText(/ทำสำเนา|แม่แบบ|เข้าคลัง|ออกจากคลัง|คลังและโปรเจกต์/)).toBeNull();
+    const panel = within(screen.getByRole('complementary', { name: 'รายการโปรเจค' }));
+    await user.click(panel.getByRole('button', { name: /ตัวเลือก .*Mobile Banking/ }));
+    expect(panel.getByRole('button', { name: 'ปักหมุด' })).toBeVisible();
+    expect(panel.queryByText('เก็บเข้าคลัง')).toBeNull();
   });
 
   it('groups pinned projects once and never reads or updates recent projects', async () => {

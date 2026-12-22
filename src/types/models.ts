@@ -108,7 +108,6 @@ export interface UpdateTaskInput extends TaskExtras {
 }
 
 export interface CreateProjectInput {
-  copyFrom?: string;
   name: string;
   description: string;
   color: string;
@@ -117,7 +116,6 @@ export interface CreateProjectInput {
 }
 
 export interface UpdateProjectInput {
-  archived?: boolean;
   name?: string;
   description?: string;
   color?: string;
