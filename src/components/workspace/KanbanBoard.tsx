@@ -77,18 +77,12 @@ export function KanbanBoard({ project, tasks, focusedTaskId, onTaskClick, onAdd 
   const pending = useRef(false);
   const scroll = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const focusedStatus = focusedTaskId ? tasks.find(task => task.id === focusedTaskId)?.status : undefined;
+  const focused = focusedTaskId ? tasks.find(task => task.id === focusedTaskId) : undefined;
+  const focusedStatus = focused?.status;
 
   useEffect(() => {
-    if (!focusedTaskId || !focusedStatus) return;
-    setSelected(focusedStatus);
-    const frame = requestAnimationFrame(() => {
-      const cards = scroll.current?.querySelectorAll<HTMLElement>('[data-task-id]');
-      const card = Array.from(cards ?? []).find(item => item.dataset.taskId === focusedTaskId);
-      card?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [focusedTaskId, focusedStatus]);
+    if (focusedStatus) setSelected(focusedStatus);
+  }, [focusedStatus]);
 
   useEffect(() => {
     if (!menu && !fullscreen) return;
@@ -118,11 +112,13 @@ export function KanbanBoard({ project, tasks, focusedTaskId, onTaskClick, onAdd 
   const canAdd = canCreateTaskInProject(viewer, project);
   const today = getTodayStr();
   const filtered = filterBoard(tasks, viewer.id, filters);
-  const visible = statuses.filter(id => !prefs.hidden.includes(id));
-  const active = visible.includes(selected) ? selected : visible[0];
+  // Reveal a linked card without overwriting the user's filters or saved layout.
+  if (focused && !filtered.includes(focused)) filtered.push(focused);
+  const visible = statuses.filter(id => id === focusedStatus || !prefs.hidden.includes(id));
+  const active = focusedStatus ?? (visible.includes(selected) ? selected : visible[0]);
   const hasModules = tasks.some(moduleKey);
   const rows = hasModules && prefs.grouping === 'rows' && filtered.length > 0;
-  const collapse = prefs.collapsed && visible.length > 1;
+  const collapse = prefs.collapsed && visible.length > 1 && focusedStatus !== 'completed';
   const dragged = tasks.find(task => task.id === draggedTaskId);
   const menuTask = tasks.find(task => task.id === menu?.id);
   const wip = tasks.filter(task => task.status === 'in_progress').length;
@@ -231,7 +227,8 @@ export function KanbanBoard({ project, tasks, focusedTaskId, onTaskClick, onAdd 
       {header}
       <div className="kanban-stack-body p-2">
         {cards.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">ไม่มีงานในสถานะนี้</p> :
-          <TaskModuleGroups tasks={cards} progressTasks={tasks} sort={sort} renderTask={renderTask} />}
+          <TaskModuleGroups tasks={cards} progressTasks={tasks} sort={sort} renderTask={renderTask}
+            focusedTaskId={focusedTaskId} />}
       </div>
     </div>;
   }
@@ -265,6 +262,7 @@ export function KanbanBoard({ project, tasks, focusedTaskId, onTaskClick, onAdd 
         id === 'completed' && collapse ? '3.25rem' : 'minmax(13.5rem, 1fr)').join(' ') }}>
         {visible.map(renderColumn)}
         {rows && <TaskModuleGroups sort={sort} tasks={filtered} progressTasks={tasks} renderTask={renderTask}
+          focusedTaskId={focusedTaskId}
           renderCells={(key, cards) => visible.map(id => <div key={id} data-column={id} data-active={id === active}
             data-folded={collapse && id === 'completed'}
             className={`kanban-col kanban-cell ${dragged && key === moduleKey(dragged) ? dropClass(id) : ''}`}>

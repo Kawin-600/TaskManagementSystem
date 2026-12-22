@@ -51,6 +51,7 @@ export function AssignTasksBoard({ project, tasks, onTaskClick }: AssignTasksBoa
       <article
         key={task.id}
         data-testid={`assign-card-${task.id}`}
+        data-task-id={task.id}
         {...(draggable && source(task.id, task.title, id => void assign(task.id, id)))}
         onClick={() => onTaskClick(task.id)}
         className={`group cursor-pointer space-y-2.5 rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md ${

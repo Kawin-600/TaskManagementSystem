@@ -33,6 +33,7 @@ import {
   type TimelineZoom,
 } from '../components/schedule/TimelineGantt';
 import { KanbanBoard } from '../components/workspace/KanbanBoard';
+import { useTaskReveal } from '../components/workspace/useTaskReveal';
 import { TaskListTable } from '../components/workspace/TaskListTable';
 import { AssignTasksBoard } from '../components/workspace/AssignTasksBoard';
 import './project-workspace.css';
@@ -42,6 +43,7 @@ type WorkspaceTab = 'kanban' | 'list' | 'timeline' | 'calendar' | 'assign';
 interface ProjectWorkspacePageProps {
   onOpenCreateTask: (opts?: { projectId?: string; startDate?: string; unassigned?: boolean }) => void;
   onOpenTaskDetail: (taskId: string) => void;
+  onTaskRevealed?: (taskId: string) => void;
   onOpenEditProject: (project: Project) => void;
   onOpenMembers: (projectId: string) => void;
 }
@@ -49,6 +51,7 @@ interface ProjectWorkspacePageProps {
 export function ProjectWorkspacePage({
   onOpenCreateTask,
   onOpenTaskDetail,
+  onTaskRevealed,
   onOpenEditProject,
   onOpenMembers,
 }: ProjectWorkspacePageProps) {
@@ -66,6 +69,9 @@ export function ProjectWorkspacePage({
   const [colorMode, setColorMode] = useState<TimelineColorMode>('project');
 
   const project = visibleProjects.find((p) => p.id === projectId);
+  const taskId = params.get('task');
+  const focusId = project && visibleTasks.some(t => t.id === taskId && t.projectId === project.id) ? taskId : null;
+  useTaskReveal(focusId, activeTab, setActiveTab, onTaskRevealed);
   if (!currentUser || !project) return null;
 
   const projectTasks = visibleTasks.filter((t) => t.projectId === project.id);
@@ -202,7 +208,7 @@ export function ProjectWorkspacePage({
           key={`${currentUser.id}:${project.id}`}
           project={project}
           tasks={projectTasks}
-          focusedTaskId={params.get('task')}
+          focusedTaskId={focusId}
           onTaskClick={onOpenTaskDetail}
           onAdd={() => onOpenCreateTask({ projectId: project.id })}
         />

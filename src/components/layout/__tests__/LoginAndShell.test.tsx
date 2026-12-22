@@ -60,6 +60,34 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(panel).not.toBeInTheDocument();
   });
 
+  it('reveals a hidden completed card before opening details without saving layout changes', async () => {
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u2');
+    localStorage.setItem('taskflow.onboarding.u2', JSON.stringify({ welcomeSeen: true }));
+    const key = 'taskflow.ui.u2.kanban.p1';
+    const prefs = JSON.stringify({ grouping: 'rows', density: 'standard', hidden: ['completed'], collapsed: true, wip: 0 });
+    localStorage.setItem(key, prefs);
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    const scroll = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      renderApp(['/projects/p1?task=t101']);
+      const card = await screen.findByTestId('kanban-card-t101');
+      expect(card.closest('[data-column]')).toHaveAttribute('data-folded', 'false');
+      expect(scroll.mock.contexts).toContain(card);
+      await waitFor(() => expect(card).toHaveAttribute('data-task-spotlight'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const dialog = await screen.findByRole('dialog', { name: /วิเคราะห์ Requirement/ });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'ปิดหน้าต่าง' }));
+      expect(card).not.toBeInTheDocument();
+      expect(localStorage.getItem(key)).toBe(prefs);
+    } finally {
+      rects.mockRestore();
+      if (original) HTMLElement.prototype.scrollIntoView = original;
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   it('keeps previously archived projects visible and limits project management to edit and delete', async () => {
     const repo = new LocalStorageRepository();
     await new LocalAuthService(repo).loginAsDemoUser('u1');
@@ -146,7 +174,8 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(screen.getByLabelText(/อีเมล/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Admin/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /หัวหน้างาน/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /เจ้าหน้าที่/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /เจ้าหน้าที่/ })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /บัญชีตัวอย่าง.*ผู้บริหาร/ })).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: /Admin/i }));
     await waitFor(() => expect(screen.getByTestId('location-display')).toHaveTextContent('/'));
@@ -156,6 +185,22 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     await user.click(screen.getByRole('button', { name: /บัญชีผู้ใช้/i }));
     await user.click(screen.getByRole('button', { name: /ออกจากระบบ/i }));
     await waitFor(() => expect(screen.getByTestId('location-display')).toHaveTextContent('/login'));
+  });
+
+  it('shows every demo account and signs in as the selected staff member', async () => {
+    const repo = new LocalStorageRepository();
+    await repo.resetSampleData();
+    await new LocalAuthService(repo).loginAsDemoUser('demo-executive');
+    await new LocalAuthService(repo).logout();
+    const { users } = await repo.loadAll();
+    const user = userEvent.setup();
+    renderApp(['/login']);
+    const demo = within(await screen.findByRole('region', { name: 'ทดลองเข้าใช้งานด่วน' }));
+    await waitFor(() => expect(demo.getAllByRole('button')).toHaveLength(users.length));
+    for (const account of users) expect(demo.getByText(account.name)).toBeVisible();
+    expect(demo.queryByText('บัญชีตัวอย่าง')).toBeNull();
+    await user.click(demo.getByRole('button', { name: /สมชาย สายลุย/ }));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.session)!)).toEqual({ userId: 'u4' }));
   });
 
   it('retries a failed session without redirecting the signed-in user to login', async () => {

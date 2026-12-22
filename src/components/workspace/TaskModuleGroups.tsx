@@ -6,6 +6,7 @@ import type { Task } from '../../types/models';
 import { sortCards, type BoardSort } from './kanbanView';
 
 interface TaskModuleGroupsProps {
+  focusedTaskId?: string | null;
   tasks: Task[];
   progressTasks?: Task[];
   sort?: BoardSort;
@@ -14,7 +15,7 @@ interface TaskModuleGroupsProps {
 }
 
 export function TaskModuleGroups({
-  tasks, progressTasks = tasks, sort, renderTask, renderCells,
+  tasks, progressTasks = tasks, sort, renderTask, renderCells, focusedTaskId,
 }: TaskModuleGroupsProps) {
   const [collapsed, setCollapsed] = useState<string[]>([]);
   if (!progressTasks.some(moduleKey)) {
@@ -45,7 +46,7 @@ export function TaskModuleGroups({
   const sections = [...groups.entries()].map(([key, group]) => {
     const { total, done } = progressByModule.get(key)!;
     const progress = Math.round(done * 100 / total);
-    const folded = collapsed.includes(key);
+    const folded = collapsed.includes(key) && !group.tasks.some(task => task.id === focusedTaskId);
     const Chevron = folded ? ChevronRight : ChevronDown;
     const cards = sort ? sortCards(group.tasks, sort) : group.tasks;
     return <section key={key} data-module={key} className={renderCells ? 'contents' : 'space-y-2'}>

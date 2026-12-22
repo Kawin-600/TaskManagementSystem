@@ -197,6 +197,44 @@
 }
 .project-workspace .kanban-card:not(.is-dragging, :hover) { box-shadow: 0 2px 4px rgb(15 23 42 / 4%); }
 .project-workspace .kanban-card h5 { line-height: 1.5; }
+
+[data-task-spotlight] {
+  outline: 3px solid var(--accent);
+  outline-offset: -2px;
+}
+.kanban-card[data-task-spotlight] {
+  position: relative;
+  outline-offset: 1px;
+}
+.kanban-card[data-task-spotlight]::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  top: -10px;
+  right: 32px;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--paper);
+  border-radius: 50% 50% 50% 0;
+  background: radial-gradient(circle, white 0 3px, var(--accent) 3.5px);
+  box-shadow: 0 2px 5px #25215d33;
+  transform: rotate(-45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kanban-card[data-task-spotlight]::before {
+    animation: task-pin-drop 360ms ease-out;
+  }
+  [data-task-spotlight] { animation: task-outline 380ms ease-out; }
+}
+@keyframes task-pin-drop {
+  0% { transform: translateY(-10px) rotate(-45deg) scale(.65); opacity: 0; }
+  50% { transform: translateY(2px) rotate(-45deg) scale(1.2); }
+  75% { transform: translateY(-3px) rotate(-45deg); }
+}
+@keyframes task-outline {
+  from { outline-color: transparent; }
+  40% { outline-width: 4px; }
+}
 .project-workspace .kanban-stack-body > p {
   border-radius: 10px;
   border: 1px dashed var(--line);

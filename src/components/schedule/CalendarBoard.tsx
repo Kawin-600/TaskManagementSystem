@@ -173,6 +173,7 @@ export function CalendarBoard({
       {!items.length && <div className="empty-state">{empty}</div>}
       {items.map(task => (
         <button type="button" key={task.id} onClick={() => onTaskClick(task.id)}
+          data-task-id={task.id}
           data-completed={task.status === 'completed'}
           style={{ borderLeftColor: task.status === 'completed' ? '#059669' : projectMap.get(task.projectId)?.color }}
           className="calendar-item block w-full space-y-1 border-l-[3px] px-3 py-3 text-left hover:bg-indigo-50">
@@ -302,7 +303,7 @@ export function CalendarBoard({
                           const hint = locked ? ' · เสร็จแล้ว ล็อกวันที่' : editable ? ' · กดค้างแล้วลากเพื่อย้ายทั้งช่วง' : '';
                           const startGrip = editable && isStartInWeek && resizeHandle(task, 'startDate');
                           const endGrip = editable && isEndInWeek && resizeHandle(task, 'dueDate');
-                          return <div key={task.id} data-calendar-task={task.id}
+                          return <div key={task.id} data-calendar-task={task.id} data-task-id={task.id}
                             style={{ gridColumn: `${startCol + 1} / span ${spanCols}` }}
                             className={`calendar-bar ${preview ? 'pointer-events-none' : 'pointer-events-auto'}`}
                             data-drag-origin={preview?.task.id === task.id || undefined}>

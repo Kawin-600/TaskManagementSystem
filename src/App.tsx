@@ -1,4 +1,4 @@
-import { lazy, useState } from 'react';
+import { lazy, useCallback, useEffect, useState } from 'react';
 import { ReviewCenter } from './pages/ReviewCenter';
 import {
   BrowserRouter,
@@ -148,13 +148,25 @@ export function AppRoutes({
   const { pathname } = useLocation();
   const { visibleTasks } = useWorkspace();
   const { currentUser: activeUser } = useAuth();
-  const closeTask = () => {
+  const requestedTask = activeUser ? params.get('task') : null;
+  const [revealedTask, setRevealedTask] = useState<string | null>(null);
+  const waitingForCard = !!requestedTask && pathname.startsWith('/projects/') && requestedTask !== revealedTask;
+  const closeTask = useCallback(() => {
     if (params.has('task')) {
       const next = new URLSearchParams(params);
       next.delete('task');
       setParams(next, { replace: true });
     }
-  };
+  }, [params, setParams]);
+  useEffect(() => {
+    if (!requestedTask) setRevealedTask(null);
+    if (!waitingForCard) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) closeTask();
+    };
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, [requestedTask, waitingForCard, closeTask]);
   const [projectFormModal, setProjectFormModal] = useState<{
     isOpen: boolean;
     project?: Project | null;
@@ -255,6 +267,7 @@ export function AppRoutes({
                 <ProjectWorkspacePage
                   onOpenCreateTask={handleOpenCreateTask}
                   onOpenTaskDetail={handleOpenTaskDetail}
+                  onTaskRevealed={setRevealedTask}
                   onOpenEditProject={handleOpenEditProject}
                   onOpenMembers={(pid) => setMembersProjectId(pid)}
                 />
@@ -321,8 +334,12 @@ export function AppRoutes({
       />
       <TaskDetailModal
         key={activeUser?.id}
-        taskId={activeUser ? params.get('task') : null}
-        onNavigate={handleOpenTaskDetail}
+        taskId={waitingForCard ? null : requestedTask}
+        onNavigate={id => {
+          // Keep the panel mounted when using its previous/next controls.
+          setRevealedTask(id);
+          handleOpenTaskDetail(id);
+        }}
         onClose={closeTask}
       />
       <ProjectFormModal

@@ -170,7 +170,7 @@ export function TimelineGantt({
               const dependencies = (task.dependsOn || []).map(id => taskMap.get(id)).filter((t): t is Task => !!t && t.id !== task.id);
               return <div key={task.id} className="timeline-row relative flex border-b border-slate-100">
                 <div className="timeline-label flex-col !items-stretch">
-                  <button type="button" className="flex min-w-0 items-center gap-2 text-left hover:underline"
+                  <button type="button" data-task-id={task.id} className="flex min-w-0 items-center gap-2 text-left hover:underline"
                     title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)}`} onClick={() => onTaskClick(task.id)}>
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: project?.color }} />
                     <span className="min-w-0 flex-1">
@@ -187,7 +187,7 @@ export function TimelineGantt({
                   data-gantt-row={task.id}>
                   {bounds.isVisible && <div className="absolute flex h-7 items-center"
                     style={{ left: bounds.leftPx, width: bounds.widthPx }}>
-                    <button type="button" data-testid={`gantt-bar-${task.id}`} onClick={() => onTaskClick(task.id)}
+                    <button type="button" data-task-id={task.id} data-testid={`gantt-bar-${task.id}`} onClick={() => onTaskClick(task.id)}
                       aria-label={task.title + ' · ' + summary} title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)} · ${calculateDaysBetween(task.startDate, task.dueDate)} วัน · ${summary}`}
                       style={{ backgroundColor: color }}
                       className={`relative h-full w-full overflow-hidden rounded text-left text-[11px] ${task.status === 'completed' ? 'ring-2 ring-emerald-500' : overdue ? 'ring-1 ring-rose-500' : ''}`}>
