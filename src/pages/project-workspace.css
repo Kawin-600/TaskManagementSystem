@@ -100,10 +100,13 @@
 .workspace-team button:hover { color: var(--project-ink); border-color: var(--project-ink); }
 .workspace-team .workspace-edit {
   color: var(--accent);
+  background: var(--tint);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
   gap: 6px;
   font-weight: 600;
   white-space: nowrap;
 }
+.workspace-team .project-access { color: var(--muted); white-space: nowrap; }
 .workspace-navigation {
   padding: 5px 12px;
   justify-content: space-between;
@@ -160,9 +163,10 @@
   .workspace-tabs { gap: 0; }
   .workspace-tabs button { flex-direction: column; padding: 4px 1px; gap: 3px; }
   .workspace-team button { padding: 0 5px; }
-  .workspace-edit .edit-suffix { display: none; }
 }
-@container (max-width: 335px) {
+@container (max-width: 355px) {
+  .workspace-progress { flex-basis: 100%; max-width: none; }
+  .workspace-team { width: 100%; justify-content: space-between; }
   .workspace-team button:first-child { padding: 0; border: 0; background: transparent; }
   .workspace-progress strong { font-size: 13px; }
   .workspace-summary { padding-inline: 9px; }

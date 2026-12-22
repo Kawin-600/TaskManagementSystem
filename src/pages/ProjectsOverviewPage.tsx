@@ -20,6 +20,7 @@ import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { Project } from '../types/models';
 import { AvatarGroup } from '../components/ui/Badges';
+import { ProjectEditAccess } from '../components/ui/ProjectEditAccess';
 import { Spinner, WorkspaceSkeleton } from '../components/ui/Loading';
 import { Modal } from '../components/ui/Modal';
 import { ExcelProjectImportModal } from '../components/modals/ExcelProjectImportModal';
@@ -173,7 +174,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
         <Star size={18} fill={pin ? 'currentColor' : 'none'} aria-hidden />
       </button>
     );
-    const management = manageable && (
+    const management = manageable ? (
       <>
         <button
           type="button"
@@ -183,7 +184,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
           onClick={() => onOpenEditProject(p)}
         >
           <Pencil size={16} aria-hidden />
-          แก้ไข
+          แก้ไขโปรเจค
         </button>
         <button
           type="button"
@@ -196,7 +197,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
           {grid && 'ลบ'}
         </button>
       </>
-    );
+    ) : <ProjectEditAccess role={currentUser.role} projectName={p.name} />;
 
     if (grid) {
       return (
@@ -241,7 +242,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
           </div>
           <div className="project-card-footer">
             {team}
-            {manageable && <div className="project-actions">{management}</div>}
+            <div className="project-actions">{management}</div>
           </div>
         </article>
       );

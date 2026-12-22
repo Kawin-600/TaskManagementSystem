@@ -227,6 +227,8 @@ describe('Core Workspace Pages', () => {
     expect(screen.queryByRole('button', { name: /Excel/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'พอร์ตโฟลิโอ' })).toBeNull();
     expect(screen.queryByRole('button', { name: /แก้ไขโปรเจค|ลบโปรเจค/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /สิทธิ์แก้ไข .*Mobile Banking/ }));
+    expect(screen.getByText(/เจ้าหน้าที่แก้ไขข้อมูลโปรเจคไม่ได้/)).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'ตาราง' }));
     expect(screen.queryByRole('button', { name: /แก้ไขโปรเจค|ลบโปรเจค/ })).toBeNull();
     expect(screen.queryByText(/พัฒนาระบบ AI Chatbot บริการลูกค้า/)).not.toBeInTheDocument();
@@ -246,7 +248,7 @@ describe('Core Workspace Pages', () => {
     const table = screen.getByRole('table', { name: 'ตารางโปรเจค' });
     expect(within(table).getAllByRole('columnheader')).toHaveLength(5);
     expect(within(table).getAllByRole('rowheader')).toHaveLength(2);
-    expect(within(table).getByRole('button', { name: /แก้ไขโปรเจค .*Mobile Banking/ })).toBeVisible();
+    expect(within(table).getByRole('button', { name: /แก้ไขโปรเจค .*Mobile Banking/ })).toHaveTextContent('แก้ไขโปรเจค');
     expect(within(table).getByRole('button', { name: /ลบโปรเจค .*Mobile Banking/ })).toBeVisible();
     expect(within(table).getByRole('link', { name: /Mobile Banking/ })).toHaveAttribute('href', '/projects/p1');
     expect(screen.getByRole('button', { name: 'ส่งออก Excel' })).toBeVisible();

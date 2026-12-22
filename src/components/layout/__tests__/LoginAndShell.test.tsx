@@ -143,6 +143,20 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(screen.getByTestId('location-display')).toHaveTextContent('/projects/p1');
   });
 
+  it('explains why a supervisor cannot edit a project led by someone else', async () => {
+    const repo = new LocalStorageRepository();
+    await repo.resetSampleData();
+    await repo.updateUserRole('u3', 'supervisor', 'u1');
+    await new LocalAuthService(repo).loginAsDemoUser('u3');
+    localStorage.setItem('taskflow.onboarding.u3', JSON.stringify({ welcomeSeen: true }));
+    const user = userEvent.setup();
+    renderApp(['/projects/p1']);
+    await user.click(await screen.findByRole('button', { name: 'สิทธิ์แก้ไข' }));
+    expect(screen.getByText(/คุณเป็นสมาชิกของโปรเจคนี้/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'แก้ไขโปรเจค' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'แก้ไขข้อมูลโปรเจค' })).toBeNull();
+  });
+
   it('groups pinned projects once and never reads or updates recent projects', async () => {
     await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
     localStorage.setItem('taskflow.onboarding.u1', JSON.stringify({ welcomeSeen: true }));

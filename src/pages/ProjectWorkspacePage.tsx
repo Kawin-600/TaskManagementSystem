@@ -25,6 +25,7 @@ import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type { Project } from '../types/models';
 import { AvatarGroup } from '../components/ui/Badges';
+import { ProjectEditAccess } from '../components/ui/ProjectEditAccess';
 import { useScheduleEditing } from '../components/schedule/useScheduleEditing';
 import { CalendarBoard } from '../components/schedule/CalendarBoard';
 import {
@@ -125,7 +126,7 @@ export function ProjectWorkspacePage({
               <AvatarGroup members={members} limit={3} />
               <span>สมาชิก {members.length}</span>
             </button>
-            {manageable && (
+            {manageable ? (
               <button
                 type="button"
                 className="workspace-edit"
@@ -133,9 +134,9 @@ export function ProjectWorkspacePage({
                 onClick={() => onOpenEditProject(project)}
               >
                 <Pencil size={16} aria-hidden />
-                <span>แก้ไข<span className="edit-suffix">โปรเจค</span></span>
+                แก้ไขโปรเจค
               </button>
-            )}
+            ) : <ProjectEditAccess role={currentUser.role} />}
           </div>
         </div>
         <div className="workspace-navigation">
