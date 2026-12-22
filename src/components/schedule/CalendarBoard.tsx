@@ -1,6 +1,6 @@
-import { useDropZone } from '../workspace/useDragPreview';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, GripVertical, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { useDragPreview } from '../workspace/useDragPreview';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { CalendarDays, LockKeyhole, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
 import {
   addDays, calculateDaysBetween, formatThaiDateFull, formatThaiDateShort, getThaiMonthYearString,
   isTaskOverdue, shiftMonth,
@@ -8,7 +8,8 @@ import {
 import { buildCalendarWeeks, packWeekLanes } from '../../domain/scheduleLayout';
 import type { Project, Task } from '../../types/models';
 import { StatusBadge } from '../ui/Badges';
-import type { ScheduleEditing } from './useScheduleEditing';
+import { Modal } from '../ui/Modal';
+import { proposedDates, type DateField, type ScheduleAction, type ScheduleEditing } from './useScheduleEditing';
 import './schedule.css';
 
 interface CalendarBoardProps {
@@ -28,6 +29,20 @@ const views = { day: 'วัน', week: 'สัปดาห์', month: 'เด�
 type View = keyof typeof views;
 const MAX_VISIBLE_LANES = 3;
 
+type DateChange = { task: Task; action: ScheduleAction; date: string };
+type ResizePreview = { task: Task; target?: string };
+
+// Before pointer capture takes effect the pointer may still be over a bar.
+function calendarDateAt(element: Element | null, x: number) {
+  const cell = element?.closest<HTMLElement>('[data-drop-id]');
+  if (cell) return cell.dataset.dropId;
+  const week = element?.closest<HTMLElement>('[data-week]');
+  if (!week) return;
+  const { left, width } = week.getBoundingClientRect();
+  const column = Math.floor(7 * (x - left) / width);
+  return week.querySelectorAll<HTMLElement>('[data-drop-id]')[column]?.dataset.dropId;
+}
+
 export function CalendarBoard({
   yearMonth, todayStr, tasks, projects, canAddTaskOnDate, onTaskClick, onAddTaskOnDate, onMonthChange, editing,
 }: CalendarBoardProps) {
@@ -35,11 +50,15 @@ export function CalendarBoard({
   const [selected, setSelected] = useState(todayStr);
   const [panelOpen, setPanelOpen] = useState(false);
   const [expandedWeeks, setExpandedWeeks] = useState<string[]>([]);
-  const { active: dragId, target, source } = useDropZone();
+  const beginDrag = useDragPreview();
+  const [change, setChange] = useState<DateChange>();
+  const proposed = change && proposedDates(change.task, change.action, change.date);
+  const current = change && tasks.find(task => task.id === change.task.id);
+  const unchanged = current && editing?.canChange(current) && JSON.stringify(current) === JSON.stringify(change?.task);
+  const [preview, setPreview] = useState<ResizePreview>();
   const inspector = useRef<HTMLElement>(null);
   const origin = useRef<HTMLButtonElement | null>(null);
   const date = selected.startsWith(yearMonth) ? selected : yearMonth + '-01';
-  const dragging = tasks.find(task => task.id === dragId);
   const projectMap = useMemo(() => new Map(projects.map(p => [p.id, p])), [projects]);
   const weeks = useMemo(() => buildCalendarWeeks(yearMonth, todayStr), [yearMonth, todayStr]);
   const week = weeks.find(days => days.some(day => day.dateStr === date)) ?? weeks[0];
@@ -50,6 +69,73 @@ export function CalendarBoard({
   const range = view === 'day' ? formatThaiDateFull(date) : view === 'week'
     ? formatThaiDateShort(week[0].dateStr) + ' – ' + formatThaiDateShort(week[6].dateStr)
     : getThaiMonthYearString(yearMonth);
+
+  function requestChange(task: Task, action: ScheduleAction, next?: string) {
+    if (!next || !editing?.canChange(task) || change) return;
+    const dates = proposedDates(task, action, next);
+    if (!dates || (dates.startDate === task.startDate && dates.dueDate === task.dueDate)) return;
+    setChange({ task, action, date: next });
+  }
+
+  function dragDates(event: PointerEvent<HTMLElement>, task: Task, action: ScheduleAction, segmentStart?: string) {
+    if (change || !editing?.canChange(task)) return;
+    // Keep the grabbed day under the pointer, even on a continuation in a later week.
+    const grabbed = calendarDateAt(event.currentTarget, event.clientX) ?? segmentStart ?? task.startDate;
+    const offset = action === 'move' ? calculateDaysBetween(task.startDate, grabbed) - 1 : 0;
+    const nextDate = (target: string) => offset ? addDays(target, -offset) : target;
+    let lastTarget: string | undefined | null = null;
+    beginDrag(event, {
+      label: task.title || 'ปรับวันที่',
+      start: () => setPreview({ task }),
+      hover(element, _, x, image) {
+        const target = calendarDateAt(element, x);
+        if (target === lastTarget) return;
+        lastTarget = target;
+        const dates = target && proposedDates(task, action, nextDate(target));
+        image.textContent = dates
+          ? `${formatThaiDateShort(dates.startDate)} – ${formatThaiDateShort(dates.dueDate)} · ${calculateDaysBetween(dates.startDate, dates.dueDate)} วัน`
+          : target ? 'วันเริ่มต้นต้องไม่เกินกำหนดส่ง' : 'วางบนวันที่ในปฏิทิน';
+        image.classList.add('calendar-resize-label');
+        image.dataset.invalid = String(!dates);
+        setPreview(dates ? { task: { ...task, ...dates }, target } : { task });
+      },
+      finish(element, _, x) {
+        setPreview(undefined);
+        const target = calendarDateAt(element, x);
+        if (target) requestChange(task, action, nextDate(target));
+      },
+    });
+  }
+
+  function resizeHandle(task: Task, field: DateField) {
+    const left = field === 'startDate';
+    const title = left ? 'ลากเพื่อปรับวันเริ่มต้น' : 'ลากเพื่อปรับกำหนดส่ง';
+    const first = daysShown[0][0].dateStr;
+    const last = daysShown[daysShown.length - 1][6].dateStr;
+    const min = !left && task.startDate > first ? task.startDate : first;
+    const max = left && task.dueDate < last ? task.dueDate : last;
+    function commit(next: string) {
+      if (next >= min && next <= max) requestChange(task, field, next);
+    }
+
+    return <span data-grip data-edge={field} title={title}
+      className="calendar-edge cursor-ew-resize" tabIndex={0} role="slider"
+      aria-label={`${left ? 'วันเริ่มต้น' : 'กำหนดส่ง'} ${task.title}`}
+      aria-valuemin={1} aria-valuemax={calculateDaysBetween(min, max)}
+      aria-valuenow={calculateDaysBetween(min, task[field])}
+      aria-valuetext={formatThaiDateFull(task[field])}
+      onKeyDown={event => {
+        const key = event.key;
+        if (key === 'Home') commit(min);
+        else if (key === 'End') commit(max);
+        else if (key === 'ArrowRight' || key === 'ArrowUp') commit(addDays(task[field], 1));
+        else if (key === 'ArrowLeft' || key === 'ArrowDown') commit(addDays(task[field], -1));
+        else return;
+        event.preventDefault();
+      }}
+      onPointerDown={event => dragDates(event, task, field)}
+    />;
+  }
 
   function toggleWeek(start: string) {
     setExpandedWeeks(current => current.includes(start)
@@ -87,14 +173,18 @@ export function CalendarBoard({
       {!items.length && <div className="empty-state">{empty}</div>}
       {items.map(task => (
         <button type="button" key={task.id} onClick={() => onTaskClick(task.id)}
-          style={{ borderLeftColor: projectMap.get(task.projectId)?.color }}
-          className="block w-full space-y-1 border-l-[3px] px-3 py-3 text-left hover:bg-indigo-50">
+          data-completed={task.status === 'completed'}
+          style={{ borderLeftColor: task.status === 'completed' ? '#059669' : projectMap.get(task.projectId)?.color }}
+          className="calendar-item block w-full space-y-1 border-l-[3px] px-3 py-3 text-left hover:bg-indigo-50">
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
             <span className={isTaskOverdue(task, todayStr) ? 'font-medium text-rose-700' : 'text-slate-600'}>
               {isTaskOverdue(task, todayStr) && 'เลยกำหนด · '}
               {formatThaiDateShort(task.startDate)} – {formatThaiDateShort(task.dueDate)}
             </span>
-            <StatusBadge status={task.status} />
+            <span className="inline-flex items-center gap-1">
+              {task.status === 'completed' && <LockKeyhole size={14} className="text-emerald-700" aria-label="ล็อกวันที่แล้ว" />}
+              <StatusBadge status={task.status} />
+            </span>
           </div>
           <div className="text-sm font-semibold [overflow-wrap:anywhere]">{task.title}</div>
           <div className="text-xs text-slate-600 [overflow-wrap:anywhere]">
@@ -149,14 +239,19 @@ export function CalendarBoard({
               </div>
               {daysShown.map(days => {
                 const lanes = packWeekLanes(days, tasks);
+                // Keep the source mounted and the rows still while resizing across weeks.
+                const ghost = preview?.target && packWeekLanes(days, [preview.task])[0]?.[0];
                 const start = days[0].dateStr;
                 const expanded = expandedWeeks.includes(start);
                 const limit = view === 'week' || expanded ? lanes.length : MAX_VISIBLE_LANES;
+                const visible = lanes.slice(0, limit);
+                const ghostRow = ghost ? visible.findIndex(lane => lane.some(bar => bar.task.id === ghost.task.id)) : -1;
                 const extra = view === 'month' ? lanes.slice(MAX_VISIBLE_LANES).flat().length : 0;
-                return <div key={start} data-week={start} className="relative min-h-[94px] border-t border-slate-200">
+                return <div key={start} data-week={start} className="calendar-week relative min-h-[94px] border-t border-slate-200">
                   <div className="absolute inset-0 grid grid-cols-7 divide-x divide-slate-100">
                     {days.map(day => {
-                      return <div key={day.dateStr} className={`group relative ${target === day.dateStr ? 'bg-indigo-100' :
+                      return <div key={day.dateStr} className={`group relative ${preview?.target === day.dateStr ? 'calendar-target' :
+                        preview?.target && day.dateStr >= preview.task.startDate && day.dateStr <= preview.task.dueDate ? 'calendar-range' :
                         date === day.dateStr ? 'bg-indigo-50' : day.isWeekend || !day.isCurrentMonth ? 'bg-slate-50' : ''}`}
                         data-drop-id={day.dateStr}>
                         <button type="button" className="flex h-full w-full items-start p-1 hover:bg-indigo-50/60"
@@ -180,40 +275,61 @@ export function CalendarBoard({
                       </div>;
                     })}
                   </div>
+                  {ghost && (
+                    <div aria-hidden="true" className="calendar-ghost pointer-events-none absolute inset-x-0 z-10 grid grid-cols-7 px-0.5"
+                      style={{ top: `calc(2.25rem + ${Math.max(0, ghostRow)} * (var(--bar-height) + 0.25rem))` }}>
+                      <div className={`calendar-bar flex items-center gap-1 px-2 text-xs font-medium text-white shadow-md
+                        ${ghost.isStartInWeek ? 'rounded-l-lg' : ''} ${ghost.isEndInWeek ? 'rounded-r-lg' : ''}`}
+                        style={{ gridColumn: `${ghost.startCol + 1} / span ${ghost.spanCols}`,
+                          backgroundColor: projectMap.get(ghost.task.projectId)?.color ?? '#4f46e5' }}>
+                        <span className="truncate">{ghost.task.title}</span>
+                        <span className="calendar-duration ml-auto shrink-0 rounded-md bg-black/20 px-1">
+                          {calculateDaysBetween(ghost.task.startDate, ghost.task.dueDate)} วัน
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   <div className="pointer-events-none relative space-y-1 px-0.5 pb-2 pt-9">
-                    {lanes.slice(0, limit).map((lane, index) => (
+                    {visible.map((lane, index) => (
                       <div key={index} data-testid="calendar-lane" className="grid grid-cols-7">
                         {lane.map(({ task, startCol, spanCols, isStartInWeek, isEndInWeek }) => {
                           const color = projectMap.get(task.projectId)?.color ?? '#4f46e5';
                           const overdue = isTaskOverdue(task, todayStr);
                           const duration = calculateDaysBetween(task.startDate, task.dueDate);
                           const label = task.title + featureLabel(task);
-                          return <button key={task.id} type="button"
-                            {...(editing?.canChange(task) && {
-                              ...source(task.id, label, date => {
-                                if (date !== task.dueDate) void editing.changeDate(task, 'dueDate', date);
-                              }, element => {
-                                const day = element.closest<HTMLElement>('[data-drop-id]')?.dataset.dropId;
-                                return day && day >= task.startDate ? day : undefined;
-                              }),
-                              'data-grip': '',
-                            })}
-                            onClick={() => onTaskClick(task.id)}
-                            title={`${label} · ${duration} วัน · ${formatThaiDateShort(task.dueDate)}`}
-                            style={{ gridColumn: `${startCol + 1} / span ${spanCols}`, backgroundColor: color }}
-                            className={`mx-0.5 flex h-6 min-w-0 items-center justify-between overflow-hidden bg-gradient-to-b from-white/15 to-transparent px-2 text-left text-[11px] font-medium text-white shadow-md shadow-slate-900/10 transition hover:shadow-lg hover:brightness-110 motion-safe:hover:-translate-y-px
-                              ${isStartInWeek ? 'rounded-l-lg' : 'rounded-l-none'} ${isEndInWeek ? 'rounded-r-lg' : 'rounded-r-none'}
-                              ${overdue ? 'ring-2 ring-rose-500 ring-offset-1 ring-offset-[var(--paper)]' : ''}
-                              ${dragging ? '' : 'pointer-events-auto'}`}>
-                            {overdue && <span className="sr-only">เลยกำหนด </span>}
-                            <span className="flex min-w-0 items-center gap-1.5">
-                              {editing?.canChange(task) ? <GripVertical size={14} className="shrink-0" /> : <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/90" />}
-                              <span className="truncate">{label}</span>
-                            </span>
-                            <span className="ml-1 shrink-0 rounded-md bg-black/20 px-1 py-0.5 text-[10px] tabular-nums">
-                              {duration} วัน
-                            </span>
-                          </button>;
+                          const locked = task.status === 'completed';
+                          const editable = !locked && editing?.canChange(task);
+                          const hint = locked ? ' · เสร็จแล้ว ล็อกวันที่' : editable ? ' · กดค้างแล้วลากเพื่อย้ายทั้งช่วง' : '';
+                          const startGrip = editable && isStartInWeek && resizeHandle(task, 'startDate');
+                          const endGrip = editable && isEndInWeek && resizeHandle(task, 'dueDate');
+                          return <div key={task.id} data-calendar-task={task.id}
+                            style={{ gridColumn: `${startCol + 1} / span ${spanCols}` }}
+                            className={`calendar-bar ${preview ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                            data-drag-origin={preview?.task.id === task.id || undefined}>
+                            {startGrip}
+                            <button type="button" onClick={() => onTaskClick(task.id)}
+                              data-completed={locked}
+                              data-grip={editable ? '' : undefined}
+                              onPointerDown={editable ? event => dragDates(event, task, 'move', days[startCol].dateStr) : undefined}
+                              onKeyDown={editable ? event => {
+                                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                                event.preventDefault();
+                                requestChange(task, 'move', addDays(task.startDate, event.key === 'ArrowLeft' ? -1 : 1));
+                              } : undefined}
+                              title={`${label} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)} · ${duration} วัน${hint}`}
+                              style={{ backgroundColor: color }}
+                              className={`flex h-full w-full min-w-0 items-center justify-between gap-1 bg-gradient-to-b from-white/15 to-transparent text-left text-xs font-medium text-white shadow-sm
+                                ${isStartInWeek ? 'rounded-l-lg' : 'rounded-l-none'} ${isEndInWeek ? 'rounded-r-lg' : 'rounded-r-none'}
+                                ${overdue ? 'ring-2 ring-rose-500 ring-offset-1 ring-offset-[var(--paper)]' : ''}`}>
+                              {locked && <LockKeyhole size={14} aria-label="ล็อกวันที่แล้ว" className="shrink-0" />}
+                              {overdue && <span className="sr-only">เลยกำหนด </span>}
+                              <span className="min-w-0 flex-1 truncate">{label}</span>
+                              <span className="calendar-duration shrink-0 rounded-md bg-black/20 px-1 tabular-nums">
+                                {duration} วัน
+                              </span>
+                            </button>
+                            {endGrip}
+                          </div>;
                         })}
                       </div>
                     ))}
@@ -249,6 +365,40 @@ export function CalendarBoard({
             {dailyList()}
           </aside>}
         </div>
+      )}
+
+      {change && proposed && (
+        <Modal isOpen title={change.action === 'move' ? 'ยืนยันย้ายงาน' : 'ยืนยันปรับวันที่'} size="md"
+          onClose={() => setChange(undefined)} headerAccent={projectMap.get(change.task.projectId)?.color}>
+          <div className="space-y-4 text-sm">
+            <p className="font-semibold [overflow-wrap:anywhere]">{change.task.title}</p>
+            <dl className="space-y-2">
+              {([['เดิม', change.task], ['ใหม่', proposed]] as const).map(([label, dates]) => (
+                <div key={label} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2.5 ${label === 'ใหม่' ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-50 text-slate-600'}`}>
+                  <dt className="font-semibold">{label}</dt>
+                  <dd>{formatThaiDateShort(dates.startDate)} – {formatThaiDateShort(dates.dueDate)}</dd>
+                  <dd className="ml-auto font-medium">{calculateDaysBetween(dates.startDate, dates.dueDate)} วัน</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="text-[13px] leading-relaxed text-amber-700" role="alert">
+              {unchanged ? 'การเปลี่ยนวันที่อาจกระทบแผนงานของทีม กรุณาตรวจสอบก่อนยืนยัน'
+                : 'งานหรือสิทธิ์มีการเปลี่ยนแปลง กรุณาปิดหน้าต่างแล้วตรวจสอบงานอีกครั้ง'}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-secondary" autoFocus onClick={() => setChange(undefined)}>ยกเลิก</button>
+              <button type="button" className="btn-primary" disabled={!unchanged} onClick={() => {
+                if (!unchanged) return;
+                setChange(undefined);
+                void editing?.changeDate(change.task, change.action, change.date);
+              }}>ยืนยันการเปลี่ยนวันที่</button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {(view === 'week' || view === 'month') && tasks.some(task => editing?.canChange(task)) && (
+        <p className="mt-2 text-xs text-slate-500">ลากกลางแถบเพื่อย้ายทั้งช่วง หรือลากขอบเพื่อปรับวันเริ่มต้นและกำหนดส่ง</p>
       )}
 
       {projects.length > 0 && <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-600">

@@ -83,3 +83,64 @@
   .roadmap-list td:nth-child(3) { grid-column: 1 / -1; }
   .roadmap-list td:nth-child(7) { text-align: right; }
 }
+
+.calendar-week { --bar-height: 28px; }
+.calendar-ghost { opacity: .92; }
+.calendar-bar[data-drag-origin] { opacity: .2; }
+.calendar-bar[data-drag-origin] .calendar-duration { visibility: hidden; }
+.calendar-bar {
+  position: relative;
+  container-type: inline-size;
+  min-width: 0;
+  height: var(--bar-height);
+  margin: 0 2px;
+  --edge: 19px;
+}
+.calendar-bar > button { padding-inline: 8px; }
+.calendar-bar:has([data-edge=startDate]) > button { padding-left: var(--edge); }
+.calendar-bar:has([data-edge=dueDate]) > button { padding-right: var(--edge); }
+.calendar-edge {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  width: var(--edge);
+  display: grid;
+  place-items: center;
+  color: white;
+  border-radius: 7px;
+}
+.calendar-edge[data-edge=startDate] { left: 0; }
+.calendar-edge[data-edge=dueDate] { right: 0; }
+.calendar-edge::before {
+  content: '';
+  width: 5px;
+  height: 12px;
+  border-inline: 2px solid currentColor;
+  opacity: .8;
+}
+.calendar-edge:is(:hover, :focus-visible) { background: rgb(0 0 0 / 24%); }
+.calendar-edge:is(:hover, :focus-visible)::before { opacity: 1; }
+.calendar-edge:focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.calendar-range { background: var(--tint); box-shadow: inset 0 -3px var(--accent); }
+.calendar-target {
+  background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.drag-label.calendar-resize-label { transform: none; text-align: center; font-variant-numeric: tabular-nums; }
+.drag-label.calendar-resize-label[data-invalid=true] { border-color: #f43f5e; }
+@container (max-width: 130px) {
+  .calendar-duration { display: none; }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .calendar-week { --bar-height: 36px; }
+  .calendar-bar { --edge: 24px; }
+}
+.calendar-bar > button[data-completed='true'] {
+  box-shadow: 0 0 0 1px var(--paper), 0 0 0 3px #10b981;
+}
+.calendar-item[data-completed='true'] {
+  box-shadow: inset 0 0 0 1.5px #10b981;
+  border-radius: 8px;
+}
+.calendar-bar > button[data-grip]:active { cursor: grabbing; }
+.calendar-bar > button[data-grip]:hover { filter: brightness(1.08); }

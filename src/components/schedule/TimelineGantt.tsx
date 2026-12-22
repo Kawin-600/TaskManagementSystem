@@ -190,7 +190,7 @@ export function TimelineGantt({
                     <button type="button" data-testid={`gantt-bar-${task.id}`} onClick={() => onTaskClick(task.id)}
                       aria-label={task.title + ' · ' + summary} title={`${task.title} · ${formatThaiDateShort(task.startDate)} – ${formatThaiDateShort(task.dueDate)} · ${calculateDaysBetween(task.startDate, task.dueDate)} วัน · ${summary}`}
                       style={{ backgroundColor: color }}
-                      className={`relative h-full w-full overflow-hidden rounded text-left text-[11px] ${overdue ? 'ring-1 ring-rose-500' : ''}`}>
+                      className={`relative h-full w-full overflow-hidden rounded text-left text-[11px] ${task.status === 'completed' ? 'ring-2 ring-emerald-500' : overdue ? 'ring-1 ring-rose-500' : ''}`}>
                       <span className="absolute inset-0 bg-[var(--paper)] opacity-80" />
                       {progress !== null && <span className="absolute inset-y-0 left-0 opacity-30" style={{ backgroundColor: color, width: progress + '%' }} />}
                       <span className="relative block truncate px-3 font-semibold text-slate-900">{summary} · {task.feature || task.title}</span>

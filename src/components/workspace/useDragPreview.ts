@@ -4,7 +4,7 @@ type DragHandlers = {
   label?: string;
   maxWidth?: number;
   start: () => void;
-  hover: (element: Element | null, y: number, x: number) => void;
+  hover: (element: Element | null, y: number, x: number, preview: HTMLElement) => void;
   finish: (element: Element | null, y: number, x: number) => void;
 };
 
@@ -76,7 +76,7 @@ export function useDragPreview() {
         previousPaneTop === scrollPane?.scrollTop
       )
         return;
-      handlers.hover(hit(pointer), y, x);
+      handlers.hover(hit(pointer), y, x, image);
       frame = requestAnimationFrame(scroll);
     }
 
@@ -113,7 +113,7 @@ export function useDragPreview() {
       image.style.translate = `${x}px ${
         handlers.label && e.clientY < 60 ? e.clientY + 16 : e.clientY - offsetY
       }px`;
-      handlers.hover(hit(e), e.clientY, e.clientX);
+      handlers.hover(hit(e), e.clientY, e.clientX, image);
       if (!frame) frame = requestAnimationFrame(scroll);
     }
 

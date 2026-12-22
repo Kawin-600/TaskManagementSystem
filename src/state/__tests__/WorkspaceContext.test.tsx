@@ -9,7 +9,8 @@ import { WorkspaceProvider, useWorkspace } from '../WorkspaceContext';
 
 function Harness() {
   const { currentUser, loginAsDemoUser } = useAuth();
-  const { visibleProjects, visibleTasks, moveTaskStatus, approveTask, rejectTask } = useWorkspace();
+  const { visibleProjects, visibleTasks, moveTaskStatus, approveTask, rejectTask, updateTask } = useWorkspace();
+  const planned = visibleTasks.find(task => task.id === 't102');
 
   return (
     <div>
@@ -30,6 +31,9 @@ function Harness() {
       <button type="button" onClick={() => moveTaskStatus('t101', 'in_progress')}>
         staff-reopen-t101
       </button>
+      {planned && <button type="button" onClick={() => updateTask(planned.id, { dueDate: '2026-11-30' }, planned)}>
+        confirm-dates
+      </button>}
       <button type="button" onClick={() => approveTask('t104')}>
         approve-t104
       </button>
@@ -48,8 +52,7 @@ describe('WorkspaceContext RBAC integration', () => {
     localStorage.clear();
   });
 
-  function mountApp() {
-    const repo = new LocalStorageRepository(() => '2026-11-20');
+  function mountApp(repo = new LocalStorageRepository(() => '2026-11-20')) {
     const auth = new LocalAuthService(repo);
     return render(
       <ToastProvider>
@@ -109,6 +112,18 @@ describe('WorkspaceContext RBAC integration', () => {
     expect(screen.getByTestId('t104-status')).toHaveTextContent('review');
     await user.click(screen.getByText('reject-t104'));
     await waitFor(() => expect(screen.getByTestId('t104-status')).toHaveTextContent('in_progress'));
+  });
+
+  it('checks the saved task before applying a schedule change confirmed from an older snapshot', async () => {
+    const user = userEvent.setup();
+    const repo = new LocalStorageRepository(() => '2026-11-20');
+    mountApp(repo);
+    await user.click(screen.getByText('login-supervisor'));
+    const confirm = await screen.findByText('confirm-dates');
+    await repo.updateTask('t102', { dueDate: '2026-11-24' });
+    await user.click(confirm);
+    expect(await screen.findByText(/งานหรือสิทธิ์มีการเปลี่ยนแปลง/)).toBeVisible();
+    expect((await repo.loadAll()).tasks.find(t => t.id === 't102')?.dueDate).toBe('2026-11-24');
   });
 
   it('catches rejected repository loadAll and mutation promises and surfaces Thai error toast (Important #6)', async () => {

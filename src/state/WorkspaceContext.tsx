@@ -79,7 +79,7 @@ interface WorkspaceContextValue {
   importProjects: (input: ImportProjectsInput) => Promise<ImportProjectsResult | null>;
   updateExcelAlias: (alias: string) => Promise<boolean>;
   createTask: (input: CreateTaskInput) => Promise<Task | null>;
-  updateTask: (taskId: string, input: UpdateTaskInput) => Promise<Task | null>;
+  updateTask: (taskId: string, input: UpdateTaskInput, expected?: Task) => Promise<Task | null>;
   moveTaskStatus: (taskId: string, newStatus: TaskStatus, placement?: KanbanPlacement) => Promise<boolean>;
   approveTask: (taskId: string) => Promise<boolean>;
   rejectTask: (taskId: string, reason?: string, image?: string) => Promise<boolean>;
@@ -475,7 +475,7 @@ export function WorkspaceProvider({
   );
 
   const updateTask = useCallback(
-    async (taskId: string, input: UpdateTaskInput): Promise<Task | null> => {
+    async (taskId: string, input: UpdateTaskInput, expected?: Task): Promise<Task | null> => {
       const task = tasks.find((t) => t.id === taskId);
       const project = projects.find((p) => p.id === task?.projectId);
       if (!currentUser || !task || !project) return null;
@@ -507,6 +507,19 @@ export function WorkspaceProvider({
       }
 
       try {
+        // Polling pauses during a drag or dialog. Recheck the saved task before changing dates.
+        if (expected) {
+          const latest = await repository.loadAll();
+          const saved = latest.tasks.find(item => item.id === taskId);
+          const owner = latest.projects.find(item => item.id === saved?.projectId);
+          const viewer = latest.users.find(item => item.id === currentUser.id);
+          if (!saved || saved.status === 'completed' || !owner || !viewer || viewer.role === 'staff' ||
+            !canEditTask(viewer, saved, owner) || JSON.stringify(saved) !== JSON.stringify(expected)) {
+            await reload();
+            showToast('งานหรือสิทธิ์มีการเปลี่ยนแปลง ยังไม่ได้บันทึกวันที่ กรุณาตรวจสอบอีกครั้ง', 'warning');
+            return null;
+          }
+        }
         const safeInput: UpdateTaskInput =
           currentUser.role === 'staff' ? { ...input, assigneeId: task.assigneeId } : input;
         const updated = await repository.updateTask(taskId, safeInput);

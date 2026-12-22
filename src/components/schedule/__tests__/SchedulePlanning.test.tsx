@@ -23,6 +23,10 @@ const calendar = { ...props, canAddTaskOnDate: false, onAddTaskOnDate: vi.fn() }
 
 afterEach(() => vi.unstubAllGlobals());
 
+function confirmDates() {
+  fireEvent.click(screen.getByRole('button', { name: 'ยืนยันการเปลี่ยนวันที่' }));
+}
+
 describe('Schedule planning', () => {
   it('shows earlier and upcoming tasks together in due-date order on phones', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
@@ -69,14 +73,108 @@ describe('Schedule planning', () => {
     const update = vi.fn().mockResolvedValue(task);
     const { result } = renderHook(() => useScheduleEditing(user, [project], update));
     render(<CalendarBoard {...calendar} editing={result.current} />);
-    pointerDrag(screen.getAllByText(task.title)[0], screen.getByRole('button', { name: '1 ธันวาคม 2569' }));
+    const due = screen.getByTitle('ลากเพื่อปรับกำหนดส่ง');
+    pointerDrag(due, screen.getByRole('button', { name: '1 ธันวาคม 2569' }));
     expect(update).not.toHaveBeenCalled();
-    pointerDrag(screen.getAllByText(task.title)[0], screen.getByRole('button', { name: '6 ธันวาคม 2569' }));
-    expect(update).toHaveBeenCalledWith('t', { dueDate: '2026-12-06' });
+    pointerDrag(due, screen.getByRole('button', { name: '6 ธันวาคม 2569' }));
+    expect(update).not.toHaveBeenCalled();
+    confirmDates();
+    expect(update).toHaveBeenCalledWith('t', { dueDate: '2026-12-06' }, task);
     const staff = renderHook(() => useScheduleEditing({ ...user, role: 'staff', id: 's' }, [project], update));
     expect(staff.result.current.canChange(task)).toBe(false);
     await staff.result.current.changeDate(task, 'startDate', '2026-12-03');
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('resizes only the true calendar edges across weeks and leaves the title for opening the task', () => {
+    const changeDate = vi.fn();
+    const onTaskClick = vi.fn();
+    const editing = { canChange: () => true, changeDate };
+    const { rerender } = render(<CalendarBoard {...calendar} editing={editing} onTaskClick={onTaskClick} />);
+    const start = screen.getByTitle('ลากเพื่อปรับวันเริ่มต้น');
+    const end = screen.getByTitle('ลากเพื่อปรับกำหนดส่ง');
+    const labels = screen.getAllByText(task.title);
+    expect(start.parentElement).toContainElement(labels[0]);
+    expect(end.parentElement).toContainElement(labels[1]);
+    const day = (n: number) => screen.getByRole('button', { name: n + ' ธันวาคม 2569' });
+    pointerDrag(labels[0], day(6));
+    expect(screen.getByRole('dialog', { name: 'ยืนยันย้ายงาน' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    pointerDrag(start, day(9));
+    pointerDrag(start, day(2));
+    expect(changeDate).not.toHaveBeenCalled();
+    fireEvent.click(labels[1]);
+    expect(onTaskClick).toHaveBeenCalledWith(task.id);
+    pointerDrag(start, day(7), 60, 'touch');
+    confirmDates();
+    expect(changeDate).toHaveBeenLastCalledWith(task, 'startDate', '2026-12-07');
+    pointerDrag(end, day(2));
+    confirmDates();
+    expect(changeDate).toHaveBeenLastCalledWith(task, 'dueDate', '2026-12-02');
+    expect(changeDate).toHaveBeenCalledTimes(2);
+    rerender(<CalendarBoard {...calendar} editing={{ ...editing, canChange: () => false }} />);
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
+  it('supports keyboard resizing of one-day tasks and hides cut-off edges in week view', () => {
+    const changeDate = vi.fn();
+    const editing = { canChange: () => true, changeDate };
+    const oneDay = { ...task, dueDate: task.startDate };
+    const { rerender } = render(<CalendarBoard {...calendar} editing={editing} tasks={[oneDay]} />);
+    const start = screen.getByTitle('ลากเพื่อปรับวันเริ่มต้น');
+    const end = screen.getByTitle('ลากเพื่อปรับกำหนดส่ง');
+    fireEvent.keyDown(start, { key: 'ArrowRight' });
+    fireEvent.keyDown(end, { key: 'ArrowLeft' });
+    expect(changeDate).not.toHaveBeenCalled();
+    fireEvent.keyDown(start, { key: 'ArrowLeft' });
+    confirmDates();
+    expect(changeDate).toHaveBeenLastCalledWith(oneDay, 'startDate', '2026-12-01');
+    fireEvent.keyDown(end, { key: 'ArrowRight' });
+    confirmDates();
+    expect(changeDate).toHaveBeenLastCalledWith(oneDay, 'dueDate', '2026-12-03');
+    rerender(<CalendarBoard {...calendar} editing={editing} />);
+    fireEvent.click(screen.getByRole('button', { name: 'รายสัปดาห์' }));
+    expect(screen.queryByTitle('ลากเพื่อปรับกำหนดส่ง')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'สัปดาห์ถัดไป' }));
+    expect(screen.queryByTitle('ลากเพื่อปรับวันเริ่มต้น')).toBeNull();
+    expect(screen.getByTitle('ลากเพื่อปรับกำหนดส่ง')).toBeVisible();
+  });
+
+  it('moves a multi-week task backwards in one update after confirmation, preserving the grabbed day', () => {
+    const update = vi.fn().mockResolvedValue(task);
+    const { result } = renderHook(() => useScheduleEditing(user, [project], update));
+    render(<CalendarBoard {...calendar} editing={result.current} />);
+    // The second segment starts on Dec 6. Dragging it to Dec 4 shifts the entire task by -2 days.
+    pointerDrag(screen.getAllByText(task.title)[1], screen.getByRole('button', { name: '4 ธันวาคม 2569' }));
+    expect(update).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('30 พ.ย. 69 – 6 ธ.ค. 69')).toBeVisible();
+    expect(dialog.getAllByText('7 วัน')).toHaveLength(2);
+    confirmDates();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('t', { startDate: '2026-11-30', dueDate: '2026-12-06' }, task);
+  });
+
+  it('blocks a stale confirmation and keeps completed tasks readable but locked', async () => {
+    const update = vi.fn();
+    const { result } = renderHook(() => useScheduleEditing(user, [project], update));
+    const onTaskClick = vi.fn();
+    const board = (item: Task) => <CalendarBoard {...calendar} editing={result.current} tasks={[item]} onTaskClick={onTaskClick} />;
+    const { rerender } = render(board(task));
+    const first = screen.getAllByText(task.title)[0];
+    pointerDrag(first, screen.getByRole('button', { name: '1 ธันวาคม 2569' }));
+    const completed = { ...task, status: 'completed' as const };
+    rerender(board(completed));
+    expect(screen.getByRole('button', { name: 'ยืนยันการเปลี่ยนวันที่' })).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('slider')).toBeNull();
+    const bar = screen.getAllByText(task.title)[0].closest('button')!;
+    expect(bar).toHaveAttribute('data-completed', 'true');
+    expect(bar).not.toHaveAttribute('data-grip');
+    fireEvent.click(bar);
+    expect(onTaskClick).toHaveBeenCalledWith(task.id);
+    await result.current.changeDate(completed, 'move', '2026-12-01');
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('groups actual calendar quarters, covers leap days and preserves every day at each scale', () => {
