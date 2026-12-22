@@ -207,7 +207,13 @@
 }
 .projects-table thead th:first-child { width: 27%; }
 .projects-table thead th:nth-child(2) { width: 22%; }
-.projects-table thead th:last-child { width: 132px; text-align: right; padding-right: 20px; }
+.projects-table thead th:last-child { width: 170px; text-align: right; padding-right: 20px; }
+.projects-table .project-actions .project-edit {
+  padding-inline: 7px;
+  color: var(--accent);
+  font-size: 13px;
+  white-space: nowrap;
+}
 .projects-table tbody tr {
   cursor: pointer;
   border-top: 1px solid var(--line);

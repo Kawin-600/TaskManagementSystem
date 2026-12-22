@@ -1,3 +1,4 @@
+import { ProjectOption } from '../ui/ProjectOption';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertCircle, Trash2 } from 'lucide-react';
 import { Spinner } from '../ui/Loading';
@@ -188,9 +189,7 @@ export function MilestoneFormModal({
               <option value={project.id}>{project.name}</option>
             )}
             {manageableProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+              <ProjectOption key={p.id} project={p} />
             ))}
           </select>
         </div>

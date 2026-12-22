@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, Loader2, Plus, Redo2, Undo2,
+  FileText, CheckCircle2, ChevronLeft, ChevronRight, CircleDot, Clock, Loader2, Plus, Redo2, Undo2,
 } from 'lucide-react';
 import { getTodayStr } from '../../domain/dates';
 import { moduleKey } from '../../domain/kanban';
@@ -276,15 +276,16 @@ export function KanbanBoard({ project, tasks, focusedTaskId, onTaskClick, onAdd 
     {quick && <KanbanQuickAdd status={quick} project={project} user={viewer}
       tasks={tasks} full={atLimit(quick)} onClose={() => setQuick(null)} />}
     {menu && menuTask && createPortal(
-      <div role="dialog" aria-label="จัดการการ์ด" ref={menuRef} className="kanban-context"
+      <div role="dialog" aria-label="จัดการการ์ด" ref={menuRef} className="kanban-context menu-panel menu-list"
         style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 240)),
-          top: Math.max(8, Math.min(menu.y, window.innerHeight - 224)) }}>
-        <p className="truncate px-3 py-2 font-semibold">{menuTask.title}</p>
-        <button type="button" onClick={() => { setMenu(null); onTaskClick(menuTask.id); }}>เปิดรายละเอียด</button>
+          top: Math.max(8, Math.min(menu.y, window.innerHeight - 248)) }}>
+        <p className="mb-1 truncate border-b border-slate-100 px-3 py-2 text-sm font-semibold">{menuTask.title}</p>
+        <button type="button" onClick={() => { setMenu(null); onTaskClick(menuTask.id); }}><FileText size={16} aria-hidden />เปิดรายละเอียด</button>
         {statuses.filter(id => id !== menuTask.status &&
           validateTaskStatusTransition(viewer, menuTask, id, project).allowed).map(id =>
           <button key={id} type="button" disabled={atLimit(id, menuTask)}
             onClick={() => { setMenu(null); void move(menuTask, { status: id }); }}>
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full bg-current mx-1 ${columns[id].color}`} />
             {menuTask.status === 'review' && id === 'in_progress' ? 'เปิดงานเพื่อส่งแก้ไข' : `ย้ายไป${getThaiStatusName(id)}`}
           </button>)}
       </div>, document.body)}

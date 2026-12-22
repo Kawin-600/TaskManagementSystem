@@ -1,4 +1,5 @@
 import { useDropZone } from '../components/workspace/useDragPreview';
+import { SuggestionInput } from '../components/ui/SuggestionInput';
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import {
   UserRoundPlus,
@@ -915,34 +916,24 @@ function Editor({ model, direct, close, onSaveError }: DraftProps & { model: Mod
               <>
                 <label>
                   Module
-                  <input
+                  <SuggestionInput
                     required
-                    list="modules"
+                    suggestions={modules}
                     maxLength={120}
                     value={edit.module}
-                    onChange={(e) => setEdit({ ...edit, module: e.target.value })}
+                    onValueChange={module => setEdit({ ...edit, module })}
                   />
                 </label>
-                <datalist id="modules">
-                  {modules.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </datalist>
                 <label>
                   Feature
-                  <input
+                  <SuggestionInput
                     required
-                    list="features"
+                    suggestions={features(edit.module)}
                     maxLength={120}
                     value={edit.feature}
-                    onChange={(e) => setEdit({ ...edit, feature: e.target.value })}
+                    onValueChange={feature => setEdit({ ...edit, feature })}
                   />
                 </label>
-                <datalist id="features">
-                  {features(edit.module).map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </datalist>
                 <label>
                   ชื่องาน
                   <input

@@ -7,6 +7,7 @@ import './navigation.css';
 import { canCreateTask, canManageUsers } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
+import type { Project } from '../../types/models';
 import { LoadError, WorkspaceSkeleton } from '../ui/Loading';
 import { IconRail } from './IconRail';
 import { ContextualSubPanel } from './ContextualSubPanel';
@@ -17,9 +18,12 @@ interface AppShellProps {
   onOpenCreateTask: (opts?: { projectId?: string; startDate?: string }) => void;
   onOpenTaskDetail: (taskId: string) => void;
   onOpenCreateProject: () => void;
+  onOpenEditProject: (project: Project) => void;
 }
 
-export function AppShell({ onOpenCreateTask, onOpenTaskDetail, onOpenCreateProject }: AppShellProps) {
+export function AppShell({
+  onOpenCreateTask, onOpenTaskDetail, onOpenCreateProject, onOpenEditProject,
+}: AppShellProps) {
   const { currentUser } = useAuth();
   useTheme();
   const { loadFailed, isLoading, retryLoad, visibleProjects, visibleTasks } = useWorkspace();
@@ -88,6 +92,7 @@ export function AppShell({ onOpenCreateTask, onOpenTaskDetail, onOpenCreateProje
             mode={subPanelMode}
             onCollapse={() => setSubPanelCollapsed(true)}
             onOpenCreateProject={onOpenCreateProject}
+            onOpenEditProject={onOpenEditProject}
           />
         )}
       </div>
@@ -109,6 +114,7 @@ export function AppShell({ onOpenCreateTask, onOpenTaskDetail, onOpenCreateProje
           {mobileDrawer === 'projects' ? (
             <ContextualSubPanel
               mode="projects"
+              onOpenEditProject={onOpenEditProject}
               onNavigate={closeDrawer}
               onCollapse={closeDrawer}
               onOpenCreateProject={() => {
@@ -121,6 +127,7 @@ export function AppShell({ onOpenCreateTask, onOpenTaskDetail, onOpenCreateProje
               {subPanelMode === 'admin' && (
                 <ContextualSubPanel
                   mode={subPanelMode}
+                  onOpenEditProject={onOpenEditProject}
                   onOpenCreateProject={() => {
                     closeDrawer();
                     onOpenCreateProject();

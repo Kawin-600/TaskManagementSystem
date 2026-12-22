@@ -6,6 +6,7 @@ import { useWorkspace } from '../../state/WorkspaceContext';
 import type { Project, Task, TaskStatus, User } from '../../types/models';
 import { getThaiStatusName } from '../ui/Badges';
 import { Modal } from '../ui/Modal';
+import { SuggestionInput } from '../ui/SuggestionInput';
 import { emptyFilters, priorities, statuses, type BoardPreferences, type BoardSort } from './kanbanView';
 
 interface ToolsProps {
@@ -130,7 +131,7 @@ export function KanbanQuickAdd({ status, project, user, tasks, full, onClose }: 
   const members = getAssignableMembers(user, project, users);
   const [saving, setSaving] = useState(false);
   const today = getTodayStr();
-  const modules = Array.from(new Set(tasks.map(task => task.module?.trim()).filter(Boolean)));
+  const modules = Array.from(new Set(tasks.map(task => task.module?.trim() ?? '').filter(Boolean)));
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving || full) return;
@@ -149,8 +150,7 @@ export function KanbanQuickAdd({ status, project, user, tasks, full, onClose }: 
   return <Modal isOpen size="md" title={`เพิ่มงานในคอลัมน์${getThaiStatusName(status)}`} onClose={onClose}>
     <form className="kanban-options space-y-4 text-sm" onSubmit={submit}>
       <label>ชื่องาน<input autoFocus required pattern=".*\S.*" name="title" /></label>
-      <label>Module<input name="module" list="kanban-modules" placeholder="ไม่บังคับ" /></label>
-      <datalist id="kanban-modules">{modules.map(name => <option key={name} value={name} />)}</datalist>
+      <label>Module<SuggestionInput name="module" suggestions={modules} placeholder="ไม่บังคับ" /></label>
       <label>ผู้รับผิดชอบ
         <select name="assigneeId">
           <option value="">ยังไม่มอบหมาย</option>

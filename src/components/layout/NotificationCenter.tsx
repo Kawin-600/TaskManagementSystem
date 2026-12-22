@@ -109,7 +109,7 @@ export function NotificationCenter({ openTask }: { openTask: (id: string) => voi
       {open && (
         <section
           aria-label="กล่องแจ้งเตือน"
-          className="fixed inset-0 z-50 flex flex-col whitespace-normal bg-white p-4 text-sm shadow-xl sm:absolute sm:inset-auto sm:right-0 sm:top-12 sm:max-h-[75dvh] sm:w-96 sm:rounded-xl sm:border"
+          className="menu-panel fixed inset-0 z-50 flex flex-col whitespace-normal p-4 text-sm max-sm:!rounded-none sm:absolute sm:inset-auto sm:right-0 sm:top-12 sm:max-h-[75dvh] sm:w-96 sm:rounded-xl sm:border"
         >
           <div className="flex items-center gap-3">
             <strong className="mr-auto text-base">การแจ้งเตือน</strong>

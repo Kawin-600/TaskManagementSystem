@@ -98,6 +98,12 @@
   border: 1px solid var(--line);
 }
 .workspace-team button:hover { color: var(--project-ink); border-color: var(--project-ink); }
+.workspace-team .workspace-edit {
+  color: var(--accent);
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .workspace-navigation {
   padding: 5px 12px;
   justify-content: space-between;
@@ -130,7 +136,7 @@
 @container (max-width: 870px) {
   .workspace-tabs button { padding: 0 8px; gap: 5px; font-size: 13px; }
   .workspace-summary { padding: 14px; gap: 12px; }
-  .workspace-team button > span:not([role="img"]):not(:only-child) { display: none; }
+  .workspace-team button:first-child > span:not([role="img"]):not(:only-child) { display: none; }
   .workspace-title h2 { font-size: 18px; }
 }
 @container (max-width: 740px) {
@@ -154,6 +160,7 @@
   .workspace-tabs { gap: 0; }
   .workspace-tabs button { flex-direction: column; padding: 4px 1px; gap: 3px; }
   .workspace-team button { padding: 0 5px; }
+  .workspace-edit .edit-suffix { display: none; }
 }
 @container (max-width: 335px) {
   .workspace-team button:first-child { padding: 0; border: 0; background: transparent; }

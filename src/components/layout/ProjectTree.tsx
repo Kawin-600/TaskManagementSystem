@@ -1,14 +1,19 @@
 import { useDropZone } from '../workspace/useDragPreview';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ChevronDown, Folder, FolderOpen, GripVertical, MoreHorizontal, Pin, PinOff } from 'lucide-react';
+import { ChevronDown, Folder, FolderOpen, GripVertical, MoreHorizontal, Pencil, Pin, PinOff } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { canApproveOrRejectTask } from '../../domain/rbac';
+import { canApproveOrRejectTask, canManageProject } from '../../domain/rbac';
 import { usePreference } from '../../state/usePreference';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import type { Project } from '../../types/models';
 
-export function ProjectTree({ close }: { close?: () => void }) {
+interface ProjectTreeProps {
+  close?: () => void;
+  onOpenEditProject: (project: Project) => void;
+}
+
+export function ProjectTree({ close, onOpenEditProject }: ProjectTreeProps) {
   const { currentUser: user } = useAuth();
   const { visibleProjects: projects, visibleTasks } = useWorkspace();
   const drag = useDropZone();
@@ -113,7 +118,20 @@ export function ProjectTree({ close }: { close?: () => void }) {
                 </button>
               </div>
               {isOpen && (
-                <div className="tree-options">
+                <div className="tree-options menu-panel menu-list">
+                  {user && canManageProject(user, p) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenu('');
+                        close?.();
+                        onOpenEditProject(p);
+                      }}
+                    >
+                      <Pencil size={15} aria-hidden />
+                      แก้ไขโปรเจค
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setPins((prev) => (isPinned ? prev.filter((x) => x !== pid) : [pid, ...prev]));

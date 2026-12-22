@@ -92,6 +92,29 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     expect(panel.queryByText('เก็บเข้าคลัง')).toBeNull();
   });
 
+  it('lets executives edit the selected project from the sidebar without leaving the current project', async () => {
+    const repo = new LocalStorageRepository();
+    await repo.resetSampleData();
+    await repo.updateUserRole('u2', 'executive', 'u1');
+    await new LocalAuthService(repo).loginAsDemoUser('u2');
+    localStorage.setItem('taskflow.onboarding.u2', JSON.stringify({ welcomeSeen: true }));
+    const user = userEvent.setup();
+    renderApp(['/projects/p1']);
+    await user.click(await screen.findByRole('button', { name: 'แก้ไขโปรเจค' }));
+    expect(screen.getByLabelText<HTMLInputElement>(/ชื่อโปรเจค/).value).toContain('Mobile Banking');
+    await user.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+    const panel = within(screen.getByRole('complementary', { name: 'รายการโปรเจค' }));
+    await user.click(panel.getByRole('button', { name: /ตัวเลือก .*Chatbot/ }));
+    await user.click(panel.getByRole('button', { name: 'แก้ไขโปรเจค' }));
+    const name = screen.getByLabelText<HTMLInputElement>(/ชื่อโปรเจค/);
+    expect(name.value).toContain('Chatbot');
+    await user.clear(name);
+    await user.type(name, 'New title');
+    await user.click(screen.getByRole('button', { name: 'บันทึกการแก้ไข' }));
+    expect(await panel.findByRole('link', { name: /New title/ })).toBeVisible();
+    expect(screen.getByTestId('location-display')).toHaveTextContent('/projects/p1');
+  });
+
   it('groups pinned projects once and never reads or updates recent projects', async () => {
     await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
     localStorage.setItem('taskflow.onboarding.u1', JSON.stringify({ welcomeSeen: true }));

@@ -92,6 +92,7 @@ export function Topbar({
         document.querySelector('[role="dialog"],dialog[open]')
       )
         return;
+      if (e.target instanceof HTMLOptionElement) return;
       if (e.key === 'Escape') {
         setReviewOpen(false);
         setHelp(false);
@@ -272,7 +273,7 @@ export function Topbar({
             </kbd>
           )}
           {searchFocused && (
-            <div className="absolute right-0 top-11 z-50 max-h-[calc(100dvh-8rem)] w-full lg:w-80 animate-scale-in overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="menu-panel menu-list absolute right-0 top-11 z-50 max-h-[calc(100dvh-8rem)] w-full lg:w-80 animate-scale-in overflow-y-auto">
               {commands.map((c) => (
                 <button
                   key={c.label}
@@ -346,7 +347,7 @@ export function Topbar({
 
         <NotificationCenter openTask={onOpenTaskDetail} />
         {help && (
-          <div className="absolute right-3 top-full rounded-xl border bg-white p-4 text-sm shadow-xl">
+          <div className="menu-panel absolute right-3 top-full p-4 text-sm">
             <button className="float-right" onClick={() => setHelp(false)}>
               ปิด
             </button>
@@ -381,7 +382,7 @@ export function Topbar({
             {reviewOpen && (
               <div
                 data-testid="review-queue-popover"
-                className="absolute right-3 top-full z-50 w-80 max-w-[calc(100vw-1.5rem)] animate-scale-in overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:right-0 sm:top-12"
+                className="menu-panel absolute right-3 top-full z-50 w-80 max-w-[calc(100vw-1.5rem)] animate-scale-in overflow-hidden sm:right-0 sm:top-12"
               >
                 <div className="flex items-center justify-between border-b border-slate-100 bg-amber-50/70 px-4 py-2.5">
                   <span className="text-xs font-bold text-amber-900">

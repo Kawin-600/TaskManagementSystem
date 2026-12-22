@@ -1,3 +1,4 @@
+import { ProjectOption } from '../ui/ProjectOption';
 import { TaskCollaborators } from './TaskCollaborators';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
@@ -255,9 +256,7 @@ export function CreateTaskModal({
             className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 shadow-sm outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none"
           >
             {visibleProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+              <ProjectOption key={p.id} project={p} />
             ))}
           </select>
         </div>

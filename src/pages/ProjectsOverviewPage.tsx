@@ -178,11 +178,12 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
         <button
           type="button"
           title="แก้ไขโปรเจค"
+          className="project-edit"
           aria-label={'แก้ไขโปรเจค ' + p.name}
           onClick={() => onOpenEditProject(p)}
         >
           <Pencil size={16} aria-hidden />
-          {grid && 'แก้ไข'}
+          แก้ไข
         </button>
         <button
           type="button"

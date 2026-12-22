@@ -252,7 +252,7 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
         ref={popoverRef}
         className="rail-footer"
         onKeyDown={event => {
-          if (event.key === 'Escape' && accountOpen) {
+          if (event.key === 'Escape' && accountOpen && !(event.target instanceof HTMLOptionElement)) {
             event.preventDefault();
             setAccountOpen(false);
             accountButton.current?.focus();
@@ -280,8 +280,8 @@ export function IconRail({ hasSubPanel = false, onNavigate, children }: IconRail
         </button>
 
         {accountOpen && (
-          <div className="absolute bottom-full left-2 z-50 max-h-[calc(100dvh-6rem)] w-64 max-w-[calc(100vw-2rem)] animate-scale-in overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-800 shadow-lg">
-            <div className="-mx-4 -mt-4 mb-3 flex items-center gap-3 bg-gradient-to-br from-indigo-50 to-violet-50 px-4 py-4">
+          <div className="menu-panel absolute bottom-full left-2 z-50 max-h-[calc(100dvh-6rem)] w-64 max-w-[calc(100vw-2rem)] animate-scale-in overflow-y-auto p-4">
+            <div className="-mx-4 -mt-4 mb-3 flex items-center gap-3 bg-slate-50 px-4 py-4">
               <AvatarCircle avatar={currentUser.avatar} color={currentUser.color} size="md" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold text-slate-800">{currentUser.name}</p>

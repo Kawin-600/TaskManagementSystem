@@ -1,3 +1,4 @@
+import { ProjectOption } from '../components/ui/ProjectOption';
 import { useEffect, useState } from 'react';
 import { submittedBy } from '../domain/taskReview';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -421,9 +422,7 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
             >
               <option value="all">ทุกโปรเจคของฉัน</option>
               {visibleProjects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
+                <ProjectOption key={p.id} project={p} />
               ))}
             </select>
             <ChevronDown size={14} aria-hidden />

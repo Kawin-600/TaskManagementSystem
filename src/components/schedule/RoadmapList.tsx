@@ -107,7 +107,7 @@ export function RoadmapList({
                           <summary className="inline-grid h-9 w-9 cursor-pointer list-none place-items-center rounded-md text-slate-700 hover:bg-slate-100" aria-label={`จัดการ ${m.title}`}>
                             <Ellipsis size={18} />
                           </summary>
-                          <div className="flex justify-end gap-1">
+                          <div className="menu-panel menu-list ml-auto mt-1 w-36">
                           <button
                             type="button"
                             aria-label={`แก้ไข ${m.title}`}
@@ -120,7 +120,7 @@ export function RoadmapList({
                             type="button"
                             aria-label={`ลบ ${m.title}`}
                             onClick={() => onDelete(m)}
-                            className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-rose-700 hover:bg-rose-50"
+                            className="menu-delete"
                           >
                             <Trash2 className="h-3.5 w-3.5" /> ลบ
                           </button>

@@ -9,7 +9,7 @@ import {
   Calendar as CalendarIcon,
   Plus,
   Users,
-  Settings,
+  Pencil,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -122,11 +122,12 @@ export function ProjectWorkspacePage({
             {manageable && (
               <button
                 type="button"
-                title="ตั้งค่าโปรเจกต์"
-                aria-label="ตั้งค่าโปรเจกต์"
+                className="workspace-edit"
+                aria-label="แก้ไขโปรเจค"
                 onClick={() => onOpenEditProject(project)}
               >
-                <Settings size={18} />
+                <Pencil size={16} aria-hidden />
+                <span>แก้ไข<span className="edit-suffix">โปรเจค</span></span>
               </button>
             )}
           </div>

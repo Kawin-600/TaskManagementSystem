@@ -91,7 +91,7 @@ export function TaskPanel({ task, title, subtitle, titleEditor, action, footer, 
         aria-label={title}
         style={{ width: full ? '100%' : clamp(width) }}
         onKeyDown={(e) => {
-          if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+          if (e.defaultPrevented || e.nativeEvent.isComposing || e.target instanceof HTMLOptionElement) return;
           if (e.key === 'Escape') {
             e.preventDefault();
             onClose();

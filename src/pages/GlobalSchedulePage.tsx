@@ -1,3 +1,4 @@
+import { ProjectOption } from '../components/ui/ProjectOption';
 import { participatesInTask } from '../domain/rbac';
 import { useMemo, useState } from 'react';
 import {
@@ -165,9 +166,7 @@ export function GlobalSchedulePage({
           >
             <option value="all">ทุกโปรเจคของฉัน</option>
             {visibleProjects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+              <ProjectOption key={p.id} project={p} />
             ))}
           </select>
 

@@ -4,11 +4,13 @@ import { Plus, PanelLeftClose, LayoutGrid, UserCog, Shield, Bot, KeyRound } from
 import { canAccessAdmin, canCreateProject } from '../../domain/rbac';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
+import type { Project } from '../../types/models';
 
 interface ContextualSubPanelProps {
   mode: 'projects' | 'admin';
   onCollapse?: () => void;
   onOpenCreateProject: () => void;
+  onOpenEditProject: (project: Project) => void;
   onNavigate?: () => void;
 }
 
@@ -16,6 +18,7 @@ export function ContextualSubPanel({
   mode,
   onCollapse,
   onOpenCreateProject,
+  onOpenEditProject,
   onNavigate,
 }: ContextualSubPanelProps) {
   const { currentUser } = useAuth();
@@ -76,7 +79,7 @@ export function ContextualSubPanel({
               <span className="project-count">{visibleProjects.length}</span>
             </Link>
 
-            <ProjectTree close={onNavigate} />
+            <ProjectTree close={onNavigate} onOpenEditProject={onOpenEditProject} />
           </>
         ) : (
           <>

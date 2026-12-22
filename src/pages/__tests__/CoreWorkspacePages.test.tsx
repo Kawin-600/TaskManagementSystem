@@ -340,7 +340,7 @@ describe('Core Workspace Pages', () => {
     const tabs = within(screen.getByRole('group', { name: 'มุมมองโปรเจกต์' }));
     expect(tabs.getByRole('button', { name: 'บอร์ด' })).toHaveAttribute('aria-pressed', 'true');
     expect(tabs.queryByRole('button', { name: 'มอบหมายงาน' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'ตั้งค่าโปรเจกต์' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'แก้ไขโปรเจค' })).toBeNull();
     const inProgressCard = screen.getByTestId('kanban-card-t102');
     expect(completedCard).toHaveAttribute('data-movable', 'false');
     expect(inProgressCard).toHaveAttribute('data-movable', 'true');
@@ -397,7 +397,7 @@ describe('Core Workspace Pages', () => {
     const approveBtn = await screen.findByRole('button', { name: /^อนุมัติ$/ });
     const progress = screen.getByRole('progressbar', { name: 'ความคืบหน้าโปรเจกต์' });
     expect(progress).toHaveAttribute('value', '20');
-    expect(screen.getByRole('button', { name: 'ตั้งค่าโปรเจกต์' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'แก้ไขโปรเจค' })).toHaveTextContent('แก้ไข');
     await user.click(approveBtn);
     await waitFor(async () => {
       const snap = await repo.loadAll();

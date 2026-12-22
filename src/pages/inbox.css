@@ -176,8 +176,10 @@
 }
 .inbox-field svg:first-child { left: 10px; }
 .inbox-field svg:last-child { right: 9px; }
+@supports not (appearance: base-select) {
+  .inbox-field select { appearance: none; }
+}
 .inbox .inbox-field select {
-  appearance: none;
   text-overflow: ellipsis;
   width: 100%;
   padding: 0 28px 0 33px;

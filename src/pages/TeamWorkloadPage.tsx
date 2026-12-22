@@ -1,3 +1,4 @@
+import { ProjectOption } from '../components/ui/ProjectOption';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { canEditTask, getAssignableMembers, participatesInTask } from '../domain/rbac';
@@ -70,9 +71,7 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
         >
           <option value="">ทุกโปรเจกต์</option>
           {visibleProjects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
+            <ProjectOption key={p.id} project={p} />
           ))}
         </select>
         <select aria-label="ช่วงเวลาภาระงาน" value={period} onChange={(e) => setPeriod(+e.target.value)}>

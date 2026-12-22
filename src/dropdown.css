@@ -1,0 +1,187 @@
+/* Shared geometry for single-value fields, command menus and type-ahead results. */
+:root {
+  --menu-shadow: 0 12px 32px -8px rgb(16 24 40 / 19%), 0 2px 6px rgb(16 24 40 / 6%);
+  --menu-hover: color-mix(in srgb, var(--muted) 9%, var(--paper));
+  --menu-selected: color-mix(in srgb, var(--accent) 10%, var(--paper));
+  --menu-row: 38px;
+}
+[data-theme='dark'] {
+  --menu-shadow: 0 10px 32px rgb(0 0 0 / 35%);
+}
+@media (pointer: coarse), (max-width: 767px) {
+  :root { --menu-row: 44px; }
+}
+
+select:where(:not([multiple], [size])) {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--ink);
+  background-color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 11px;
+  font-weight: 500;
+}
+select:disabled { cursor: not-allowed; }
+select option {
+  background: var(--paper);
+  color: var(--ink);
+}
+select:enabled:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Use the browser's top layer for clipping, scrolling, keyboard and form semantics. */
+@supports (appearance: base-select) {
+  select:where(:not([multiple], [size])),
+  select::picker(select) {
+    appearance: base-select;
+  }
+  select:where(:not([multiple], [size])) {
+    align-items: center;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .task-editor select.task-input,
+  .kanban-options > label select {
+    display: flex;
+  }
+  select::picker-icon {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: 0 3px 3px auto;
+    border: solid currentColor;
+    border-width: 0 1.6px 1.6px 0;
+    transform: rotate(45deg);
+    opacity: .75;
+  }
+  select:open::picker-icon {
+    margin-block: 3px 0;
+    transform: rotate(225deg);
+    color: var(--accent);
+  }
+  select:open {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--menu-selected);
+  }
+  select::picker(select) {
+    box-sizing: border-box;
+    min-width: min(max(anchor-size(width), 202px), 95vw);
+    max-width: min(max(anchor-size(width), 360px), 95vw);
+    max-height: min(360px, 48dvh);
+    margin-block: 6px;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: var(--menu-shadow);
+    font: 400 14px/1.5 'Geist', 'IBM Plex Sans Thai', system-ui, sans-serif;
+    text-align: start;
+    overscroll-behavior: contain;
+    scroll-padding: 5px;
+    scrollbar-width: thin;
+  }
+  select:where(:not([multiple], [size])) option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--menu-row);
+    padding: 7px 11px;
+    border-radius: 9px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    text-align: start;
+    font-weight: 400;
+  }
+  select option:disabled { color: var(--muted); opacity: .65; cursor: not-allowed; }
+  select option:enabled:hover { background: var(--menu-hover); }
+  select option:checked {
+    background: var(--menu-selected);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  select option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  select option::checkmark {
+    content: '';
+    order: 1;
+    margin-inline-start: auto;
+    flex: none;
+    width: 7px;
+    height: 13px;
+    border: solid var(--accent);
+    border-width: 0 2px 2px 0;
+    transform: translate(-3px, -1px) rotate(45deg);
+  }
+
+  /* Match the project's folder swatch and the status/priority palette on the board. */
+  select:has(option[value='urgent'], option[value='in_progress']) option::before,
+  option.project-choice::before {
+    content: '';
+    width: 9px;
+    height: 9px;
+    flex: none;
+    background: var(--choice-color, var(--muted));
+    border-radius: 50%;
+  }
+  select:has(option[value='urgent'], option[value='in_progress']) option:is([value=''], [value='all'])::before {
+    border: 1.5px solid currentColor;
+    background: transparent;
+  }
+  option.project-choice::before { width: 11px; height: 11px; border-radius: 3px; }
+  option[value='urgent'] { --choice-color: #f43f5e; }
+  option:is([value='high'], [value='review']) { --choice-color: #f59e0b; }
+  option[value='medium'] { --choice-color: #3b82f6; }
+  option:is([value='low'], [value='todo']) { --choice-color: #94a3b8; }
+  option[value='in_progress'] { --choice-color: #6366f1; }
+  option[value='completed'] { --choice-color: #10b981; }
+
+  /* Icon fields already have a chevron at the end of their trigger. */
+  :is(.kanban-views, .inbox-field, .inbox-status) select::picker-icon { display: none; }
+  .inbox-field:has(select:open) svg:last-child { transform: translateY(-50%) rotate(180deg); }
+  .inbox-status:has(select:open) > svg { transform: rotate(180deg); }
+  .kanban-views label:has(select:open)::after { transform: translateY(2px) rotate(225deg); }
+}
+
+.menu-panel {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--menu-shadow);
+  overscroll-behavior: contain;
+}
+.menu-list { padding: 5px; }
+.menu-list :is(button, a, [role='option']) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: var(--menu-row);
+  width: 100%;
+  padding: 7px 11px;
+  color: var(--ink);
+  border-radius: 9px;
+  text-align: left;
+  font: 500 14px/1.5 'Geist', 'IBM Plex Sans Thai', system-ui, sans-serif;
+}
+.menu-list :is(button:enabled, a, [role='option']):hover { background: var(--menu-hover); }
+.menu-list :is(button, a):focus-visible,
+.menu-list [role='option'][aria-selected='true'] {
+  color: var(--accent);
+  background: var(--menu-selected);
+  outline-offset: -2px;
+}
+.menu-list svg { flex: none; }
+.menu-list .menu-delete { color: #be123c; }
+[data-theme='dark'] .menu-list .menu-delete { color: #fda4af; }
+.menu-list .menu-delete:enabled:hover { background: color-mix(in srgb, #f43f5e 10%, var(--paper)); }
+.menu-list button:disabled { color: var(--muted); cursor: not-allowed; }

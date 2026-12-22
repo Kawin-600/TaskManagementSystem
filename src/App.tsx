@@ -202,6 +202,7 @@ export function AppRoutes({
                 onOpenCreateTask={handleOpenCreateTask}
                 onOpenTaskDetail={handleOpenTaskDetail}
                 onOpenCreateProject={handleOpenCreateProject}
+                onOpenEditProject={handleOpenEditProject}
               />
             </ProtectedRoute>
           }
