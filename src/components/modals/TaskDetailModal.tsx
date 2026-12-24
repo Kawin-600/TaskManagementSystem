@@ -1,8 +1,11 @@
+import { TaskDates, TaskDescription, TaskOwnerField, TaskPriorityField } from './TaskFields';
 import { TaskCollaborators } from './TaskCollaborators';
 import { useLayoutEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   MessageSquare,
   Pencil,
+  Check,
+  Layers3,
   CalendarDays,
   Send,
   CheckCircle2,
@@ -11,7 +14,7 @@ import {
   Lock,
   AlertCircle,
 } from 'lucide-react';
-import { calculateDaysBetween, formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
+import { formatThaiDateShort, isTaskOverdue } from '../../domain/dates';
 import { tokenizeCommentText } from '../../domain/linkify';
 import {
   canApproveOrRejectTask,
@@ -28,13 +31,6 @@ import type { TaskPriority, TaskStatus } from '../../types/models';
 import { AvatarCircle, PriorityBadge, StatusBadge } from '../ui/Badges';
 import { TaskPanel } from './TaskPanel';
 import { TaskExtras } from './TaskExtras';
-
-const statusStyles: Record<TaskStatus, string> = {
-  todo: 'border-slate-200 bg-slate-50 text-slate-700',
-  in_progress: 'border-amber-200 bg-amber-50 text-amber-900',
-  review: 'border-indigo-200 bg-indigo-50 text-indigo-900',
-  completed: 'border-emerald-200 bg-emerald-50 text-emerald-900',
-};
 
 interface TaskDetailModalProps {
   embedded?: boolean;
@@ -665,28 +661,22 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
     if (ok) setCommentInput('');
   };
 
+  const shownStatus = statusEditable ? status : task.status;
   const statusField = (
     <div>
-      <label htmlFor="edit-task-status" className="mb-1.5 block text-xs font-semibold text-slate-700">
-        สถานะ
-      </label>
-      <select
-        id="edit-task-status"
-        value={statusEditable ? status : task.status}
-        disabled={!statusEditable}
-        onChange={(e) => setStatus(e.target.value as TaskStatus)}
-        className={`task-input font-semibold ${statusStyles[status]}`}
-      >
-        <option value="todo">รอดำเนินการ</option>
-        <option value="in_progress">กำลังทำ</option>
-        <option value="review">รอตรวจสอบ (Review)</option>
-        {(!isStaff || task.status === 'completed') && <option value="completed">เสร็จสิ้น</option>}
-      </select>
+      <label htmlFor="edit-task-status">สถานะ</label>
+      <div className="task-choice" data-status={shownStatus}>
+        <i aria-hidden />
+        <select id="edit-task-status" value={shownStatus} disabled={!statusEditable}
+          onChange={event => setStatus(event.target.value as TaskStatus)} className="task-input">
+          <option value="todo">รอดำเนินการ</option>
+          <option value="in_progress">กำลังทำ</option>
+          <option value="review">รอตรวจสอบ (Review)</option>
+          {(!isStaff || task.status === 'completed') && <option value="completed">เสร็จสิ้น</option>}
+        </select>
+      </div>
     </div>
   );
-
-  const durationDays =
-    startDate && dueDate && dueDate >= startDate ? calculateDaysBetween(startDate, dueDate) : 0;
 
   const showDetails = task.status !== 'completed' || completedTab === 'details';
   const canSubmitWork = task.status === 'in_progress' && commentable &&
@@ -737,7 +727,7 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
         )}
         {editable && (
           <button type="submit" form="edit-task" disabled={submitting} aria-busy={submitting} className="btn-primary px-5">
-            {submitting ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}
+            <Check size={16} aria-hidden />{submitting ? 'กำลังบันทึก…' : 'บันทึกการแก้ไข'}
           </button>
         )}
       </div>
@@ -842,7 +832,8 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
               </div>
             )}
 
-            <form id="edit-task" onSubmit={handleSave} noValidate className="task-editor">
+            <form id="edit-task" onSubmit={handleSave} onChange={() => setFormError(null)} noValidate className="task-editor">
+              <TaskDescription id="edit-task-desc" value={description} disabled={!editable} onChange={setDescription} />
               {isStaff ? (
                 <section
                   aria-label="สรุปงาน"
@@ -874,103 +865,24 @@ export function TaskDetailModal({ taskId, onClose, onNavigate, embedded }: TaskD
                 </section>
               ) : (
                 <fieldset className="task-plan">
-                  <legend className="sr-only">
-                    แผนการดำเนินงาน
-                  </legend>
+                  <legend className="sr-only">แผนการดำเนินงาน</legend>
                   <div className="task-pair">
                     {statusField}
-
-                    <div>
-                      <label htmlFor="edit-task-priority">
-                        ความสำคัญ
-                      </label>
-                      <select
-                        id="edit-task-priority"
-                        value={priorityEditable ? priority : task.priority}
-                        disabled={!priorityEditable}
-                        onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                        className="task-input"
-                      >
-                        <option value="low">ต่ำ</option>
-                        <option value="medium">ปานกลาง</option>
-                        <option value="high">สูง</option>
-                        <option value="urgent">ด่วนที่สุด</option>
-                      </select>
-                    </div>
+                    <TaskPriorityField id="edit-task-priority" value={priorityEditable ? priority : task.priority}
+                      disabled={!priorityEditable} onChange={setPriority} />
                   </div>
-
-                  <div className="task-pair task-dates">
-                    <div>
-                      <label htmlFor="edit-task-start">
-                        วันเริ่มต้น
-                      </label>
-                      <input
-                        id="edit-task-start"
-                        type="date"
-                        value={startDate}
-                        disabled={!datesEditable}
-                        onChange={(e) => setStartDate(e.target.value)}
-                        className="task-input"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="edit-task-due" data-late={isTaskOverdue({ dueDate, status })}>
-                        วันกำหนดส่ง {isTaskOverdue({ dueDate, status }) ? '· เลยกำหนด' : durationDays > 0 ? `(${durationDays} วัน)` : ''}
-                      </label>
-                      <input
-                        id="edit-task-due"
-                        type="date"
-                        value={dueDate}
-                        disabled={!datesEditable}
-                        onChange={(e) => setDueDate(e.target.value)}
-                        className="task-input"
-                        aria-invalid={dueDate && startDate ? dueDate < startDate : undefined}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label htmlFor="edit-task-assignee">
-                      ผู้รับผิดชอบหลัก
-                    </label>
-                    <select
-                      id="edit-task-assignee"
-                      value={assigneeId}
-                      disabled={!editable || currentUser.role === 'staff'}
-                      onChange={(e) => setAssigneeId(e.target.value)}
-                      className="task-input"
-                    >
-                      <option value="">ยังไม่มอบหมาย</option>
-                      {assigneeOptions.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <TaskCollaborators
-                    members={assignable}
-                    ownerId={assigneeId}
-                    selected={collaboratorIds}
-                    onChange={setCollaboratorIds}
-                  />
+                  <TaskDates prefix="edit-task" start={startDate} due={dueDate}
+                    onStart={setStartDate} onDue={setDueDate} disabled={!datesEditable}
+                    overdue={isTaskOverdue({ dueDate, status: shownStatus })} />
+                  <TaskOwnerField id="edit-task-assignee" value={assigneeId} members={assigneeOptions}
+                    allowUnassigned disabled={!editable} onChange={setAssigneeId} />
+                  <TaskCollaborators members={assignable} ownerId={assigneeId}
+                    selected={collaboratorIds} onChange={setCollaboratorIds} />
                 </fieldset>
               )}
 
               <section aria-label="ข้อมูลงาน" className="task-spec">
-                <div>
-                  <label htmlFor="edit-task-desc">
-                    รายละเอียดงาน
-                  </label>
-                  <textarea
-                    id="edit-task-desc"
-                    rows={3}
-                    value={description}
-                    disabled={!editable}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="task-input"
-                  />
-                </div>
+                <h3><Layers3 size={16} aria-hidden />หมวดหมู่งาน</h3>
                 <div className="task-pair">
                   <div>
                     <label htmlFor="edit-task-module">

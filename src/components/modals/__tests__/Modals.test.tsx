@@ -118,6 +118,29 @@ describe('Center Modals Suite', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('keeps task details visible and saves the selected owner, collaborators and category', async () => {
+    const { repo, auth } = await setupUser('u2');
+    const onClose = vi.fn();
+    wrap(repo, auth, <CreateTaskModal isOpen onClose={onClose} defaultProjectId="p1" />);
+    const title = await screen.findByLabelText(/หัวข้องาน/);
+    const description = screen.getByLabelText('รายละเอียดงาน');
+    expect(description).toBeVisible();
+    fireEvent.change(title, { target: { value: 'ตรวจหน้าสมาชิก' } });
+    fireEvent.change(description, { target: { value: 'ตรวจทั้งสองขนาดหน้าจอ' } });
+    await userEvent.selectOptions(screen.getByLabelText(/ผู้รับผิดชอบหลัก/), 'u3');
+    await userEvent.click(screen.getByRole('button', { name: /ผู้ร่วมงานและหมวดหมู่งาน/ }));
+    const collaborator = screen.getByRole('checkbox', { name: 'สมชาย สายลุย' });
+    await userEvent.click(collaborator);
+    expect(collaborator).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Module'), { target: { value: 'สมาชิก' } });
+    await userEvent.click(screen.getByRole('button', { name: /ผู้ร่วมงานและหมวดหมู่งาน/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'บันทึกสร้างงาน' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect((await repo.loadAll()).tasks.find(item => item.title === 'ตรวจหน้าสมาชิก')).toMatchObject({
+      description: 'ตรวจทั้งสองขนาดหน้าจอ', assigneeId: 'u3', collaboratorIds: ['u4'], module: 'สมาชิก',
+    });
+  });
+
   it('opens a resizable task panel with activity, fullscreen, and the submission flow', async () => {
     const {repo,auth}=await setupUser('u3');
     wrap(repo,auth,<TaskDetailModal taskId="t103" onClose={vi.fn()}/>);
