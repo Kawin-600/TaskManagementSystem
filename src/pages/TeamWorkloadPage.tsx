@@ -1,13 +1,18 @@
 import { ProjectOption } from '../components/ui/ProjectOption';
-import { useState } from 'react';
+import { ArrowDownWideNarrow, CalendarDays, Check, ChevronRight, Clock3, FolderClosed, ListChecks, UserRoundMinus, Users, X } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { canEditTask, getAssignableMembers, participatesInTask } from '../domain/rbac';
 import { addDays, formatThaiDateShort, getTodayStr, isTaskOverdue } from '../domain/dates';
 import { useWorkspace } from '../state/WorkspaceContext';
 import { useAuth } from '../state/AuthContext';
-import { AvatarCircle, getThaiStatusName } from '../components/ui/Badges';
-import type { Task } from '../types/models';
-import './inbox.css';
+import { AvatarCircle, StatusBadge } from '../components/ui/Badges';
+import './team-workload.css';
+
+const statusLabels = {
+  todo: 'รอเริ่ม', doing: 'กำลังทำ', review: 'รอตรวจ', done: 'เสร็จ', late: 'เลยกำหนด', open: 'งานค้าง',
+} as const;
+const taskFilters = { all: 'ทุกงาน', soon: 'ใกล้ครบกำหนด', late: 'เลยกำหนด' } as const;
 
 export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id: string) => void }) {
   const { visibleTasks, visibleProjects, visibleTeamUsers, updateTask } = useWorkspace();
@@ -16,14 +21,16 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
   const [project, setProject] = useState('');
   const [period, setPeriod] = useState(0);
   const [sort, setSort] = useState<'open' | 'late' | 'hours'>('open');
-  const [mode, setMode] = useState('all');
+  const [mode, setMode] = useState<keyof typeof taskFilters>('all');
+  const taskPanel = useRef<HTMLElement>(null);
   if (!currentUser) return null;
   const today = getTodayStr();
-  const soon = (t: Task) => t.status !== 'completed' && t.dueDate >= today && t.dueDate <= addDays(today, 7);
+  const soonEnd = addDays(today, 7);
+  const periodEnd = addDays(today, period - 1);
   const tasks = visibleTasks.filter(
     (t) =>
       (!project || t.projectId === project) &&
-      (!period || (t.dueDate >= today && t.dueDate <= addDays(today, period - 1))),
+      (!period || (t.dueDate >= today && t.dueDate <= periodEnd)),
   );
   const stats = visibleTeamUsers
     .filter(
@@ -53,166 +60,168 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
   const max = Math.max(...stats.map((s) => s[sort]), 1);
   const memberId = params.get('member');
   const selected = stats.find((s) => s.user.id === memberId);
-  const source = memberId === 'unassigned' ? tasks.filter((t) => !t.assigneeId) : selected?.list ?? tasks;
-  const list = source
-    .filter((t) => (mode === 'soon' ? soon(t) : mode === 'late' ? isTaskOverdue(t, today) : true))
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const unassigned = tasks.filter(t => !t.assigneeId);
+  const source = memberId === 'unassigned' ? unassigned : selected?.list ?? tasks;
+  const groups = {
+    all: source,
+    soon: source.filter(t => t.status !== 'completed' && t.dueDate >= today && t.dueDate <= soonEnd),
+    late: source.filter(t => isTaskOverdue(t, today)),
+  };
+  const list = [...groups[mode]].sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const columns = ['todo', 'doing', 'review', 'done', sort === 'late' ? 'open' : 'late'] as const;
+  const projects = new Map(visibleProjects.map(p => [p.id, p]));
+  const people = new Map(visibleTeamUsers.map(user => [user.id, user]));
+
+  function selectMember(id: string) {
+    const clear = memberId === id;
+    setParams(clear ? {} : { member: id });
+    setMode('all');
+    const panel = taskPanel.current;
+    if (!clear && panel && panel.getBoundingClientRect().top > window.innerHeight - 200) {
+      panel.focus({ preventScroll: true });
+      panel.scrollIntoView({ block: 'start' });
+    }
+  }
+
   return (
-    <div className="workload space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <select
-          aria-label="กรองโปรเจกต์"
-          data-filter
-          value={project}
-          onChange={(e) => {
-            setProject(e.target.value);
+    <div className="team-workload">
+      <div className="team-filters">
+        <label className="team-field">
+          <FolderClosed size={16} aria-hidden />
+          <select aria-label="กรองโปรเจกต์" data-filter value={project} onChange={event => {
+            setProject(event.target.value);
             setParams({});
-          }}
-        >
-          <option value="">ทุกโปรเจกต์</option>
-          {visibleProjects.map((p) => (
-            <ProjectOption key={p.id} project={p} />
-          ))}
-        </select>
-        <select aria-label="ช่วงเวลาภาระงาน" value={period} onChange={(e) => setPeriod(+e.target.value)}>
-          <option value={0}>ทุกกำหนดส่ง</option>
-          <option value={7}>ครบกำหนดใน 7 วัน</option>
-          <option value={30}>ครบกำหนดใน 30 วัน</option>
-        </select>
-        <select aria-label="เรียงตาม" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-          <option value="open">งานที่ยังไม่เสร็จ</option>
-          <option value="late">งานเลยกำหนด</option>
-          <option value="hours">ชั่วโมงประมาณการ</option>
-        </select>
-        <button
-          className="btn-secondary ml-auto"
-          onClick={() => {
-            setParams({ member: 'unassigned' });
-            setMode('all');
-          }}
-        >
-          ยังไม่มอบหมาย ({tasks.filter((t) => !t.assigneeId).length})
+          }}>
+            <option value="">ทุกโปรเจกต์</option>
+            {visibleProjects.map(p => <ProjectOption key={p.id} project={p} />)}
+          </select>
+        </label>
+        <label className="team-field">
+          <CalendarDays size={16} aria-hidden />
+          <select aria-label="ช่วงเวลาภาระงาน" value={period} onChange={event => setPeriod(+event.target.value)}>
+            <option value={0}>ทุกกำหนดส่ง</option>
+            <option value={7}>ครบกำหนดใน 7 วัน</option>
+            <option value={30}>ครบกำหนดใน 30 วัน</option>
+          </select>
+        </label>
+        <button type="button" className="team-unassigned" aria-pressed={memberId === 'unassigned'}
+          onClick={() => selectMember('unassigned')}>
+          <UserRoundMinus size={16} aria-hidden /> ยังไม่มอบหมาย <b>{unassigned.length}</b>
         </button>
       </div>
-      <div className="surface overflow-x-auto">
-        <table className="w-full">
-          <thead>
-            <tr>
-              {[
-                'สมาชิก',
-                sort === 'hours' ? 'ชั่วโมง' : sort === 'late' ? 'เลยกำหนด' : 'งานค้าง',
-                'รับทั้งหมด',
-                'รอเริ่ม',
-                'กำลังทำ',
-                'รอตรวจ',
-                'เสร็จ',
-                'ล่าช้า',
-              ].map((h) => (
-                <th key={h}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {stats.map((s) => (
-              <tr
-                key={s.user.id}
-                data-testid={'team-card-' + s.user.id}
-                className={memberId === s.user.id ? 'bg-indigo-50' : ''}
-              >
-                <td>
-                  <button
-                    aria-pressed={memberId === s.user.id}
-                    className="flex items-center gap-2 text-left hover:underline aria-pressed:font-semibold aria-pressed:text-indigo-700"
-                    onClick={() => {
-                      setParams(memberId === s.user.id ? {} : { member: s.user.id });
-                      setMode('all');
-                    }}
-                  >
-                    <AvatarCircle avatar={s.user.avatar} color={s.user.color} size="sm" />
-                    <span className="max-w-[32vw] truncate">{s.user.name}</span>
-                  </button>
-                </td>
-                <td>
-                  {sort === 'open' ? (
-                    <span className="mr-2 inline-flex h-2 w-14 overflow-hidden rounded-full bg-slate-100 sm:w-24 lg:w-32"
-                      role="img" aria-label={`รอเริ่ม ${s.todo} กำลังทำ ${s.doing} รอตรวจ ${s.review}`}>
-                      <span className="bg-slate-400" style={{ width: s.todo / max * 100 + '%' }} />
-                      <span className="bg-indigo-500" style={{ width: s.doing / max * 100 + '%' }} />
-                      <span className="bg-amber-500" style={{ width: s.review / max * 100 + '%' }} />
-                    </span>
-                  ) : <progress className="mr-2 h-2 w-14 sm:w-24 lg:w-32" max={max} value={s[sort]} />}
-                  {s[sort]}
-                </td>
-                <td data-testid="total-tasks">{s.list.length} งาน</td>
-                <td>{s.todo}</td>
-                <td>{s.doing}</td>
-                <td>{s.review}</td>
-                <td>{s.done}</td>
-                <td className={s.late ? 'font-semibold text-rose-700' : ''}>{s.late}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!stats.length && <p className="empty-state">ยังไม่มีข้อมูลสมาชิกในขอบเขตโปรเจคของคุณ</p>}
-      </div>
-      <p className="text-xs text-slate-500">
-        แถบเปรียบเทียบกับค่าสูงสุดในทีม · นับทั้งผู้รับผิดชอบและผู้ร่วมงาน งานล่าช้ารวมอยู่ในงานค้างแล้ว{' '}
-        {sort === 'hours' && ' · รวมชั่วโมงเฉพาะงานค้างที่ระบุค่าประมาณ'}
-      </p>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="section-title">
-          {memberId === 'unassigned'
-            ? 'งานที่ยังไม่มอบหมาย'
-            : selected
-            ? 'งานของ ' + selected.user.name
-            : 'งานของทีม'}{' '}
-          ({list.length})
-        </h3>
-        {memberId && <button onClick={() => setParams({})}>ดูทั้งทีม</button>}
-        <select value={mode} aria-label="แสดงรายการงาน" onChange={(e) => setMode(e.target.value)}>
-          <option value="all">ทุกงาน</option>
-          <option value="soon">ใกล้ครบกำหนด</option>
-          <option value="late">เลยกำหนด</option>
-        </select>
-      </div>
-      <div className="surface divide-y">
-        {list.map((t) => {
-          const p = visibleProjects.find((pr) => pr.id === t.projectId);
+
+      <section className="surface" aria-labelledby="team-load-heading">
+        <div className="team-heading">
+          <h2 id="team-load-heading"><Users size={19} aria-hidden />ภาระงานรายคน <span>{stats.length} คน</span></h2>
+          <label className="team-field">
+            <ArrowDownWideNarrow size={16} aria-hidden />
+            <select aria-label="เรียงตาม" value={sort} onChange={event => setSort(event.target.value as typeof sort)}>
+              <option value="open">งานที่ยังไม่เสร็จ</option>
+              <option value="late">งานเลยกำหนด</option>
+              <option value="hours">ชั่วโมงประมาณการ</option>
+            </select>
+          </label>
+        </div>
+        <div className="member-grid member-head" aria-hidden>
+          <span>สมาชิก</span>
+          <span>{sort === 'hours' ? 'ชั่วโมงประมาณการ' : statusLabels[sort]}</span>
+          {columns.map(key => <span key={key}><i data-stage={key} />{statusLabels[key]}</span>)}
+        </div>
+        {stats.map(s => {
+          const active = memberId === s.user.id;
           return (
-            <div className="flex flex-wrap items-center gap-3 p-3" key={t.id}>
-              <button
-                className="min-w-[45%] flex-1 text-left hover:text-indigo-700"
-                onClick={() => onOpenTaskDetail?.(t.id)}
-              >
-                {t.title}
-                <small className="block text-slate-500">
-                  {p?.name} · {getThaiStatusName(t.status)}
-                </small>
+            <button type="button" key={s.user.id} data-testid={'team-card-' + s.user.id}
+              className="member-grid member-row" aria-pressed={active}
+              aria-controls="team-task-list" onClick={() => selectMember(s.user.id)}>
+              <span className="workload-person">
+                <AvatarCircle avatar={s.user.avatar} color={s.user.color} />
+                <span className="min-w-0">
+                  <span className="block truncate" title={s.user.name}>{s.user.name}</span>
+                  <span className="person-total">รับทั้งหมด <span data-testid="total-tasks">{s.list.length} งาน</span></span>
+                </span>
+              </span>
+              <span className="workload-measure">
+                <span className="workload-track" aria-hidden>
+                  {sort === 'open' ? (['todo', 'doing', 'review'] as const).map(key => (
+                    <i key={key} data-stage={key} style={{ width: s[key] / max * 100 + '%' }} />
+                  )) : <i data-stage={sort} style={{ width: s[sort] / max * 100 + '%' }} />}
+                </span>
+                <strong>
+                  <span className="measure-label">{sort === 'hours' ? 'ประมาณ' : statusLabels[sort]}</span>
+                  {s[sort]}{sort === 'hours' && ' ชม.'}
+                </strong>
+              </span>
+              {columns.map(key => (
+                <span key={key} className="workload-cell">
+                  <span><i data-stage={key} />{statusLabels[key]}</span>
+                  <b data-count={key} data-zero={!s[key]}>{s[key]}</b>
+                </span>
+              ))}
+              {active ? <Check size={16} aria-hidden /> : <ChevronRight size={16} aria-hidden />}
+            </button>
+          );
+        })}
+        {!stats.length ? <p className="empty-state">ยังไม่มีข้อมูลสมาชิกในขอบเขตโปรเจคของคุณ</p> : (
+          <p className="team-explanation">
+            แถบเทียบกับค่าสูงสุดในทีม นับงานทั้งที่รับผิดชอบและร่วมทำ
+            {sort === 'hours' ? ' รวมเฉพาะงานค้างที่ระบุชั่วโมง' : ' งานค้างรวมงานเลยกำหนดแล้ว'}
+          </p>
+        )}
+      </section>
+
+      <section className="surface team-tasks" id="team-task-list" aria-labelledby="team-task-heading" tabIndex={-1} ref={taskPanel}>
+        <div className="team-heading">
+          <div className="team-task-title">
+            <h2 id="team-task-heading">
+              <ListChecks size={20} aria-hidden />
+              {memberId === 'unassigned' ? 'งานที่ยังไม่มอบหมาย' : selected ? 'งานของ ' + selected.user.name : 'งานของทีม'}
+            </h2>
+            {memberId && <button type="button" onClick={() => setParams({})}><X size={14} aria-hidden />ดูทั้งทีม</button>}
+          </div>
+          <div role="group" aria-label="แสดงรายการงาน" className="team-modes">
+            {(Object.keys(taskFilters) as (keyof typeof taskFilters)[]).map(key => (
+              <button type="button" key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>
+                {taskFilters[key]} <b>{groups[key].length}</b>
               </button>
-              <time className={isTaskOverdue(t, today) ? 'text-rose-700' : ''}>
+            ))}
+          </div>
+        </div>
+        <div className="team-task-grid team-task-head" aria-hidden>
+          <span>งานและโปรเจกต์</span><span>สถานะ</span><span>กำหนดส่ง</span><span>ผู้รับผิดชอบ</span>
+        </div>
+        {list.map(t => {
+          const p = projects.get(t.projectId);
+          const owner = people.get(t.assigneeId);
+          const canAssign = p && currentUser.role !== 'staff' && canEditTask(currentUser, t, p);
+          const overdue = isTaskOverdue(t, today);
+          return (
+            <div className="team-task-grid team-task-row" key={t.id}>
+              <button type="button" className="team-task-link" onClick={() => onOpenTaskDetail?.(t.id)}>
+                <span>{t.title}</span>
+                {p && <small><i style={{ backgroundColor: p.color }} />{p.name}</small>}
+              </button>
+              <span className="team-task-status"><StatusBadge status={t.status} /></span>
+              <time dateTime={t.dueDate} data-overdue={overdue}>
+                {overdue ? <Clock3 size={14} aria-label="เลยกำหนด" /> : <CalendarDays size={14} aria-hidden />}
                 {formatThaiDateShort(t.dueDate)}
               </time>
-              {p && currentUser.role !== 'staff' && canEditTask(currentUser, t, p) && (
-                <select
-                  aria-label={'ผู้รับงาน ' + t.title}
-                  value={t.assigneeId}
-                  onChange={(e) => void updateTask(t.id, { assigneeId: e.target.value })}
-                >
-                  <option value="" disabled>
-                    เลือกผู้รับงาน
-                  </option>
-                  {getAssignableMembers(currentUser, p, visibleTeamUsers).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      มอบหมายให้ {u.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <span className="team-owner">
+                {owner && <AvatarCircle avatar={owner.avatar} color={owner.color} size="sm" />}
+                {canAssign ? (
+                  <select aria-label={'ผู้รับงาน ' + t.title} value={t.assigneeId}
+                    onChange={event => void updateTask(t.id, { assigneeId: event.target.value })}>
+                    <option value="" disabled>เลือกผู้รับงาน</option>
+                    {getAssignableMembers(currentUser, p, visibleTeamUsers).map(user => (
+                      <option key={user.id} value={user.id} label={user.name}>มอบหมายให้ {user.name}</option>
+                    ))}
+                  </select>
+                ) : <span className="truncate">{owner?.name ?? (t.assigneeId ? 'มีผู้รับงานแล้ว' : 'ยังไม่มอบหมาย')}</span>}
+              </span>
             </div>
           );
         })}
         {!list.length && <p className="empty-state">ไม่มีงานในกลุ่มนี้</p>}
-      </div>
+      </section>
     </div>
   );
 }

@@ -28,7 +28,6 @@ import { AvatarCircle, getThaiStatusName } from '../components/ui/Badges';
 import { WorkspaceSkeleton } from '../components/ui/Loading';
 import { SetupChecklist } from '../components/onboarding/SetupChecklist';
 import type { Task, TaskStatus } from '../types/models';
-import { Insights } from './Insights';
 import './dashboard.css';
 
 interface DashboardPageProps {
@@ -294,7 +293,6 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
                 </Link>
               ))}
               {!team.length && <p className="dash-empty">ยังไม่มีสมาชิกในทีม</p>}
-              <Insights onOpen={open} />
             </section>
           )}
         </div>

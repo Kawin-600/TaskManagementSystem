@@ -84,6 +84,37 @@ describe('Global Schedule, Team Workload, and Admin Pages', () => {
     expect(within(u3Card).getByTestId('total-tasks')).toHaveTextContent('4 งาน');
   });
 
+  it('filters team work by member, deadline and project while keeping task links active', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 20, 12));
+    const user = userEvent.setup();
+    const open = vi.fn();
+    await mountWithUser('u2', <TeamWorkloadPage onOpenTaskDetail={open} />);
+    const person = await screen.findByTestId('team-card-u3');
+    await user.click(within(person).getByTestId('total-tasks'));
+    expect(person).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: /งานของ กิตติพงษ์/ })).toBeVisible();
+    const filters = within(screen.getByRole('group', { name: 'แสดงรายการงาน' }));
+    expect(filters.getByRole('button', { name: 'ทุกงาน 4' })).toBeVisible();
+    await user.click(filters.getByRole('button', { name: 'เลยกำหนด 1' }));
+    expect(screen.queryByText(/พัฒนาหน้าแรก Mobile Banking/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: /ออกแบบ DB และ API Architecture/ }));
+    expect(open).toHaveBeenCalledWith('t102');
+    await user.selectOptions(screen.getByLabelText('กรองโปรเจกต์'), 'p2');
+    expect(screen.queryByTestId('team-card-u3')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'งานของทีม' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /ยังไม่มอบหมาย/ }));
+    expect(screen.getByText('ไม่มีงานในกลุ่มนี้')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'ดูทั้งทีม' }));
+    expect(screen.getByRole('heading', { name: 'งานของทีม' })).toBeVisible();
+  });
+
+  it('keeps assignments read-only for staff', async () => {
+    await mountWithUser('u3', <TeamWorkloadPage />);
+    expect(await screen.findByText('ออกแบบ DB และ API Architecture')).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: /ผู้รับงาน/ })).toBeNull();
+  });
+
   it('AdminUsersPage disables self role/delete, confirms & cascades supervisor demotion and deletion, and keeps the demo reset out of admin tools (Review Focus #4)', async () => {
     const user = userEvent.setup();
     const onOpenCreateUser = vi.fn();

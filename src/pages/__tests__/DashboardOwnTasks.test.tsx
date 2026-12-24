@@ -26,6 +26,7 @@ async function mountDashboard(userId: string, prepare?: (repo: LocalStorageRepos
     </MemoryRouter>,
   );
   await screen.findByTestId('kpi-projects');
+  expect(screen.queryByText('แนวโน้มงานและการตรวจของทีม')).not.toBeInTheDocument();
 }
 
 const kpi = (id: string) => screen.getByTestId(`kpi-${id}`).textContent ?? '';
