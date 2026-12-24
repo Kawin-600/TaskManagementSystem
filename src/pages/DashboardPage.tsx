@@ -127,7 +127,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
             {project && <i className="project-dot" style={{ background: project.color }} />}
             {checking &&
               (users.find((u) => u.id === reviewSender(task))?.name ?? task.sheetOwner ?? 'ยังไม่มอบหมาย') +
-                ' · '}
+              ' · '}
             {project?.name}
           </small>
         </span>
@@ -152,7 +152,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
               </Link>
             ) : (
               <Link className="review-link review-done" data-testid="kpi-review" to="/drafts?queue=tasks">
-                <CircleCheck size={15} /> ตรวจครบแล้ว <span className="sr-only">รอฉันตรวจ 0 งาน</span>
+                <CircleCheck size={15} /> ตรวจครบแล้ว <span className="sr-only">รอตรวจ 0 งาน</span>
               </Link>
             ))}
           </p>
@@ -204,7 +204,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
       {manager && review.length > 0 && (
         <section className="dash-panel dash-review" data-testid="kpi-review">
           <h2>
-            <ClipboardCheck size={19} /> <span>รอฉันตรวจ</span> <em>{review.length}</em>
+            <ClipboardCheck size={19} /> <span>รอตรวจ</span> <em>{review.length}</em>
             <Link to="/drafts?queue=tasks">
               คิวตรวจงาน <ArrowUpRight size={15} />
             </Link>

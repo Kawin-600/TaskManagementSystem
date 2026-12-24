@@ -1,11 +1,23 @@
-import { useLayoutEffect, useState, type FormEvent } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { AlertCircle, Pipette } from 'lucide-react';
 import { PROJECT_COLORS } from '../../config/appConfig';
 import { useAuth } from '../../state/AuthContext';
 import { useWorkspace } from '../../state/WorkspaceContext';
 import type { Project } from '../../types/models';
 import { AvatarCircle, RoleBadge } from '../ui/Badges';
 import { Modal } from '../ui/Modal';
+
+// Arrange the editor by hue without changing the import palette's rotation.
+const [indigo, emerald, rose, violet, cyan, amber] = PROJECT_COLORS;
+const EDITOR_COLORS = [
+  rose, '#f97316', amber, '#84cc16', emerald, '#14b8a6', cyan, '#3b82f6', indigo, violet, '#d946ef', '#64748b',
+  '#be123c', '#c2410c', '#a16207', '#4d7c0f', '#047857', '#0f766e', '#0e7490', '#1d4ed8', '#3730a3', '#6d28d9', '#a21caf', '#1e293b',
+];
+
+function parseHex(value: string) {
+  const digits = value.trim().replace(/^#/, '');
+  return /^[0-9a-f]{6}$/i.test(digits) ? `#${digits.toLowerCase()}` : null;
+}
 
 interface ProjectFormModalProps {
   isOpen: boolean;
@@ -24,7 +36,11 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [color, setColor] = useState<string>(PROJECT_COLORS[0]);
+  const [colorInput, setColorInput] = useState<string>(PROJECT_COLORS[0]);
+  const hexField = useRef<HTMLInputElement>(null);
+  const color = parseHex(colorInput);
+  const savedColor = colorInput === project?.color ? project.color : color;
+  const previewColor = color ?? (project && parseHex(project.color)) ?? PROJECT_COLORS[0];
   const [supervisorId, setSupervisorId] = useState('');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
@@ -35,7 +51,7 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
     if (project) {
       setName(project.name);
       setDescription(project.description);
-      setColor(project.color);
+      setColorInput(project.color);
       setSupervisorId(project.supervisorId);
       setMemberIds(Array.from(new Set([project.supervisorId, ...project.memberIds])));
     } else {
@@ -45,7 +61,7 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
           : eligibleSupervisors[0]?.id ?? '';
       setName('');
       setDescription('');
-      setColor(PROJECT_COLORS[0]);
+      setColorInput(PROJECT_COLORS[0]);
       setSupervisorId(defaultSup);
       setMemberIds(defaultSup ? [defaultSup] : []);
     }
@@ -80,10 +96,15 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
       return;
     }
 
+    if (savedColor === null) {
+      hexField.current?.focus();
+      return;
+    }
+
     const payload = {
       name: name.trim(),
       description: description.trim(),
-      color,
+      color: savedColor,
       supervisorId: effectiveSupervisorId,
       memberIds: Array.from(new Set([effectiveSupervisorId, ...memberIds])),
     };
@@ -103,6 +124,7 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
       isOpen={isOpen}
       onClose={onClose}
       title={project ? 'แก้ไขข้อมูลโปรเจค' : 'สร้างโปรเจคใหม่'}
+      headerAccent={previewColor}
       subtitle="กำหนดชื่อ หัวหน้าผู้ดูแล สีประจำโปรเจค และสมาชิกที่เข้าถึงได้"
     >
       <form onSubmit={handleSubmit} noValidate className="space-y-5 text-xs">
@@ -163,10 +185,10 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
           </select>
         </div>
 
-        <fieldset>
+        <fieldset className="min-w-0">
           <legend className="mb-2 text-xs font-semibold text-slate-700">ธีมสีประจำโปรเจค</legend>
-          <div className="flex flex-wrap items-center gap-3">
-            {PROJECT_COLORS.map((hex) => (
+          <div className="grid grid-cols-6 justify-items-center gap-y-2.5 sm:grid-cols-12">
+            {EDITOR_COLORS.map((hex) => (
               <input
                 key={hex}
                 type="radio"
@@ -174,12 +196,41 @@ export function ProjectFormModal({ isOpen, onClose, project, onSaved }: ProjectF
                 value={hex}
                 checked={color === hex}
                 aria-label={`เลือกสี ${hex}`}
-                onChange={() => setColor(hex)}
+                title={hex}
+                onChange={() => setColorInput(hex)}
                 style={{ backgroundColor: hex }}
                 className="theme-swatch"
               />
             ))}
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <label className="relative flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-2.5 font-semibold text-slate-700 focus-within:ring-2 focus-within:ring-indigo-500">
+              <span aria-hidden="true" className="h-5 w-5 rounded-md ring-1 ring-inset ring-black/15" style={{ backgroundColor: previewColor }} />
+              เลือกสีเอง
+              <Pipette aria-hidden="true" size={15} />
+              <input
+                type="color"
+                value={previewColor}
+                onChange={(e) => setColorInput(e.target.value)}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </label>
+            <input
+              ref={hexField}
+              aria-label="รหัสสี HEX"
+              aria-invalid={savedColor === null}
+              aria-describedby={savedColor === null ? 'prj-color-error' : undefined}
+              value={colorInput}
+              onChange={(e) => setColorInput(e.target.value)}
+              onBlur={() => { if (color && colorInput !== project?.color) setColorInput(color); }}
+              placeholder="#4f46e5"
+              spellCheck={false}
+              className="h-10 w-24 border border-slate-200 bg-white px-2.5 font-mono text-sm text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 aria-invalid:border-rose-500"
+            />
+          </div>
+          {savedColor === null && (
+            <p id="prj-color-error" className="mt-1.5 text-rose-700">กรอกรหัสสี HEX 6 หลัก เช่น #4f46e5</p>
+          )}
         </fieldset>
 
         <div>

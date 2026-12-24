@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { STORAGE_KEYS } from '../../../config/appConfig';
@@ -118,6 +118,36 @@ describe('Login, Focused Dual-Rail AppShell, and Route Guards', () => {
     await user.click(panel.getByRole('button', { name: /ตัวเลือก .*Mobile Banking/ }));
     expect(panel.getByRole('button', { name: 'ปักหมุด' })).toBeVisible();
     expect(panel.queryByText('เก็บเข้าคลัง')).toBeNull();
+  });
+
+  it('previews preset and custom project colors and saves only a valid hex value', async () => {
+    await new LocalAuthService(new LocalStorageRepository()).loginAsDemoUser('u1');
+    localStorage.setItem('taskflow.onboarding.u1', JSON.stringify({ welcomeSeen: true }));
+    const user = userEvent.setup();
+    const { repo } = renderApp(['/projects/p1']);
+    const edit = await screen.findByRole('button', { name: 'แก้ไขโปรเจค' });
+    await user.click(edit);
+    const editor = within(await screen.findByRole('dialog', { name: 'แก้ไขข้อมูลโปรเจค' }));
+    const picker = editor.getByLabelText('เลือกสีเอง');
+    const hex = editor.getByLabelText('รหัสสี HEX');
+    await user.click(editor.getByRole('radio', { name: 'เลือกสี #0f766e' }));
+    expect(picker).toHaveValue('#0f766e');
+    fireEvent.change(picker, { target: { value: '#abcdef' } });
+    expect(hex).toHaveValue('#abcdef');
+    const save = editor.getByRole('button', { name: 'บันทึกการแก้ไข' });
+    await user.clear(hex);
+    await user.type(hex, 'xyz');
+    await user.click(save);
+    expect(hex).toHaveFocus();
+    expect(hex).toBeInvalid();
+    expect((await repo.loadAll()).projects.find(p => p.id === 'p1')?.color).toBe('#4f46e5');
+    await user.clear(hex);
+    await user.type(hex, '12Ab34');
+    await user.click(save);
+    await waitFor(() => expect(save).not.toBeInTheDocument());
+    expect((await repo.loadAll()).projects.find(p => p.id === 'p1')?.color).toBe('#12ab34');
+    await user.click(edit);
+    expect(screen.getByLabelText('เลือกสีเอง')).toHaveValue('#12ab34');
   });
 
   it('lets executives edit the selected project from the sidebar without leaving the current project', async () => {
