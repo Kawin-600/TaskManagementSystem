@@ -24,7 +24,12 @@ function setup() {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (_url: string, init: RequestInit) => {
-      requests.push(JSON.parse(String(init.body)));
+      const body = JSON.parse(String(init.body));
+      requests.push(body);
+      if (body.op === 'rename') {
+        const row = items.find(item => item.id === body.id);
+        if (row) row.title = body.title;
+      }
       return { ok: true, json: async () => ({ items, channel: 'line' }) };
     }),
   );
@@ -50,16 +55,37 @@ it('adds a weekly reminder with Enter and offers a keyboard alternative to dragg
   expect(requests).toContainEqual({ uid: 'u', op: 'reorder', ids: ['1', '0'] });
 });
 
-it('adds a subitem and closes the checklist item only when task creation succeeds', async () => {
+it('omits step creation and closes the checklist item only when task creation succeeds', async () => {
   const { client, requests, onConvert } = setup();
   await client.click(await screen.findByText('รายงาน'));
-  await client.type(screen.getByLabelText('ชื่อรายการย่อย'), 'ตรวจยอด{Enter}');
-  expect(requests).toContainEqual({ uid: 'u', op: 'stepAdd', id: '0', title: 'ตรวจยอด' });
+  expect(screen.queryByLabelText('ชื่อรายการย่อย')).toBeNull();
+  expect(screen.queryByLabelText('เพิ่มรายการย่อย')).toBeNull();
   await client.click(screen.getByText('เปลี่ยนเป็นงาน'));
   expect(onConvert).toHaveBeenCalledWith('รายงาน', '2099-01-28', expect.any(Function));
   expect(requests.some((r) => r.op === 'done')).toBe(false);
   await act(async () => onConvert.mock.calls[0][2]());
   await waitFor(() => expect(requests).toContainEqual({ uid: 'u', op: 'done', id: '0' }));
+});
+
+it('cancels edits, rejects blank names and renames the active timer without restarting it', async () => {
+  const { client, requests } = setup();
+  await client.click(await screen.findByLabelText('จับเวลา รายงาน'));
+  await client.click(screen.getByLabelText('พักเวลา'));
+  await client.click(screen.getByText('รายงาน', { selector: 'button span' }));
+  await client.click(screen.getByRole('button', { name: 'แก้ไขชื่อ' }));
+  const input = screen.getByLabelText('แก้ไขชื่อรายการ');
+  expect(input).toHaveValue('รายงาน');
+  await client.clear(input);
+  await client.type(input, '   ');
+  expect(screen.getByText('บันทึกชื่อ')).toBeDisabled();
+  await client.keyboard('{Escape}');
+  expect(requests.some(r => r.op === 'rename')).toBe(false);
+  await client.click(screen.getByRole('button', { name: 'แก้ไขชื่อ' }));
+  await client.keyboard(' รายงานใหม่ {Enter}');
+  expect(requests).toContainEqual({ uid: 'u', op: 'rename', id: '0', previousTitle: 'รายงาน', title: 'รายงานใหม่' });
+  expect(screen.getByLabelText('ทำเสร็จ รายงานใหม่')).toBeVisible();
+  expect(screen.getByRole('timer').parentElement).toHaveTextContent('รายงานใหม่');
+  expect(screen.getByLabelText('จับเวลาต่อ')).toBeVisible();
 });
 
 it('hides conversion for staff', async () => {

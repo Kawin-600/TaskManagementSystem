@@ -87,13 +87,16 @@ export function checklistRouter(
       };
       if (op === 'add') {
         if (!validTitle(title)) return res.sendStatus(400);
+        const createdAt = Date.now();
         await records.insertOne({
           _id: randomBytes(12).toString('hex'),
           ...schedule,
+          // A day without a time belongs in today's list but must not trigger a reminder.
+          ...(!due ? { plannedDay: bangkok(createdAt).slice(0, 10) } : {}),
           fromWeb: true,
           group: false,
           owner: uid,
-          createdAt: Date.now(),
+          createdAt,
           title: title.trim(),
           done: false,
         });
@@ -114,6 +117,16 @@ export function checklistRouter(
         if (!item) return res.sendStatus(409);
         bot.invalidate(item.scope);
       }
+    } else if (op === 'rename') {
+      const { previousTitle } = req.body;
+      if (typeof id !== 'string' || !id || typeof previousTitle !== 'string' || !validTitle(title))
+        return res.sendStatus(400);
+      const item = await records.findOneAndUpdate(
+        { _id: id, owner: uid, work: { $exists: false }, cancelled: { $ne: true }, title: previousTitle },
+        { $set: { title: title.trim() } },
+      );
+      if (!item) return res.sendStatus(409);
+      bot.invalidate(item.scope);
     } else if (op === 'advance') {
       // Compare the displayed occurrence so a simultaneous bot reminder cannot skip a cycle.
       if (typeof id !== 'string' || typeof due !== 'string' || ![1, 7].includes(repeatDays))

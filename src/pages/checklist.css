@@ -21,7 +21,7 @@
 .notebook-period button,
 .notebook-search,
 .notebook-entry,
-.notebook-step-entry,
+.notebook-rename,
 .notebook-line,
 .notebook-title,
 .notebook-group > summary,
@@ -191,7 +191,7 @@
   background: var(--quiet);
 }
 .notebook-alert { color: var(--late); }
-.notebook-search, .notebook-new, .notebook-step-entry {
+.notebook-search, .notebook-new {
   padding: 7px 8px 7px 14px;
   border-radius: 12px;
   border: 1px solid var(--line);
@@ -204,13 +204,13 @@
   border-color: color-mix(in srgb, var(--accent) 26%, var(--paper));
   background: color-mix(in srgb, var(--tint) 70%, var(--paper));
 }
-.notebook :is(.notebook-entry, .notebook-search, .notebook-step-entry) input {
+.notebook :is(.notebook-entry, .notebook-search) input {
   color: var(--ink);
   background: transparent;
   outline: none;
   padding-inline: 0;
 }
-.notebook :is(.notebook-new, .notebook-search, .notebook-step-entry):focus-within {
+.notebook :is(.notebook-new, .notebook-search):focus-within {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
 }
@@ -234,7 +234,7 @@
   .notebook-line:not(:hover, :focus-within) .notebook-delete { opacity: 0; }
   .notebook-line:not(:hover, :focus-within) .notebook-play { color: var(--muted); }
 }
-.notebook-entry input::placeholder, .notebook-step-entry input::placeholder { color: var(--muted); }
+.notebook-entry input::placeholder { color: var(--muted); }
 .notebook-entry .btn-primary { padding-inline: 17px; }
 .notebook-schedule {
   display: flex;
@@ -365,7 +365,20 @@
   padding: 0 16px 14px 68px;
   font-size: 14px;
 }
-.notebook-step-entry { padding-block: 1px; margin-block: 6px; }
+.notebook-rename {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-block: 6px;
+}
+.notebook-rename input {
+  flex: 1 0 min(100%, 240px);
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 16px;
+}
 .notebook-actions {
   flex-wrap: wrap;
   gap: 2px;
@@ -428,6 +441,7 @@
   .notebook-period button span { min-width: 18px; padding-inline: 4px; }
 }
 @container (max-width: 565px) {
+  .notebook-rename { scroll-margin-bottom: 96px; }
   .notebook-panel { --inset: 12px; }
   .notebook-top { margin-bottom: 12px; }
   .notebook-top h1 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }

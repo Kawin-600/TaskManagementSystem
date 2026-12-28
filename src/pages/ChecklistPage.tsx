@@ -20,9 +20,9 @@ import {
   House,
   Layers,
   ListChecks,
-  ListPlus,
   ListTodo,
   Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -67,7 +67,7 @@ type Confirmation = {
   | { op: 'stepRemove' | 'stepCheck'; step: Step }
 );
 type FocusItem = Pick<Row, 'id' | 'title'>;
-type FocusControls = { focusId?: string; setFocus: (item: FocusItem | null) => void };
+type FocusControls = { focus?: FocusItem | null; setFocus: (item: FocusItem | null) => void };
 type PersonalControls = Controls & FocusControls & { confirmAction: (action: Confirmation) => void };
 const bangkok = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16);
 const labelDate = (date: string) => formatThaiDateShort(date.slice(0, 10));
@@ -144,7 +144,7 @@ function Checklist({ uid, onConvert }: { uid: string; onConvert?: Convert }) {
           uid={uid}
           work={work}
           onConvert={onConvert}
-          focusId={focus?.id}
+          focus={focus}
           setFocus={setFocus}
         />
       ))}
@@ -152,7 +152,7 @@ function Checklist({ uid, onConvert }: { uid: string; onConvert?: Convert }) {
   );
 }
 
-function ChecklistPanel({ uid, work, onConvert, focusId, setFocus }: FocusControls & {
+function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls & {
   uid: string; work: boolean; onConvert?: Convert;
 }) {
   const [data, setData] = useState<Data>();
@@ -205,10 +205,11 @@ function ChecklistPanel({ uid, work, onConvert, focusId, setFocus }: FocusContro
     };
   }, [load]);
   useEffect(() => {
-    if (!work && data && focusId && !data.items.some(row => row.id === focusId && !row.done)) {
-      setFocus(null);
-    }
-  }, [work, data, focusId, setFocus]);
+    if (work || !data || !focus) return;
+    const current = data.items.find(row => row.id === focus.id && !row.done);
+    if (!current) setFocus(null);
+    else if (current.title !== focus.title) setFocus({ id: current.id, title: current.title });
+  }, [work, data, focus, setFocus]);
   useEffect(() => {
     const refresh = () => {
       if (!busy && !pending && !document.hidden) void load();
@@ -282,7 +283,7 @@ function ChecklistPanel({ uid, work, onConvert, focusId, setFocus }: FocusContro
           items={items}
           today={today}
           filtered={!!query.trim()}
-          controls={{ load, busy, channel: data?.channel, onConvert, confirmAction, focusId, setFocus }}
+          controls={{ load, busy, channel: data?.channel, onConvert, confirmAction, focus, setFocus }}
         />
       ),
     );
@@ -418,7 +419,7 @@ function ChecklistPanel({ uid, work, onConvert, focusId, setFocus }: FocusContro
           error={error}
           load={async (op, fields) => {
             const saved = await load(op, fields);
-            if (saved && op === 'advance' && focusId === pending.row.id) setFocus(null);
+            if (saved && op === 'advance' && focus?.id === pending.row.id) setFocus(null);
             return saved;
           }}
           close={() => {
@@ -498,7 +499,7 @@ function Schedule({ channel, row }: { channel?: string; row?: Row }) {
         name="due"
         required={!!repeat}
         className="max-w-full min-w-0 border p-2"
-        defaultValue={row?.due}
+        defaultValue={row?.due.includes('T') ? row.due : ''}
       />
       <select
         name="repeatDays"
@@ -563,7 +564,7 @@ function NewItem({ load, busy, channel }: Controls) {
           maxLength={160}
           required
           readOnly={busy}
-          placeholder="เพิ่มกิจกรรมใหม่…"
+          placeholder="เพิ่มกิจกรรมวันนี้…"
           className="min-w-0 flex-1 p-2"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -691,7 +692,7 @@ function PersonalGroup({
             key={row.id}
             data-drop-id={index}
             data-expanded={open}
-            data-focused={controls.focusId === row.id}
+            data-focused={controls.focus?.id === row.id}
             data-dragging={drag.active === String(index)}
             data-drop={marked ? (Number(drag.active) > index ? 'above' : 'below') : undefined}
           >
@@ -766,13 +767,13 @@ function PersonalGroup({
                     </span>
                   </time>
                 )}
-                {controls.focusId === row.id && <Timer size={17} className="shrink-0" />}
+                {controls.focus?.id === row.id && <Timer size={17} className="shrink-0" />}
                 <ChevronDown
                   size={17}
                   className={'shrink-0 text-slate-500 transition-transform ' + (open ? 'rotate-180' : '')}
                 />
               </button>
-              {!finished && !controls.focusId && (
+              {!finished && !controls.focus && (
                 <button
                   className="notebook-icon notebook-play"
                   title="จับเวลาเฉพาะในหน้านี้"
@@ -840,7 +841,7 @@ function ItemDetails({
   last: boolean;
 }) {
   const { load, busy, channel, onConvert, confirmAction } = controls;
-  const [step, setStep] = useState('');
+  const [edit, setEdit] = useState<{ previousTitle: string; title: string } | null>(null);
   const [schedule, setSchedule] = useState(false);
   const id = row.id;
   return (
@@ -872,87 +873,105 @@ function ItemDetails({
           )}
         </div>
       ))}
-      {row.done && !row.steps?.length && <p className="text-slate-500">ไม่มีรายการย่อย</p>}
-      {!row.done && (
-        <>
-          {(row.steps?.length ?? 0) < 100 && (
-            <form
-              className="notebook-step-entry"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (step.trim() && !busy && (await load('stepAdd', { id, title: step }))) setStep('');
-              }}
-            >
-              <ListPlus size={18} className="shrink-0 text-slate-500" />
-              <input
-                aria-label="ชื่อรายการย่อย"
-                className="min-w-0 flex-1 p-2"
-                required
-                maxLength={160}
-                placeholder="เพิ่มรายการย่อย…"
-                value={step}
-                readOnly={busy}
-                onChange={(e) => setStep(e.target.value)}
-              />
-              <button className="notebook-icon" aria-label="เพิ่มรายการย่อย" disabled={busy || !step.trim()}>
-                <Plus size={18} />
-              </button>
-            </form>
+      {edit ? (
+        <form
+          className="notebook-rename"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const title = edit.title.trim();
+            if (!busy && title && title !== edit.previousTitle &&
+                await load('rename', { id, title, previousTitle: edit.previousTitle })) {
+              setEdit(null);
+            }
+          }}
+        >
+          <input
+            autoFocus
+            aria-label="แก้ไขชื่อรายการ"
+            required
+            maxLength={160}
+            value={edit.title}
+            readOnly={busy}
+            onFocus={(e) => {
+              e.currentTarget.select();
+              e.currentTarget.form?.scrollIntoView?.({ block: 'nearest' });
+            }}
+            onChange={(e) => setEdit({ ...edit, title: e.target.value })}
+            onKeyDown={(e) => {
+              if (!busy && !e.nativeEvent.isComposing && e.key === 'Escape') setEdit(null);
+            }}
+          />
+          <button type="button" className="btn-secondary" disabled={busy} onClick={() => setEdit(null)}>
+            ยกเลิก
+          </button>
+          <button className="btn-primary" disabled={busy || !edit.title.trim() || edit.title.trim() === edit.previousTitle}>
+            บันทึกชื่อ
+          </button>
+        </form>
+      ) : (
+        <div className="notebook-actions">
+          <button
+            disabled={busy}
+            onClick={() => {
+              setSchedule(false);
+              setEdit({ title: row.title, previousTitle: row.title });
+            }}
+          >
+            <Pencil size={15} />
+            แก้ไขชื่อ
+          </button>
+          {!row.done && row.canSchedule && (
+            <button aria-expanded={schedule} onClick={() => setSchedule(!schedule)}>
+              <Bell size={15} />
+              ตั้งเวลาแจ้งเตือน
+            </button>
           )}
-          <div className="notebook-actions">
-            {row.canSchedule && (
-              <button aria-expanded={schedule} onClick={() => setSchedule(!schedule)}>
-                <Bell size={15} />
-                ตั้งเวลาแจ้งเตือน
+          {!row.done && onConvert && (
+            <button
+              disabled={busy}
+              onClick={() => onConvert(row.title, row.due.slice(0, 10), () => void load('done', { id }))}
+            >
+              <BriefcaseBusiness size={15} />
+              เปลี่ยนเป็นงาน
+            </button>
+          )}
+          {!row.done && move && (
+            <div className="ml-auto flex">
+              <button disabled={busy || first} aria-label="เลื่อนขึ้น" onClick={() => move(-1)}>
+                <ArrowUp size={16} />
               </button>
-            )}
-            {onConvert && (
+              <button disabled={busy || last} aria-label="เลื่อนลง" onClick={() => move(1)}>
+                <ArrowDown size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {!row.done && schedule && (
+        <form
+          className="space-y-2 pt-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!busy && (await load('schedule', { id, ...scheduleFields(e.currentTarget) }))) onClose();
+          }}
+        >
+          <Schedule channel={channel} row={row} />
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn-primary" disabled={busy}>
+              บันทึกเวลา
+            </button>
+            {!!row.repeatDays && (
               <button
+                type="button"
+                className="text-rose-700"
                 disabled={busy}
-                onClick={() => onConvert(row.title, row.due.slice(0, 10), () => void load('done', { id }))}
+                onClick={() => confirmAction({ row, op: 'done' })}
               >
-                <BriefcaseBusiness size={15} />
-                เปลี่ยนเป็นงาน
+                ปิดรายการและหยุดทำซ้ำ
               </button>
-            )}
-            {move && (
-              <div className="ml-auto flex">
-                <button disabled={busy || first} aria-label="เลื่อนขึ้น" onClick={() => move(-1)}>
-                  <ArrowUp size={16} />
-                </button>
-                <button disabled={busy || last} aria-label="เลื่อนลง" onClick={() => move(1)}>
-                  <ArrowDown size={16} />
-                </button>
-              </div>
             )}
           </div>
-          {schedule && (
-            <form
-              className="space-y-2 pt-2"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!busy && (await load('schedule', { id, ...scheduleFields(e.currentTarget) }))) onClose();
-              }}
-            >
-              <Schedule channel={channel} row={row} />
-              <div className="flex flex-wrap items-center gap-3">
-                <button className="btn-primary" disabled={busy}>
-                  บันทึกเวลา
-                </button>
-                {!!row.repeatDays && (
-                  <button
-                    type="button"
-                    className="text-rose-700"
-                    disabled={busy}
-                    onClick={() => confirmAction({ row, op: 'done' })}
-                  >
-                    ปิดรายการและหยุดทำซ้ำ
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
-        </>
+        </form>
       )}
     </div>
   );

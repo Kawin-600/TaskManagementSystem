@@ -60,7 +60,17 @@ it('persists private schedules, advances only the displayed occurrence and scope
     expect((await post('add', { title: 'Report', due, repeatDays: 3 })).status).toBe(400);
     expect((await post('add', { title: 'Report', due: '', repeatDays: 1 })).status).toBe(400);
     expect((await post('schedule', { due: '2099-02-29T08:00' })).status).toBe(400);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2020-12-28T17:01:00Z'));
+    try {
+      expect((await post('add', { title: 'Today', due: '' })).ok).toBe(true);
+      const today = records.insertOne.mock.calls[0][0];
+      expect(today).toMatchObject({ plannedDay: '2020-12-29', due: '', done: false });
+      expect(today).not.toHaveProperty('next');
+    } finally {
+      clock.mockRestore();
+    }
     expect((await post('add', { title: 'Report', due, repeatDays: 1, chat: '456' })).ok).toBe(true);
+    expect(records.insertOne.mock.calls[1][0]).not.toHaveProperty('plannedDay');
     expect(records.insertOne).toHaveBeenCalledWith(
       expect.objectContaining({
         owner: 'u',
@@ -88,6 +98,18 @@ it('persists private schedules, advances only the displayed occurrence and scope
       }),
     );
     expect(bot.invalidate).toHaveBeenCalledWith('telegram:123');
+
+    const rename = { previousTitle: 'Report', title: '  New name  ' };
+    expect((await post('rename', { ...rename, uid: 'v' })).status).toBe(401);
+    expect((await post('rename', { ...rename, title: '  ' })).status).toBe(400);
+    expect((await post('rename', { ...rename, title: 'a'.repeat(161) })).status).toBe(400);
+    records.findOneAndUpdate.mockResolvedValueOnce(null);
+    expect((await post('rename', rename)).status).toBe(409);
+    expect((await post('rename', rename)).ok).toBe(true);
+    expect(records.findOneAndUpdate).toHaveBeenLastCalledWith(
+      { _id: 'a', owner: 'u', work: { $exists: false }, cancelled: { $ne: true }, title: 'Report' },
+      { $set: { title: 'New name' } },
+    );
 
     expect((await post('stepAdd', { title: ' Proofread ' })).ok).toBe(true);
     expect(records.updateOne).toHaveBeenCalledWith(expect.objectContaining({ ...active, _id: 'a' }), {
