@@ -5,6 +5,7 @@ import { addDays, formatThaiDateFull, getThaiMonthYearString, parseDateStr, shif
 import './checklist-schedule.css';
 
 export type ScheduleValue = { due: string; repeatDays: number };
+export const bangkokNow = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16);
 const repeats = [[0, 'ไม่ทำซ้ำ'], [1, 'ทุกวัน'], [7, 'ทุกสัปดาห์']] as const;
 const digits = (value: number) => String(value).padStart(2, '0');
 
@@ -14,10 +15,11 @@ export function scheduleLabel({ due, repeatDays }: ScheduleValue) {
     (repeatDays && repeat ? ' · ' + repeat[1] : '');
 }
 
-function DayPicker({ today, day, onChange }: {
+function DayPicker({ today, day, onChange, onPickTime }: {
   today: string;
   day: string;
   onChange: (date: string) => void;
+  onPickTime: (time: string) => void;
 }) {
   const [month, setMonth] = useState(day.slice(0, 7));
   const [cursor, setCursor] = useState(day);
@@ -30,10 +32,15 @@ function DayPicker({ today, day, onChange }: {
     setCursor(date);
     setMonth(date.slice(0, 7));
   };
+  const selectToday = () => {
+    const now = bangkokNow();
+    select(now.slice(0, 10));
+    onPickTime(now.slice(11));
+  };
   return (
     <div className="check-date">
       <div className="check-options">
-        <button type="button" aria-pressed={day === today} onClick={() => select(today)}>
+        <button type="button" aria-pressed={day === today} onClick={selectToday}>
           <Sun size={16} />วันนี้
         </button>
         <button type="button" aria-pressed={day === tomorrow} onClick={() => select(tomorrow)}>
@@ -84,7 +91,6 @@ function DayPicker({ today, day, onChange }: {
 
 type Props = {
   initial: ScheduleValue;
-  today: string;
   channel?: string;
   editing?: boolean;
   busy: boolean;
@@ -93,10 +99,13 @@ type Props = {
   onStopRepeat?: () => void;
 };
 
-export function ChecklistSchedule({ initial, today, channel, editing, busy, onClose, onSave, onStopRepeat }: Props) {
+export function ChecklistSchedule({ initial, channel, editing, busy, onClose, onSave, onStopRepeat }: Props) {
+  const now = bangkokNow();
+  const today = now.slice(0, 10);
+  const initialTime = initial.due.slice(11, 16) || now.slice(11);
   const [day, setDay] = useState(initial.due.slice(0, 10) || today);
-  const [hour, setHour] = useState(initial.due.slice(11, 13));
-  const [minute, setMinute] = useState(initial.due.slice(14, 16));
+  const [hour, setHour] = useState(initialTime.slice(0, 2));
+  const [minute, setMinute] = useState(initialTime.slice(3));
   const [repeatDays, setRepeatDays] = useState(initial.repeatDays);
   const [failed, setFailed] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -142,7 +151,7 @@ export function ChecklistSchedule({ initial, today, channel, editing, busy, onCl
         if (valid) void save({ due: day + 'T' + time, repeatDays });
       }}>
         <div className="check-schedule-body">
-          <DayPicker today={today} day={day} onChange={setDay} />
+          <DayPicker today={today} day={day} onChange={setDay} onPickTime={pickTime} />
           <div className="check-settings">
             <div className="check-field-title"><Clock3 size={17} />เวลาไทย <small>24 ชั่วโมง</small></div>
             <div className="check-clock">

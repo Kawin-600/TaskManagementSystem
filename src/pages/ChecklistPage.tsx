@@ -21,23 +21,20 @@ import {
   Layers,
   ListChecks,
   ListTodo,
-  Pause,
   Pencil,
-  Play,
   Plus,
   RefreshCw,
   Repeat2,
   Search,
   Square,
   Sun,
-  Timer,
   Trash2,
   X,
 } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { canCreateTask } from '../domain/rbac';
 import { addDays, formatThaiDateFull, formatThaiDateShort } from '../domain/dates';
-import { ChecklistSchedule, scheduleLabel, type ScheduleValue } from './ChecklistSchedule';
+import { bangkokNow, ChecklistSchedule, scheduleLabel, type ScheduleValue } from './ChecklistSchedule';
 import './checklist.css';
 
 type Step = { id: string; title: string; done: boolean };
@@ -67,10 +64,7 @@ type Confirmation = {
   | { op: 'done' | 'advance' | 'delete' }
   | { op: 'stepRemove' | 'stepCheck'; step: Step }
 );
-type FocusItem = Pick<Row, 'id' | 'title'>;
-type FocusControls = { focus?: FocusItem | null; setFocus: (item: FocusItem | null) => void };
-type PersonalControls = Controls & FocusControls & { confirmAction: (action: Confirmation) => void };
-const bangkok = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16);
+type PersonalControls = Controls & { confirmAction: (action: Confirmation) => void };
 const labelDate = (date: string) => formatThaiDateShort(date.slice(0, 10));
 
 export function ChecklistPage({ onConvert }: { onConvert?: Convert } = {}) {
@@ -79,47 +73,8 @@ export function ChecklistPage({ onConvert }: { onConvert?: Convert } = {}) {
   return <Checklist key={currentUser.id} uid={currentUser.id} onConvert={canCreateTask(currentUser) ? onConvert : undefined} />;
 }
 
-function FocusTimer({ title, onStop }: { title: string; onStop: () => void }) {
-  const [started, setStarted] = useState<number | null>(Date.now);
-  const [elapsed, setElapsed] = useState(0);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (started === null) return;
-    const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [started]);
-  const seconds = Math.floor((elapsed + (started === null ? 0 : now - started)) / 1000);
-  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map(value => String(value).padStart(2, '0')).join(':');
-  const paused = started === null;
-  const toggle = () => {
-    const at = Date.now();
-    if (started === null) {
-      setNow(at);
-      setStarted(at);
-    } else {
-      setElapsed(elapsed + at - started);
-      setStarted(null);
-    }
-  };
-  return (
-    <div className="notebook-timer">
-      <Timer size={19} />
-      <strong>{title}</strong>
-      <span role="timer">{time}</span>
-      <button className="notebook-icon" onClick={toggle} aria-label={paused ? 'จับเวลาต่อ' : 'พักเวลา'}>
-        {paused ? <Play size={17} /> : <Pause size={17} />}
-      </button>
-      <button className="notebook-icon" onClick={onStop} aria-label="หยุดจับเวลา" title="หยุดและล้างเวลา">
-        <Square size={15} fill="currentColor" />
-      </button>
-    </div>
-  );
-}
-
 function Checklist({ uid, onConvert }: { uid: string; onConvert?: Convert }) {
   const [source, setSource] = useState('ส่วนตัว');
-  const [focus, setFocus] = useState<FocusItem | null>(null);
   return (
     <div className="notebook">
       <div className="notebook-top">
@@ -138,22 +93,19 @@ function Checklist({ uid, onConvert }: { uid: string; onConvert?: Convert }) {
           ))}
         </div>
       </div>
-      {focus && <FocusTimer key={focus.id} title={focus.title} onStop={() => setFocus(null)} />}
       {(source === 'รวม' ? [false, true] : [source === 'งาน']).map((work) => (
         <ChecklistPanel
           key={String(work)}
           uid={uid}
           work={work}
           onConvert={onConvert}
-          focus={focus}
-          setFocus={setFocus}
         />
       ))}
     </div>
   );
 }
 
-function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls & {
+function ChecklistPanel({ uid, work, onConvert }: {
   uid: string; work: boolean; onConvert?: Convert;
 }) {
   const [data, setData] = useState<Data>();
@@ -163,7 +115,7 @@ function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState(false);
   const [period, setPeriod] = useState('ทั้งหมด');
-  const [now, setNow] = useState(bangkok);
+  const [now, setNow] = useState(bangkokNow);
   const seq = useRef(0);
   const load: Load = useCallback(
     async (op = work ? 'work' : 'general', fields = {}) => {
@@ -182,7 +134,7 @@ function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls
         const result: Data = await res.json();
         if (n !== seq.current) return false;
         setData(result);
-        setNow(bangkok());
+        setNow(bangkokNow());
         if (op === 'add') {
           setPeriod('ทั้งหมด');
           setQuery('');
@@ -199,18 +151,12 @@ function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls
   );
   useEffect(() => {
     void load();
-    const timer = setInterval(() => setNow(bangkok()), 60000);
+    const timer = setInterval(() => setNow(bangkokNow()), 60000);
     return () => {
       clearInterval(timer);
       seq.current++;
     };
   }, [load]);
-  useEffect(() => {
-    if (work || !data || !focus) return;
-    const current = data.items.find(row => row.id === focus.id && !row.done);
-    if (!current) setFocus(null);
-    else if (current.title !== focus.title) setFocus({ id: current.id, title: current.title });
-  }, [work, data, focus, setFocus]);
   useEffect(() => {
     const refresh = () => {
       if (!busy && !pending && !document.hidden) void load();
@@ -284,7 +230,7 @@ function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls
           items={items}
           today={today}
           filtered={!!query.trim()}
-          controls={{ load, busy, channel: data?.channel, onConvert, confirmAction, focus, setFocus }}
+          controls={{ load, busy, channel: data?.channel, onConvert, confirmAction }}
         />
       ),
     );
@@ -418,11 +364,7 @@ function ChecklistPanel({ uid, work, onConvert, focus, setFocus }: FocusControls
           action={pending}
           busy={busy}
           error={error}
-          load={async (op, fields) => {
-            const saved = await load(op, fields);
-            if (saved && op === 'advance' && focus?.id === pending.row.id) setFocus(null);
-            return saved;
-          }}
+          load={load}
           close={() => {
             setPending(null);
             setError('');
@@ -564,7 +506,6 @@ function NewItem({ load, busy, channel }: Controls) {
       {schedule && (
         <ChecklistSchedule
           initial={reminder}
-          today={bangkok().slice(0, 10)}
           channel={channel}
           busy={busy}
           onClose={() => setSchedule(false)}
@@ -675,7 +616,6 @@ function PersonalGroup({
             key={row.id}
             data-drop-id={index}
             data-expanded={open}
-            data-focused={controls.focus?.id === row.id}
             data-dragging={drag.active === String(index)}
             data-drop={marked ? (Number(drag.active) > index ? 'above' : 'below') : undefined}
           >
@@ -750,22 +690,11 @@ function PersonalGroup({
                     </span>
                   </time>
                 )}
-                {controls.focus?.id === row.id && <Timer size={17} className="shrink-0" />}
                 <ChevronDown
                   size={17}
                   className={'shrink-0 text-slate-500 transition-transform ' + (open ? 'rotate-180' : '')}
                 />
               </button>
-              {!finished && !controls.focus && (
-                <button
-                  className="notebook-icon notebook-play"
-                  title="จับเวลาเฉพาะในหน้านี้"
-                  aria-label={'จับเวลา ' + row.title}
-                  onClick={() => controls.setFocus({ id: row.id, title: row.title })}
-                >
-                  <Play size={16} />
-                </button>
-              )}
               <button
                 className="notebook-icon notebook-delete"
                 disabled={busy}
@@ -934,7 +863,6 @@ function ItemDetails({
         <ChecklistSchedule
           editing
           initial={{ due: row.due, repeatDays: row.repeatDays ?? 0 }}
-          today={bangkok().slice(0, 10)}
           channel={channel}
           busy={busy}
           onClose={() => setSchedule(false)}

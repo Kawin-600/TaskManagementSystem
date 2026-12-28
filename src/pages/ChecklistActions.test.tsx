@@ -9,6 +9,7 @@ const user = vi.hoisted(() => ({ id: 'u', role: 'admin' }));
 vi.mock('../state/AuthContext', () => ({ useAuth: () => ({ currentUser: user }) }));
 afterEach(() => {
   user.role = 'admin';
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -38,6 +39,30 @@ function setup() {
   return { requests, onConvert, client: userEvent.setup() };
 }
 
+it('defaults to Bangkok time on open and reads the clock again each time Today is pressed', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-31T16:58:42Z'));
+  const { client, requests } = setup();
+  await client.click(await screen.findByLabelText('ตั้งเวลาแจ้งเตือน'));
+  const dialog = within(screen.getByRole('dialog'));
+  const hour = dialog.getByLabelText('ชั่วโมง');
+  const minute = dialog.getByLabelText('นาที');
+  expect(hour).toHaveValue('23');
+  expect(minute).toHaveValue('58');
+  await client.click(dialog.getByText('12:00'));
+  now.mockReturnValue(Date.parse('2026-12-31T17:03:25Z'));
+  await client.click(dialog.getByText('วันนี้'));
+  expect(dialog.queryByLabelText('วัน เดือน ปี')).toBeNull();
+  expect(dialog.getByLabelText('1 มกราคม 2570')).toHaveAttribute('aria-pressed', 'true');
+  expect(hour).toHaveValue('00');
+  expect(minute).toHaveValue('03');
+  now.mockReturnValue(Date.parse('2026-12-31T17:04:10Z'));
+  await client.click(dialog.getByText('วันนี้'));
+  expect(minute).toHaveValue('04');
+  await client.click(dialog.getByText('ใช้วันเวลา'));
+  await client.type(screen.getByLabelText('ชื่อกิจกรรม'), 'เตือน{Enter}');
+  expect(requests).toContainEqual({ uid: 'u', op: 'add', title: 'เตือน', due: '2027-01-01T00:04', repeatDays: 0 });
+});
+
 it('adds a weekly reminder with Enter and offers a keyboard alternative to dragging', async () => {
   const { client, requests } = setup();
   await client.click(await screen.findByLabelText('ตั้งเวลาแจ้งเตือน'));
@@ -60,6 +85,17 @@ it('adds a weekly reminder with Enter and offers a keyboard alternative to dragg
   screen.getByLabelText('จัดลำดับ รายงาน').focus();
   await client.keyboard('{ArrowDown}');
   expect(requests).toContainEqual({ uid: 'u', op: 'reorder', ids: ['1', '0'] });
+});
+
+it('changes the date from the calendar without a date text field or a change to the saved time', async () => {
+  const { client, requests } = setup();
+  await client.click(await screen.findByText('รายงาน'));
+  await client.click(screen.getByText('ตั้งเวลาแจ้งเตือน'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.queryByLabelText('วัน เดือน ปี')).toBeNull();
+  await client.click(dialog.getByLabelText('29 มกราคม 2642'));
+  await client.click(dialog.getByText('บันทึกเวลา'));
+  expect(requests).toContainEqual({ uid: 'u', op: 'schedule', id: '0', due: '2099-01-29T08:00', repeatDays: 0 });
 });
 
 it('keeps the original reminder until a different month and time are saved', async () => {
@@ -104,11 +140,9 @@ it('omits step creation and closes the checklist item only when task creation su
   await waitFor(() => expect(requests).toContainEqual({ uid: 'u', op: 'done', id: '0' }));
 });
 
-it('cancels edits, rejects blank names and renames the active timer without restarting it', async () => {
+it('cancels edits, rejects blank names and saves a renamed item', async () => {
   const { client, requests } = setup();
-  await client.click(await screen.findByLabelText('จับเวลา รายงาน'));
-  await client.click(screen.getByLabelText('พักเวลา'));
-  await client.click(screen.getByText('รายงาน', { selector: 'button span' }));
+  await client.click(await screen.findByText('รายงาน', { selector: 'button span' }));
   await client.click(screen.getByRole('button', { name: 'แก้ไขชื่อ' }));
   const input = screen.getByLabelText('แก้ไขชื่อรายการ');
   expect(input).toHaveValue('รายงาน');
@@ -121,8 +155,6 @@ it('cancels edits, rejects blank names and renames the active timer without rest
   await client.keyboard(' รายงานใหม่ {Enter}');
   expect(requests).toContainEqual({ uid: 'u', op: 'rename', id: '0', previousTitle: 'รายงาน', title: 'รายงานใหม่' });
   expect(screen.getByLabelText('ทำเสร็จ รายงานใหม่')).toBeVisible();
-  expect(screen.getByRole('timer').parentElement).toHaveTextContent('รายงานใหม่');
-  expect(screen.getByLabelText('จับเวลาต่อ')).toBeVisible();
 });
 
 it('hides conversion for staff', async () => {
@@ -132,18 +164,15 @@ it('hides conversion for staff', async () => {
   expect(screen.queryByText('เปลี่ยนเป็นงาน')).toBeNull();
 });
 
-it('focuses quick add and keeps the local timer running across checklist views', async () => {
+it('focuses quick add and shows reminders without a stopwatch', async () => {
   const { client, requests } = setup();
   const input = await screen.findByLabelText('ชื่อกิจกรรม');
   await client.keyboard('{Shift>}[KeyA]{/Shift}');
   expect(input).toHaveFocus();
-  await client.click(screen.getByLabelText('จับเวลา รายงาน'));
-  await client.click(screen.getByLabelText('พักเวลา'));
+  await screen.findByText('รายงาน');
+  expect(screen.queryByRole('button', { name: /จับเวลา/ })).toBeNull();
+  expect(screen.getByLabelText('ตั้งเวลาแจ้งเตือน')).toBeVisible();
   await client.click(screen.getByRole('button', { name: 'งาน' }));
-  expect(screen.getByRole('timer')).toBeVisible();
-  expect(screen.queryByLabelText('จับเวลา ประชุม')).toBeNull();
-  await client.click(screen.getByLabelText('จับเวลาต่อ'));
-  await client.click(screen.getByLabelText('หยุดจับเวลา'));
   expect(screen.queryByRole('timer')).toBeNull();
   expect(requests.every(r => r.op === 'general' || r.op === 'work')).toBe(true);
 });
