@@ -1,6 +1,7 @@
 import { pointerDrag } from '../test/pointerDrag';
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { addDays } from '../domain/dates';
 import userEvent from '@testing-library/user-event';
 import { ChecklistPage } from './ChecklistPage';
 
@@ -40,19 +41,55 @@ function setup() {
 it('adds a weekly reminder with Enter and offers a keyboard alternative to dragging', async () => {
   const { client, requests } = setup();
   await client.click(await screen.findByLabelText('ตั้งเวลาแจ้งเตือน'));
-  fireEvent.change(screen.getByLabelText('วันและเวลาไทย'), { target: { value: '2099-01-28T08:00' } });
-  await client.selectOptions(screen.getByLabelText('ทำซ้ำ'), '7');
+  const dialog = within(screen.getByRole('dialog'));
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+  await client.click(dialog.getByText('พรุ่งนี้'));
+  await client.type(dialog.getByLabelText('ชั่วโมง'), '08');
+  await client.keyboard('00');
+  await client.click(dialog.getByText('ทุกสัปดาห์'));
+  await client.click(dialog.getByText('ใช้วันเวลา'));
+  expect(screen.getByText(/08:00 น. · ทุกสัปดาห์/)).toBeTruthy();
   await client.type(screen.getByLabelText('ชื่อกิจกรรม'), 'บันทึก{Enter}');
   expect(requests).toContainEqual({
     uid: 'u',
     op: 'add',
     title: 'บันทึก',
-    due: '2099-01-28T08:00',
+    due: addDays(today, 1) + 'T08:00',
     repeatDays: 7,
   });
   screen.getByLabelText('จัดลำดับ รายงาน').focus();
   await client.keyboard('{ArrowDown}');
   expect(requests).toContainEqual({ uid: 'u', op: 'reorder', ids: ['1', '0'] });
+});
+
+it('keeps the original reminder until a different month and time are saved', async () => {
+  const { client, requests } = setup();
+  await client.click(await screen.findByText('รายงาน'));
+  await client.click(screen.getByText('ตั้งเวลาแจ้งเตือน'));
+  await client.click(screen.getByText('12:00'));
+  await client.keyboard('{Escape}');
+  expect(requests.some(r => r.op === 'schedule')).toBe(false);
+  await client.click(screen.getByText('ตั้งเวลาแจ้งเตือน'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByDisplayValue('08')).toBeTruthy();
+  await client.click(dialog.getByLabelText('เดือนถัดไป'));
+  await client.click(dialog.getByLabelText('1 กุมภาพันธ์ 2642'));
+  await client.click(dialog.getByText('15:00'));
+  await client.click(dialog.getByText('ทุกวัน'));
+  await client.click(dialog.getByText('บันทึกเวลา'));
+  expect(requests).toContainEqual({ uid: 'u', op: 'schedule', id: '0', due: '2099-02-01T15:00', repeatDays: 1 });
+});
+
+it('blocks out-of-range times and clears a reminder only on explicit request', async () => {
+  const { client, requests } = setup();
+  await client.click(await screen.findByText('รายงาน'));
+  await client.click(screen.getByText('ตั้งเวลาแจ้งเตือน'));
+  const dialog = within(screen.getByRole('dialog'));
+  await client.type(dialog.getByLabelText('นาที'), '61');
+  await client.click(dialog.getByText('บันทึกเวลา'));
+  expect(requests.some(r => r.op === 'schedule')).toBe(false);
+  await client.click(dialog.getByText('ล้างวันเวลา'));
+  expect(requests).toContainEqual({ uid: 'u', op: 'schedule', id: '0', due: '', repeatDays: 0 });
 });
 
 it('omits step creation and closes the checklist item only when task creation succeeds', async () => {

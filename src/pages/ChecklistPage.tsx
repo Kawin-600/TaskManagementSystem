@@ -37,6 +37,7 @@ import {
 import { useAuth } from '../state/AuthContext';
 import { canCreateTask } from '../domain/rbac';
 import { addDays, formatThaiDateFull, formatThaiDateShort } from '../domain/dates';
+import { ChecklistSchedule, scheduleLabel, type ScheduleValue } from './ChecklistSchedule';
 import './checklist.css';
 
 type Step = { id: string; title: string; done: boolean };
@@ -489,47 +490,12 @@ function ChecklistConfirmation({ action, busy, error, load, close }: {
   );
 }
 
-function Schedule({ channel, row }: { channel?: string; row?: Row }) {
-  const [repeat, setRepeat] = useState(row?.repeatDays ?? 0);
-  return (
-    <div className="notebook-schedule">
-      <input
-        type="datetime-local"
-        aria-label="วันและเวลาไทย"
-        name="due"
-        required={!!repeat}
-        className="max-w-full min-w-0 border p-2"
-        defaultValue={row?.due.includes('T') ? row.due : ''}
-      />
-      <select
-        name="repeatDays"
-        aria-label="ทำซ้ำ"
-        className="border p-2"
-        value={repeat}
-        onChange={(e) => setRepeat(Number(e.target.value))}
-      >
-        <option value={0}>ไม่ทำซ้ำ</option>
-        <option value={1}>ทุกวัน</option>
-        <option value={7}>ทุกสัปดาห์</option>
-      </select>
-      <p className="basis-full text-[13px] text-slate-500">
-        เวลาไทย ·{' '}
-        {channel
-          ? 'เตือนส่วนตัวทาง ' + (channel === 'line' ? 'LINE' : 'Telegram')
-          : 'ยังไม่มีช่องทางแจ้งเตือน บันทึกไว้ดูในเว็บได้'}
-      </p>
-    </div>
-  );
-}
-
-function scheduleFields(form: HTMLFormElement) {
-  const fields = new FormData(form);
-  return { due: fields.get('due') || '', repeatDays: Number(fields.get('repeatDays')) };
-}
+const emptySchedule: ScheduleValue = { due: '', repeatDays: 0 };
 
 function NewItem({ load, busy, channel }: Controls) {
   const [title, setTitle] = useState('');
   const [schedule, setSchedule] = useState(false);
+  const [reminder, setReminder] = useState(emptySchedule);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const quickAdd = (event: KeyboardEvent) => {
@@ -544,54 +510,71 @@ function NewItem({ load, busy, channel }: Controls) {
     return () => window.removeEventListener('keydown', quickAdd);
   }, []);
   return (
-    <form
-      className="notebook-new"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (title.trim() && !busy && (await load('add', { title, ...scheduleFields(e.currentTarget) }))) {
-          setTitle('');
-          setSchedule(false);
-          input.current?.focus();
-        }
-      }}
-    >
-      <div className="notebook-entry">
-        <Plus size={19} aria-hidden="true" />
-        <input
-          ref={input}
-          aria-keyshortcuts="Shift+A"
-          aria-label="ชื่อกิจกรรม"
-          maxLength={160}
-          required
-          readOnly={busy}
-          placeholder="เพิ่มกิจกรรมวันนี้…"
-          className="min-w-0 flex-1 p-2"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        {!title && <kbd>Shift + A</kbd>}
-        <button
-          type="button"
-          className="notebook-icon"
-          disabled={busy}
-          aria-label="ตั้งเวลาแจ้งเตือน"
-          title="ตั้งเวลาแจ้งเตือน"
-          aria-expanded={schedule}
-          onClick={() => setSchedule(!schedule)}
-        >
-          <Bell size={17} />
-          <span>ตั้งเตือน</span>
-        </button>
-        <button disabled={!title.trim() || busy} className="btn-primary">
-          เพิ่ม
-        </button>
-      </div>
-      {schedule && (
-        <div className="mt-3">
-          <Schedule channel={channel} />
+    <>
+      <form
+        className="notebook-new"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (title.trim() && !busy && (await load('add', { title, ...reminder }))) {
+            setTitle('');
+            setReminder(emptySchedule);
+            input.current?.focus();
+          }
+        }}
+      >
+        <div className="notebook-entry">
+          <Plus size={19} aria-hidden="true" />
+          <input
+            ref={input}
+            aria-keyshortcuts="Shift+A"
+            aria-label="ชื่อกิจกรรม"
+            maxLength={160}
+            required
+            readOnly={busy}
+            placeholder={reminder.due ? "เพิ่มกิจกรรม…" : "เพิ่มกิจกรรมวันนี้…"}
+            className="min-w-0 flex-1 p-2"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          {!title && <kbd>Shift + A</kbd>}
+          <button
+            type="button"
+            className="notebook-icon"
+            disabled={busy}
+            aria-label="ตั้งเวลาแจ้งเตือน"
+            title="ตั้งเวลาแจ้งเตือน"
+            aria-haspopup="dialog"
+            aria-expanded={schedule}
+            onClick={() => setSchedule(!schedule)}
+          >
+            <CalendarClock size={17} />
+            <span>วันและเวลา</span>
+          </button>
+          <button disabled={!title.trim() || busy} className="btn-primary">
+            เพิ่ม
+          </button>
         </div>
+        {reminder.due && (
+          <button type="button" className="notebook-reminder" disabled={busy}
+            aria-haspopup="dialog" onClick={() => setSchedule(true)}>
+            <Bell size={15} />{scheduleLabel(reminder)}<Pencil size={14} />
+          </button>
+        )}
+      </form>
+      {schedule && (
+        <ChecklistSchedule
+          initial={reminder}
+          today={bangkok().slice(0, 10)}
+          channel={channel}
+          busy={busy}
+          onClose={() => setSchedule(false)}
+          onSave={async value => {
+            setReminder(value);
+            return true;
+          }}
+        />
       )}
-    </form>
+    </>
   );
 }
 
@@ -921,7 +904,7 @@ function ItemDetails({
             แก้ไขชื่อ
           </button>
           {!row.done && row.canSchedule && (
-            <button aria-expanded={schedule} onClick={() => setSchedule(!schedule)}>
+            <button aria-haspopup="dialog" aria-expanded={schedule} onClick={() => setSchedule(true)}>
               <Bell size={15} />
               ตั้งเวลาแจ้งเตือน
             </button>
@@ -947,31 +930,24 @@ function ItemDetails({
           )}
         </div>
       )}
-      {!row.done && schedule && (
-        <form
-          className="space-y-2 pt-2"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!busy && (await load('schedule', { id, ...scheduleFields(e.currentTarget) }))) onClose();
+      {!row.done && row.canSchedule && schedule && (
+        <ChecklistSchedule
+          editing
+          initial={{ due: row.due, repeatDays: row.repeatDays ?? 0 }}
+          today={bangkok().slice(0, 10)}
+          channel={channel}
+          busy={busy}
+          onClose={() => setSchedule(false)}
+          onSave={async value => {
+            const saved = await load('schedule', { id, ...value });
+            if (saved) onClose();
+            return saved;
           }}
-        >
-          <Schedule channel={channel} row={row} />
-          <div className="flex flex-wrap items-center gap-3">
-            <button className="btn-primary" disabled={busy}>
-              บันทึกเวลา
-            </button>
-            {!!row.repeatDays && (
-              <button
-                type="button"
-                className="text-rose-700"
-                disabled={busy}
-                onClick={() => confirmAction({ row, op: 'done' })}
-              >
-                ปิดรายการและหยุดทำซ้ำ
-              </button>
-            )}
-          </div>
-        </form>
+          onStopRepeat={row.repeatDays ? () => {
+            setSchedule(false);
+            confirmAction({ row, op: 'done' });
+          } : undefined}
+        />
       )}
     </div>
   );
