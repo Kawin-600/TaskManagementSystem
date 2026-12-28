@@ -16,6 +16,11 @@ it('adds and closes a general item and shows sheet work read-only',async()=>{
     await user.type(await screen.findByLabelText('ชื่อกิจกรรม'),'ซื้อกาแฟ');
     await user.click(screen.getByText('เพิ่ม'));
     await user.click(await screen.findByLabelText('ทำเสร็จ ซื้อกาแฟ'));
+    await user.click(screen.getByRole('button',{name:'ยกเลิก'}));
+    expect(screen.getByLabelText('ทำเสร็จ ซื้อกาแฟ')).toBeVisible();
+    expect(fetchMock.mock.calls.some(([,init])=>JSON.parse(String(init.body)).op==='done')).toBe(false);
+    await user.click(screen.getByLabelText('ทำเสร็จ ซื้อกาแฟ'));
+    await user.click(screen.getByRole('button',{name:'ยืนยัน'}));
     expect(await screen.findByText('เสร็จแล้ว 1')).toBeVisible();
     await user.click(screen.getByRole('button',{name:'งาน'}));
     expect(await screen.findByText('ส่งรายงาน')).toBeVisible();
@@ -24,6 +29,7 @@ it('adds and closes a general item and shows sheet work read-only',async()=>{
     expect(screen.getByText(/เตือนส่วนตัว.*07:00/)).toBeVisible();
     expect(screen.getByText('แถว 15')).toBeVisible();
     expect(screen.queryByLabelText(/ทำเสร็จ/)).toBeNull();
+    expect(screen.queryByLabelText(/ลบรายการ/)).toBeNull();
     expect(screen.queryByText('เพิ่ม')).toBeNull();
   }finally{vi.unstubAllGlobals();}
 });

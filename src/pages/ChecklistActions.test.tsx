@@ -69,8 +69,98 @@ it('hides conversion for staff', async () => {
   expect(screen.queryByText('เปลี่ยนเป็นงาน')).toBeNull();
 });
 
+it('focuses quick add and keeps the local timer running across checklist views', async () => {
+  const { client, requests } = setup();
+  const input = await screen.findByLabelText('ชื่อกิจกรรม');
+  await client.keyboard('{Shift>}[KeyA]{/Shift}');
+  expect(input).toHaveFocus();
+  await client.click(screen.getByLabelText('จับเวลา รายงาน'));
+  await client.click(screen.getByLabelText('พักเวลา'));
+  await client.click(screen.getByRole('button', { name: 'งาน' }));
+  expect(screen.getByRole('timer')).toBeVisible();
+  expect(screen.queryByLabelText('จับเวลา ประชุม')).toBeNull();
+  await client.click(screen.getByLabelText('จับเวลาต่อ'));
+  await client.click(screen.getByLabelText('หยุดจับเวลา'));
+  expect(screen.queryByRole('timer')).toBeNull();
+  expect(requests.every(r => r.op === 'general' || r.op === 'work')).toBe(true);
+});
+
+it('does not delete on Escape and sends only the confirmed item once', async () => {
+  const { client, requests } = setup();
+  const remove = await screen.findByLabelText('ลบรายการ รายงาน');
+  await client.click(remove);
+  expect(screen.getByRole('dialog', { name: 'ยืนยันการลบรายการ' })).toHaveTextContent('รายงาน');
+  await client.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(requests.some(r => r.op === 'delete')).toBe(false);
+  await client.click(remove);
+  await client.click(screen.getByRole('button', { name: 'ยืนยันการลบ' }));
+  expect(requests.filter(r => r.op === 'delete')).toEqual([
+    { uid: 'u', op: 'delete', id: '0', due: '2099-01-28T08:00', done: false, title: 'รายงาน' },
+  ]);
+});
+
+it('keeps the item and shows a conflict when the server rejects deletion', async () => {
+  const { client } = setup();
+  await client.click(await screen.findByLabelText('ลบรายการ ประชุม'));
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 409 }));
+  await client.click(screen.getByRole('button', { name: 'ยืนยันการลบ' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('รายการเปลี่ยนไปแล้ว');
+  await client.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+  expect(screen.getByLabelText('ลบรายการ ประชุม')).toBeVisible();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('confirms advancing a recurring item and removing a step without closing the parent', async () => {
+  const client = userEvent.setup();
+  const requests: Record<string, unknown>[] = [];
+  const row = { id: 'r', title: 'ตรวจงาน', due: '2099-01-28T08:00', canSchedule: true, repeatDays: 7,
+    done: false, steps: [{ id: 's', title: 'อ่านบันทึก', done: false }] };
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return { ok: true, json: async () => ({ items: [row] }) };
+  }));
+  render(<ChecklistPage />);
+  await client.click(await screen.findByLabelText('ทำเสร็จ ตรวจงาน'));
+  expect(screen.getByRole('dialog')).toHaveTextContent('รอบถัดไป');
+  expect(requests.some(r => r.op === 'advance')).toBe(false);
+  await client.click(screen.getByRole('button', { name: 'ยืนยัน' }));
+  expect(requests).toContainEqual({ uid: 'u', op: 'advance', id: 'r', due: row.due, repeatDays: 7 });
+  await client.click(screen.getByText('ตรวจงาน'));
+  await client.click(screen.getByLabelText('อ่านบันทึก'));
+  await client.click(screen.getByRole('button', { name: 'ยกเลิก' }));
+  expect(requests.some(r => r.op === 'stepCheck')).toBe(false);
+  await client.click(screen.getByLabelText('ลบรายการย่อย อ่านบันทึก'));
+  expect(requests.some(r => r.op === 'stepRemove')).toBe(false);
+  await client.click(screen.getByRole('button', { name: 'ยืนยันการลบ' }));
+  expect(requests).toContainEqual({ uid: 'u', op: 'stepRemove', id: 'r', stepId: 's' });
+  expect(requests.some(r => r.op === 'done' || r.op === 'delete')).toBe(false);
+});
+
 it('saves a touch reorder from the grip within a checklist group', async () => {
   const { requests } = setup();
   pointerDrag(await screen.findByLabelText('จัดลำดับ รายงาน'), screen.getByLabelText('จัดลำดับ ประชุม'), 60, 'touch');
   await waitFor(() => expect(requests).toContainEqual({ uid: 'u', op: 'reorder', ids: ['1', '0'] }));
+});
+
+it('counts search matches by period and opens an item found through a step', async () => {
+  const client = userEvent.setup();
+  const items = [
+    { id: 'a', title: 'รายงาน', due: '2020-01-01', done: false,
+      steps: [{ id: 's', title: 'ตรวจยอด', done: false }] },
+    { id: 'b', title: 'ประชุม', due: '', done: true },
+  ];
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ items }) })));
+  render(<ChecklistPage />);
+  await client.click(await screen.findByRole('button', { name: 'ค้นหา' }));
+  expect(screen.getByRole('status')).toHaveTextContent('เสร็จแล้ว 1 จาก 2 รายการ');
+  await client.type(screen.getByLabelText('ค้นหารายการ'), 'ตรวจยอด');
+  expect(screen.getByRole('button', { name: 'ทั้งหมด' })).toHaveTextContent('ทั้งหมด1');
+  await client.click(screen.getByRole('button', { name: 'เลยกำหนด' }));
+  await client.click(screen.getByText('รายงาน'));
+  expect(screen.getByLabelText('ลบรายการย่อย ตรวจยอด')).toBeVisible();
+  await client.click(screen.getByRole('button', { name: 'พรุ่งนี้' }));
+  await client.click(screen.getByRole('button', { name: 'ล้างตัวกรอง' }));
+  expect(screen.getByRole('button', { name: 'ทั้งหมด' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('status')).toHaveTextContent('เสร็จแล้ว 1 จาก 2 รายการ');
 });

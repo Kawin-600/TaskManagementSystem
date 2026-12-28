@@ -1,28 +1,42 @@
 import { useDropZone } from '../components/workspace/useDragPreview';
+import { Modal } from '../components/ui/Modal';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Bell,
   BriefcaseBusiness,
+  CalendarCheck,
+  CalendarClock,
+  CalendarDays,
+  CalendarRange,
   CheckCircle2,
   ChevronDown,
-  Circle,
+  CircleAlert,
+  ClipboardCheck,
   Clock3,
+  FolderOpen,
   GripVertical,
   House,
+  Layers,
+  ListChecks,
   ListPlus,
+  ListTodo,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   Repeat2,
   Search,
   Square,
-  SquareCheck,
+  Sun,
+  Timer,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { canCreateTask } from '../domain/rbac';
-import { addDays, formatThaiDateShort } from '../domain/dates';
+import { addDays, formatThaiDateFull, formatThaiDateShort } from '../domain/dates';
 import './checklist.css';
 
 type Step = { id: string; title: string; done: boolean };
@@ -46,16 +60,69 @@ type Data = { items: Row[]; notice?: string; channel?: string };
 type Convert = (title: string, due: string, onCreated: () => void) => void;
 type Load = (op?: string, fields?: Record<string, unknown>) => Promise<boolean>;
 type Controls = { load: Load; busy: boolean; channel?: string; onConvert?: Convert };
+type Confirmation = {
+  row: Row;
+} & (
+  | { op: 'done' | 'advance' | 'delete' }
+  | { op: 'stepRemove' | 'stepCheck'; step: Step }
+);
+type FocusItem = Pick<Row, 'id' | 'title'>;
+type FocusControls = { focusId?: string; setFocus: (item: FocusItem | null) => void };
+type PersonalControls = Controls & FocusControls & { confirmAction: (action: Confirmation) => void };
 const bangkok = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 16);
 const labelDate = (date: string) => formatThaiDateShort(date.slice(0, 10));
 
 export function ChecklistPage({ onConvert }: { onConvert?: Convert } = {}) {
   const { currentUser } = useAuth();
-  const [source, setSource] = useState('ส่วนตัว');
+  if (!currentUser) return null;
+  return <Checklist key={currentUser.id} uid={currentUser.id} onConvert={canCreateTask(currentUser) ? onConvert : undefined} />;
+}
+
+function FocusTimer({ title, onStop }: { title: string; onStop: () => void }) {
+  const [started, setStarted] = useState<number | null>(Date.now);
+  const [elapsed, setElapsed] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (started === null) return;
+    const interval = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [started]);
+  const seconds = Math.floor((elapsed + (started === null ? 0 : now - started)) / 1000);
+  const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(value => String(value).padStart(2, '0')).join(':');
+  const paused = started === null;
+  const toggle = () => {
+    const at = Date.now();
+    if (started === null) {
+      setNow(at);
+      setStarted(at);
+    } else {
+      setElapsed(elapsed + at - started);
+      setStarted(null);
+    }
+  };
   return (
-    <div className="notebook mx-auto max-w-4xl space-y-4 pb-16">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="sr-only">เช็กลิสต์</h1>
+    <div className="notebook-timer">
+      <Timer size={19} />
+      <strong>{title}</strong>
+      <span role="timer">{time}</span>
+      <button className="notebook-icon" onClick={toggle} aria-label={paused ? 'จับเวลาต่อ' : 'พักเวลา'}>
+        {paused ? <Play size={17} /> : <Pause size={17} />}
+      </button>
+      <button className="notebook-icon" onClick={onStop} aria-label="หยุดจับเวลา" title="หยุดและล้างเวลา">
+        <Square size={15} fill="currentColor" />
+      </button>
+    </div>
+  );
+}
+
+function Checklist({ uid, onConvert }: { uid: string; onConvert?: Convert }) {
+  const [source, setSource] = useState('ส่วนตัว');
+  const [focus, setFocus] = useState<FocusItem | null>(null);
+  return (
+    <div className="notebook">
+      <div className="notebook-top">
+        <h1 className="page-title">เช็กลิสต์ของฉัน</h1>
         <div className="view-tabs" role="group" aria-label="แหล่งรายการ">
           {['ส่วนตัว', 'งาน', 'รวม'].map((name, i) => (
             <button
@@ -64,29 +131,34 @@ export function ChecklistPage({ onConvert }: { onConvert?: Convert } = {}) {
               onClick={() => setSource(name)}
               className={'view-tab ' + (source === name ? 'view-tab-active' : 'view-tab-idle')}
             >
-              {i === 0 ? <House size={16} /> : i === 1 ? <BriefcaseBusiness size={16} /> : null}
+              {i === 0 ? <House size={16} /> : i === 1 ? <BriefcaseBusiness size={16} /> : <Layers size={16} />}
               {name}
             </button>
           ))}
         </div>
       </div>
-      {currentUser &&
-        (source === 'รวม' ? [false, true] : [source === 'งาน']).map((work) => (
-          <ChecklistPanel
-            key={currentUser.id + String(work)}
-            uid={currentUser.id}
-            work={work}
-            onConvert={canCreateTask(currentUser) ? onConvert : undefined}
-          />
-        ))}
+      {focus && <FocusTimer key={focus.id} title={focus.title} onStop={() => setFocus(null)} />}
+      {(source === 'รวม' ? [false, true] : [source === 'งาน']).map((work) => (
+        <ChecklistPanel
+          key={String(work)}
+          uid={uid}
+          work={work}
+          onConvert={onConvert}
+          focusId={focus?.id}
+          setFocus={setFocus}
+        />
+      ))}
     </div>
   );
 }
 
-function ChecklistPanel({ uid, work, onConvert }: { uid: string; work: boolean; onConvert?: Convert }) {
+function ChecklistPanel({ uid, work, onConvert, focusId, setFocus }: FocusControls & {
+  uid: string; work: boolean; onConvert?: Convert;
+}) {
   const [data, setData] = useState<Data>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Confirmation | null>(null);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState(false);
   const [period, setPeriod] = useState('ทั้งหมด');
@@ -133,12 +205,17 @@ function ChecklistPanel({ uid, work, onConvert }: { uid: string; work: boolean; 
     };
   }, [load]);
   useEffect(() => {
+    if (!work && data && focusId && !data.items.some(row => row.id === focusId && !row.done)) {
+      setFocus(null);
+    }
+  }, [work, data, focusId, setFocus]);
+  useEffect(() => {
     const refresh = () => {
-      if (!busy && !document.hidden) void load();
+      if (!busy && !pending && !document.hidden) void load();
     };
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
-  }, [busy, load]);
+  }, [busy, load, pending]);
 
   const rows = data?.items ?? [];
   const today = now.slice(0, 10);
@@ -146,25 +223,35 @@ function ChecklistPanel({ uid, work, onConvert }: { uid: string; work: boolean; 
   const monday = addDays(today, -((new Date(today).getUTCDay() + 6) % 7));
   const sunday = addDays(monday, 6);
   const late = (r: Row) => !!r.due && !r.done && r.due < (r.due.length === 10 ? today : now);
-  const overdue = rows.filter(late).length;
-  const filtered = rows
-    .filter((r) => {
-      const day = r.due.slice(0, 10);
-      const inPeriod =
-        period === 'ทั้งหมด' ||
-        (period === 'วันนี้' && day === today) ||
-        (period === 'พรุ่งนี้' && day === tomorrow) ||
-        (period === 'สัปดาห์นี้' && day >= monday && day <= sunday) ||
-        (period === 'เลยกำหนด' && late(r));
-      return (
-        inPeriod &&
+  const keyword = query.trim().toLowerCase();
+  const matches = keyword
+    ? rows.filter((r) =>
         [r.title, r.project, r.module, r.feature, r.source, r.note, r.steps?.map((s) => s.title).join(' ')]
           .join(' ')
           .toLowerCase()
-          .includes(query.trim().toLowerCase())
-      );
-    })
-    .sort((a, b) => (a.due || 'z').localeCompare(b.due || 'z'));
+          .includes(keyword),
+      )
+    : rows;
+  const periods = [
+    { name: 'ทั้งหมด', Icon: ListTodo, items: matches },
+    { name: 'วันนี้', Icon: Sun, items: matches.filter((r) => r.due.startsWith(today)) },
+    { name: 'พรุ่งนี้', Icon: CalendarClock, items: matches.filter((r) => r.due.startsWith(tomorrow)) },
+    {
+      name: 'สัปดาห์นี้',
+      Icon: CalendarRange,
+      items: matches.filter((r) => {
+        const day = r.due.slice(0, 10);
+        return day >= monday && day <= sunday;
+      }),
+    },
+    { name: 'เลยกำหนด', Icon: CircleAlert, items: matches.filter(late) },
+  ];
+  const selected = periods.find((item) => item.name === period) ?? periods[0];
+  const filtered = [...selected.items].sort((a, b) => (a.due || 'z').localeCompare(b.due || 'z'));
+  const confirmAction = (action: Confirmation) => {
+    setError('');
+    setPending(action);
+  };
   const groups = (done: boolean) => {
     const result = new Map<string, Row[]>();
     for (const row of filtered.filter((r) => r.done === done)) {
@@ -195,123 +282,216 @@ function ChecklistPanel({ uid, work, onConvert }: { uid: string; work: boolean; 
           items={items}
           today={today}
           filtered={!!query.trim()}
-          controls={{ load, busy, channel: data?.channel, onConvert }}
+          controls={{ load, busy, channel: data?.channel, onConvert, confirmAction, focusId, setFocus }}
         />
       ),
     );
   };
   const done = filtered.filter((r) => r.done).length;
   const active = groups(false);
+  const percent = filtered.length ? Math.round((done / filtered.length) * 100) : 0;
+  const scoped = !!keyword || period !== 'ทั้งหมด';
+  const heading = work ? 'งานที่ได้รับมอบหมาย' : 'กิจกรรมส่วนตัว';
+  const clearFilters = () => {
+    setPeriod('ทั้งหมด');
+    setQuery('');
+    setSearch(false);
+  };
+
   return (
-    <section className="surface" aria-busy={busy}>
+    <section className="notebook-panel" aria-label={heading} aria-busy={busy}>
       <div className="notebook-head">
+        <span className="notebook-emblem">
+          {work ? <BriefcaseBusiness size={21} /> : <Sun size={23} />}
+        </span>
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-base">{work ? 'งานที่ได้รับมอบหมาย' : 'กิจกรรมส่วนตัว'}</h2>
-          <p className="text-slate-500 text-[13px]">
-            {work ? 'Google Sheets · อ่านอย่างเดียว' : labelDate(today)}
-          </p>
+          <h2>{heading}</h2>
+          <p>{work ? 'Google Sheets · อ่านอย่างเดียว' : formatThaiDateFull(today)}</p>
         </div>
         {data && (
-          <div role="status" className="min-w-24 text-[13px] font-medium tabular-nums text-slate-600">
-            เสร็จแล้ว {done} จาก {filtered.length}
-            <div className="mt-1 h-1.5 rounded bg-slate-100">
-              <div
-                className="h-full rounded bg-emerald-600 transition-all"
-                style={{ width: (filtered.length ? (100 * done) / filtered.length : 0) + '%' }}
-              />
-            </div>
+          <div className="notebook-progress" role="status">
+            <span>เสร็จแล้ว {done} จาก {filtered.length} รายการ</span>
+            <strong>{percent}%</strong>
+            <progress aria-label="ความคืบหน้า" max={Math.max(filtered.length, 1)} value={done} />
           </div>
         )}
-        <button aria-label="รีเฟรช" disabled={busy} onClick={() => void load()} className="notebook-icon">
-          <RefreshCw size={17} className={busy ? 'animate-spin' : ''} />
+        {data && (
+          <button
+            className="notebook-icon notebook-search-toggle"
+            aria-label="ค้นหา"
+            aria-expanded={search}
+            onClick={() => {
+              setSearch(!search);
+              setQuery('');
+            }}
+          >
+            {search ? <X size={18} /> : <Search size={17} />}
+            <span>ค้นหา</span>
+          </button>
+        )}
+        <button aria-label="รีเฟรช" title="รีเฟรช" disabled={busy} onClick={() => void load()} className="notebook-icon">
+          <RefreshCw size={16} className={busy ? 'animate-spin' : ''} />
         </button>
       </div>
-      {error && (
-        <p role="alert" className="bg-rose-50 p-4 text-sm text-rose-800">
-          {error}
-        </p>
-      )}
-      {data?.notice && <p className="bg-amber-50 p-4 text-sm text-amber-700">{data.notice}</p>}
-      {!data && busy && (
-        <div role="status" aria-label="กำลังโหลดรายการ" className="space-y-4 p-4 animate-pulse">
-          {[80, 65, 90].map((width) => (
-            <div key={width} className="h-8 rounded bg-slate-100" style={{ width: width + '%' }} />
+      {data && (
+        <div className="notebook-period" role="group" aria-label="ช่วงเวลา">
+          {periods.map(({ name, Icon, items }) => (
+            <button
+              key={name}
+              aria-label={name}
+              aria-description={items.length + ' รายการ'}
+              aria-pressed={period === name}
+              data-late={name === 'เลยกำหนด' && items.length > 0}
+              onClick={() => setPeriod(name)}
+            >
+              <Icon size={17} />
+              {name}
+              <span>{items.length}</span>
+            </button>
           ))}
         </div>
       )}
-      {data && (
-        <>
-          <div className="notebook-period">
-            {['วันนี้', 'พรุ่งนี้', 'สัปดาห์นี้', 'ทั้งหมด'].map((name) => (
-              <button key={name} aria-pressed={period === name} onClick={() => setPeriod(name)}>
-                {name}
-              </button>
+      <div className="notebook-list">
+        {error && !pending && <p role="alert" className="notebook-alert">{error}</p>}
+        {data?.notice && <p className="notebook-notice">{data.notice}</p>}
+        {!data && busy && (
+          <div role="status" aria-label="กำลังโหลดรายการ" className="space-y-4 p-4 animate-pulse">
+            {[80, 65, 90].map((width) => (
+              <div key={width} className="h-8 rounded bg-slate-100" style={{ width: width + '%' }} />
             ))}
-            {(overdue > 0 || period === 'เลยกำหนด') && (
-              <button
-                className="text-rose-700"
-                aria-pressed={period === 'เลยกำหนด'}
-                onClick={() => setPeriod('เลยกำหนด')}
-              >
-                เลยกำหนด {overdue}
-              </button>
-            )}
-            <button
-              className="notebook-icon ml-auto"
-              aria-label="ค้นหา"
-              aria-expanded={search}
-              onClick={() => {
-                setSearch(!search);
-                setQuery('');
-              }}
-            >
-              <Search size={17} />
-            </button>
           </div>
-          {search && (
-            <div className="px-4 pt-3">
-              <input
-                type="search"
-                aria-label="ค้นหารายการ"
-                autoFocus
-                placeholder={work ? 'ค้นหางานหรือโครงการ' : 'ค้นหากิจกรรม'}
-                className="w-full border p-2 text-sm"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-          )}
-          {!work && <NewItem load={load} busy={busy} channel={data.channel} />}
-          {!active.length && (
-            <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
-              <CheckCircle2 size={19} />
-              {query && !done
-                ? 'ไม่พบรายการที่ค้นหา'
-                : data.notice
-                ? 'ไม่มีรายการให้แสดง'
-                : 'ไม่มีรายการค้าง'}
-            </div>
-          )}
-          {active}
-          {done > 0 && (
-            <details className="notebook-group border-t">
-              <summary className="text-emerald-700">
-                <ChevronDown size={17} />
-                เสร็จแล้ว {done}
-              </summary>
-              {groups(true)}
-            </details>
-          )}
-        </>
+        )}
+        {data && (
+          <>
+            {search && (
+              <div className="notebook-search">
+                <Search size={17} />
+                <input
+                  type="search"
+                  aria-label="ค้นหารายการ"
+                  autoFocus
+                  placeholder={work ? 'ค้นหางานหรือโปรเจค' : 'ค้นหากิจกรรมหรือรายการย่อย'}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setSearch(false);
+                      setQuery('');
+                    }
+                  }}
+                />
+              </div>
+            )}
+            {!work && <NewItem load={load} busy={busy} channel={data.channel} />}
+            {!active.length && (
+              <div className="notebook-empty">
+                {keyword && !done ? <Search /> : done ? <CheckCircle2 /> : <ClipboardCheck />}
+                <strong>
+                  {keyword && !done ? 'ไม่พบรายการที่ค้นหา'
+                    : data.notice ? 'ไม่มีรายการให้แสดง'
+                    : scoped && !done ? 'ไม่มีรายการในช่วงนี้'
+                    : done ? 'ไม่มีรายการค้าง'
+                    : work ? 'ยังไม่มีงานที่ได้รับมอบหมาย' : 'เริ่มเช็กลิสต์ของคุณ'}
+                </strong>
+                {scoped ? <button onClick={clearFilters}>ล้างตัวกรอง</button>
+                  : !work && !done && <p>พิมพ์กิจกรรมด้านบน แล้วกดปุ่มเพิ่มหรือกด Enter</p>}
+              </div>
+            )}
+            {active}
+            {done > 0 && (
+              <details className="notebook-group" data-tone="done">
+                <summary>
+                  <CheckCircle2 size={18} />
+                  เสร็จแล้ว {done}
+                  <ChevronDown size={17} />
+                </summary>
+                {groups(true)}
+              </details>
+            )}
+          </>
+        )}
+      </div>
+      {pending && (
+        <ChecklistConfirmation
+          action={pending}
+          busy={busy}
+          error={error}
+          load={async (op, fields) => {
+            const saved = await load(op, fields);
+            if (saved && op === 'advance' && focusId === pending.row.id) setFocus(null);
+            return saved;
+          }}
+          close={() => {
+            setPending(null);
+            setError('');
+          }}
+        />
       )}
     </section>
+  );
+}
+
+function ChecklistConfirmation({ action, busy, error, load, close }: {
+  action: Confirmation;
+  busy: boolean;
+  error: string;
+  load: Load;
+  close: () => void;
+}) {
+  const { row, op } = action;
+  const deleting = op === 'delete' || op === 'stepRemove';
+  const step = 'step' in action ? action.step : undefined;
+  const title = op === 'delete' ? 'ยืนยันการลบรายการ'
+    : op === 'stepRemove' ? 'ยืนยันการลบรายการย่อย'
+    : op === 'advance' ? 'จบรอบนี้ใช่ไหม'
+    : op === 'done' && row.repeatDays ? 'หยุดทำซ้ำใช่ไหม'
+    : 'ทำเสร็จแล้วใช่ไหม';
+  const message = op === 'delete'
+    ? 'รายการนี้และรายการย่อยจะหายจากเช็กลิสต์ของคุณ และจะหยุดแจ้งเตือนรายการนี้'
+    : step ? 'รายการย่อยของ “' + row.title + '”'
+    : op === 'advance' ? 'ระบบจะเลื่อนไปยังรอบถัดไปตามเวลาที่ตั้งไว้'
+    : row.repeatDays ? 'รายการนี้จะย้ายไปที่ “เสร็จแล้ว” และหยุดแจ้งเตือนซ้ำ'
+    : 'รายการนี้จะย้ายไปที่ “เสร็จแล้ว”';
+  const submit = async () => {
+    if (busy) return;
+    const { id, due, done, repeatDays } = row;
+    const fields = op === 'delete' ? { id, due, done, title: row.title }
+      : op === 'advance' ? { id, due, repeatDays }
+      : op === 'stepRemove' ? { id, stepId: action.step.id }
+      : op === 'stepCheck' ? { id, stepId: action.step.id, done: true, due }
+      : { id };
+    if (await load(op, fields)) close();
+  };
+  const Icon = deleting ? Trash2 : CheckCircle2;
+  return (
+    <Modal isOpen onClose={() => { if (!busy) close(); }} title={title} size="md"
+      headerAccent={deleting ? '#e11d48' : '#059669'}>
+      <div className="space-y-4 break-words text-sm">
+        <div className="space-y-1">
+          <p className="text-base font-semibold text-slate-900">{step?.title ?? row.title}</p>
+          <p className="text-slate-600">{message}</p>
+        </div>
+        {error && <p role="alert" className="text-rose-700">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button autoFocus className="btn-secondary" disabled={busy} onClick={close}>ยกเลิก</button>
+          <button
+            className={deleting ? 'notebook-confirm-delete' : 'btn-primary'}
+            disabled={busy}
+            onClick={submit}
+          >
+            <Icon size={16} />
+            {busy ? 'กำลังบันทึก…' : deleting ? 'ยืนยันการลบ' : 'ยืนยัน'}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
 function Schedule({ channel, row }: { channel?: string; row?: Row }) {
   const [repeat, setRepeat] = useState(row?.repeatDays ?? 0);
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="notebook-schedule">
       <input
         type="datetime-local"
         aria-label="วันและเวลาไทย"
@@ -350,9 +530,21 @@ function NewItem({ load, busy, channel }: Controls) {
   const [title, setTitle] = useState('');
   const [schedule, setSchedule] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const quickAdd = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyA' || !event.shiftKey || event.altKey || event.ctrlKey ||
+          event.metaKey || event.isComposing || event.defaultPrevented) return;
+      if (document.querySelector('[aria-modal="true"], dialog[open]') ||
+          (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return;
+      event.preventDefault();
+      input.current?.focus();
+    };
+    window.addEventListener('keydown', quickAdd);
+    return () => window.removeEventListener('keydown', quickAdd);
+  }, []);
   return (
     <form
-      className="p-3 sm:px-5"
+      className="notebook-new"
       onSubmit={async (e) => {
         e.preventDefault();
         if (title.trim() && !busy && (await load('add', { title, ...scheduleFields(e.currentTarget) }))) {
@@ -362,19 +554,21 @@ function NewItem({ load, busy, channel }: Controls) {
         }
       }}
     >
-      <div className="flex items-center gap-1">
-        <Plus aria-hidden size={19} className="shrink-0 text-indigo-600" />
+      <div className="notebook-entry">
+        <Plus size={19} aria-hidden="true" />
         <input
           ref={input}
+          aria-keyshortcuts="Shift+A"
           aria-label="ชื่อกิจกรรม"
           maxLength={160}
           required
           readOnly={busy}
-          placeholder="เพิ่มรายการใหม่…"
+          placeholder="เพิ่มกิจกรรมใหม่…"
           className="min-w-0 flex-1 p-2"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
         />
+        {!title && <kbd>Shift + A</kbd>}
         <button
           type="button"
           className="notebook-icon"
@@ -384,7 +578,8 @@ function NewItem({ load, busy, channel }: Controls) {
           aria-expanded={schedule}
           onClick={() => setSchedule(!schedule)}
         >
-          <Bell size={18} />
+          <Bell size={17} />
+          <span>ตั้งเตือน</span>
         </button>
         <button disabled={!title.trim() || busy} className="btn-primary">
           เพิ่ม
@@ -401,33 +596,23 @@ function NewItem({ load, busy, channel }: Controls) {
 
 function WorkProject({ name, items, late }: { name: string; items: Row[]; late: (row: Row) => boolean }) {
   return (
-    <section className="border-t px-4 py-4 sm:px-6">
-      <h2 className="break-words text-lg font-semibold">{name}</h2>
-      <ul className="divide-y">
+    <section className="notebook-project">
+      <div className="notebook-project-heading">
+        <FolderOpen size={18} />
+        <h3>{name}</h3>
+        <span>{items.length}</span>
+      </div>
+      <ul>
         {items.map((row) => {
-          const [status, tone] = row.done
-            ? ['เสร็จแล้ว', 'bg-emerald-50 text-emerald-700']
-            : row.status === 'review'
-            ? ['รอตรวจ', 'bg-amber-50 text-amber-700']
-            : row.status === 'in_progress'
-            ? ['กำลังทำ', 'bg-indigo-50 text-indigo-700']
-            : ['รอเริ่ม', 'bg-slate-100 text-slate-600'];
-          const Icon = row.done ? SquareCheck : Square;
+          const status = row.done ? 'เสร็จแล้ว' : row.status === 'review' ? 'รอตรวจ'
+            : row.status === 'in_progress' ? 'กำลังทำ' : 'รอเริ่ม';
           return (
-            <li key={row.id} className="grid grid-cols-[22px_minmax(0,1fr)] gap-x-2 gap-y-1 py-4">
-              <Icon
-                aria-hidden
-                size={22}
-                className={row.done ? 'mt-1 text-emerald-700' : 'mt-1 text-slate-500'}
-              />
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <h3 className="min-w-0 break-words font-medium text-[15px]">{row.title}</h3>
-                <div className="flex items-center gap-2 text-[13px]">
-                  {row.ref && <span className="text-slate-500">แถว {row.ref.replace(/^R/, '')}</span>}
-                  <span className={'rounded-md px-2.5 py-1 font-medium ' + tone}>{status}</span>
-                </div>
+            <li key={row.id}>
+              <div className="notebook-work-title">
+                <h4>{row.title}</h4>
+                <span data-status={row.done ? 'completed' : row.status}>{status}</span>
               </div>
-              <div className="col-start-2 space-y-1 break-words text-sm leading-6 text-slate-700">
+              <div className="space-y-1 break-words text-sm leading-6 text-slate-700">
                 {(row.module || row.feature) && (
                   <dl className="flex flex-wrap gap-x-6 gap-y-1">
                     {row.module && (
@@ -451,6 +636,7 @@ function WorkProject({ name, items, late }: { name: string; items: Row[]; late: 
                 ))}
                 {row.note && <p className="whitespace-pre-wrap">{row.note}</p>}
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
+                  {row.ref && <span className="text-slate-500">แถว {row.ref.replace(/^R/, '')}</span>}
                   {row.start && <span>เริ่ม {labelDate(row.start)}</span>}
                   <span className={late(row) ? 'font-medium text-rose-700' : 'text-slate-600'}>
                     {row.due
@@ -476,13 +662,13 @@ function PersonalGroup({
 }: {
   name: string;
   items: Row[];
-  controls: Controls;
+  controls: PersonalControls;
   today: string;
   filtered: boolean;
 }) {
   const drag = useDropZone();
   const [expanded, setExpanded] = useState('');
-  const { load, busy } = controls;
+  const { load, busy, confirmAction } = controls;
   const finished = items[0].done;
   const ordered = items.slice().sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
   const sortable = !finished && !filtered && items.length > 1;
@@ -493,7 +679,7 @@ function PersonalGroup({
     void load('reorder', { ids });
   };
   const entries = (
-    <ul data-drag-root className="divide-y">
+    <ul data-drag-root>
       {ordered.map((row, index) => {
         const open = expanded === row.id;
         const advance = !!row.repeatDays && row.canSchedule;
@@ -504,6 +690,8 @@ function PersonalGroup({
           <li
             key={row.id}
             data-drop-id={index}
+            data-expanded={open}
+            data-focused={controls.focusId === row.id}
             data-dragging={drag.active === String(index)}
             data-drop={marked ? (Number(drag.active) > index ? 'above' : 'below') : undefined}
           >
@@ -533,7 +721,7 @@ function PersonalGroup({
                 <CheckCircle2 size={21} className="mx-2 shrink-0 text-emerald-700 motion-safe:animate-fade-up" />
               ) : (
                 <button
-                  className="notebook-icon"
+                  className="notebook-icon notebook-check"
                   disabled={busy}
                   aria-label={'ทำเสร็จ ' + row.title}
                   title={
@@ -543,13 +731,9 @@ function PersonalGroup({
                       ? 'ปิดรายการและหยุดเตือนซ้ำ'
                       : 'ทำเสร็จ'
                   }
-                  onClick={() =>
-                    void (advance
-                      ? load('advance', { id: row.id, due: row.due, repeatDays: row.repeatDays })
-                      : load('done', { id: row.id }))
-                  }
+                  onClick={() => confirmAction({ row, op: advance ? 'advance' : 'done' })}
                 >
-                  <Circle size={21} />
+                  <Square size={20} />
                 </button>
               )}
               <button className="notebook-title" aria-expanded={open} onClick={toggle}>
@@ -557,15 +741,16 @@ function PersonalGroup({
                   <span className={finished ? 'text-slate-500 line-through' : 'font-medium'}>
                     {row.title}
                   </span>
-                  <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px] text-slate-500">
-                    {row.source && <span>{row.source}</span>}
+                  <span className="notebook-meta">
+                    {row.source && row.source !== 'TaskFlow' && <span>{row.source}</span>}
                     {!!row.steps?.length && (
                       <span>
+                        <ListChecks size={15} />
                         {row.steps.filter((s) => s.done).length}/{row.steps.length} รายการย่อย
                       </span>
                     )}
                     {!!row.repeatDays && (
-                      <span className="inline-flex items-center gap-1">
+                      <span>
                         <Repeat2 size={14} />
                         {row.repeatDays === 7 ? 'ทุกสัปดาห์' : 'ทุกวัน'}
                       </span>
@@ -573,18 +758,38 @@ function PersonalGroup({
                   </span>
                 </span>
                 {date && (
-                  <time
-                    dateTime={row.due}
-                    className={name === 'เลยกำหนด' ? 'text-rose-700' : 'text-slate-600'}
-                  >
-                    {date !== today && <span className="block">{labelDate(date)}</span>}
-                    {row.due.slice(11, 16) || (date === today ? 'วันนี้' : '')}
+                  <time dateTime={row.due}>
+                    <Clock3 size={14} />
+                    <span>
+                      {date !== today && labelDate(date)}
+                      {row.due.slice(11, 16) ? ' ' + row.due.slice(11, 16) : date === today ? 'วันนี้' : ''}
+                    </span>
                   </time>
                 )}
+                {controls.focusId === row.id && <Timer size={17} className="shrink-0" />}
                 <ChevronDown
                   size={17}
                   className={'shrink-0 text-slate-500 transition-transform ' + (open ? 'rotate-180' : '')}
                 />
+              </button>
+              {!finished && !controls.focusId && (
+                <button
+                  className="notebook-icon notebook-play"
+                  title="จับเวลาเฉพาะในหน้านี้"
+                  aria-label={'จับเวลา ' + row.title}
+                  onClick={() => controls.setFocus({ id: row.id, title: row.title })}
+                >
+                  <Play size={16} />
+                </button>
+              )}
+              <button
+                className="notebook-icon notebook-delete"
+                disabled={busy}
+                aria-label={'ลบรายการ ' + row.title}
+                title="ลบรายการ"
+                onClick={() => confirmAction({ row, op: 'delete' })}
+              >
+                <Trash2 size={16} />
               </button>
             </div>
             {open && (
@@ -605,11 +810,14 @@ function PersonalGroup({
   return finished ? (
     entries
   ) : (
-    <details open className="notebook-group border-t">
-      <summary className={name === 'เลยกำหนด' ? 'text-rose-700' : ''}>
-        <ChevronDown size={17} />
+    <details open className="notebook-group" data-tone={name === 'เลยกำหนด' ? 'late' : name === 'วันนี้' ? 'today' : undefined}>
+      <summary>
+        {name === 'เลยกำหนด' ? <CircleAlert size={18} />
+          : name === 'วันนี้' ? <CalendarCheck size={18} />
+          : name === 'ไม่ระบุเวลา' ? <ListTodo size={18} /> : <CalendarDays size={18} />}
         {name}
-        <span className="text-[13px] font-normal text-slate-500">{items.length}</span>
+        <span>{items.length}</span>
+        <ChevronDown size={17} />
       </summary>
       {entries}
     </details>
@@ -625,13 +833,13 @@ function ItemDetails({
   last,
 }: {
   row: Row;
-  controls: Controls;
+  controls: PersonalControls;
   onClose: () => void;
   move?: (delta: number) => void;
   first: boolean;
   last: boolean;
 }) {
-  const { load, busy, channel, onConvert } = controls;
+  const { load, busy, channel, onConvert, confirmAction } = controls;
   const [step, setStep] = useState('');
   const [schedule, setSchedule] = useState(false);
   const id = row.id;
@@ -645,16 +853,19 @@ function ItemDetails({
               className="h-4 w-4 shrink-0 accent-indigo-600"
               checked={s.done}
               disabled={busy || row.done}
-              onChange={() => void load('stepCheck', { id, stepId: s.id, done: !s.done, due: row.due })}
+              onChange={() => {
+                if (s.done) void load('stepCheck', { id, stepId: s.id, done: false, due: row.due });
+                else confirmAction({ row, op: 'stepCheck', step: s });
+              }}
             />
             <span className={s.done ? 'text-slate-500 line-through' : ''}>{s.title}</span>
           </label>
           {!row.done && (
             <button
-              className="notebook-icon"
+              className="notebook-icon notebook-delete"
               disabled={busy}
               aria-label={'ลบรายการย่อย ' + s.title}
-              onClick={() => void load('stepRemove', { id, stepId: s.id })}
+              onClick={() => confirmAction({ row, op: 'stepRemove', step: s })}
             >
               <Trash2 size={15} />
             </button>
@@ -666,7 +877,7 @@ function ItemDetails({
         <>
           {(row.steps?.length ?? 0) < 100 && (
             <form
-              className="flex items-center gap-1"
+              className="notebook-step-entry"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (step.trim() && !busy && (await load('stepAdd', { id, title: step }))) setStep('');
@@ -733,7 +944,7 @@ function ItemDetails({
                     type="button"
                     className="text-rose-700"
                     disabled={busy}
-                    onClick={() => void load('done', { id })}
+                    onClick={() => confirmAction({ row, op: 'done' })}
                   >
                     ปิดรายการและหยุดทำซ้ำ
                   </button>

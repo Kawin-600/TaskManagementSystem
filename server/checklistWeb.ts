@@ -171,6 +171,33 @@ export function checklistRouter(
         })),
       );
       if (result.matchedCount !== ids.length) return res.sendStatus(409);
+    } else if (op === 'delete') {
+      if (
+        typeof id !== 'string' || !id || typeof title !== 'string' ||
+        typeof due !== 'string' || typeof done !== 'boolean'
+      ) return res.sendStatus(400);
+      // Match the displayed date, including bot items that only have a planned day.
+      const displayedDue = {
+        $cond: [{ $ne: [{ $ifNull: ['$due', ''] }, ''] }, '$due', { $ifNull: ['$plannedDay', ''] }],
+      };
+      // Cancel only this owner's copy, using the same flags as a bot cancellation.
+      const item = await records.findOneAndUpdate(
+        {
+          _id: id,
+          owner: uid,
+          work: { $exists: false },
+          cancelled: { $ne: true },
+          title,
+          done,
+          $expr: { $eq: [displayedDue, { $literal: due }] },
+        },
+        {
+          $set: { done: true, cancelled: true, remindedAt: 0, notifyLead: false },
+          $unset: { next: '', advanceFor: '' },
+        },
+      );
+      if (!item) return res.sendStatus(409);
+      bot.invalidate(item.scope);
     } else if (op === 'done' && typeof id === 'string') {
       const item = await records.findOneAndUpdate(
         { _id: id, owner: uid, done: false },

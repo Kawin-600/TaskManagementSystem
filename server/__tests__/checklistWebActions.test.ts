@@ -115,6 +115,23 @@ it('persists private schedules, advances only the displayed occurrence and scope
         $unset: expect.objectContaining({ next: '', repeatDays: '' }),
       },
     );
+
+    const removal = { title: row.title, due: row.due, done: false };
+    expect((await post('delete', { ...removal, uid: 'v' })).status).toBe(401);
+    expect((await post('delete', { ...removal, id: '' })).status).toBe(400);
+    records.findOneAndUpdate.mockResolvedValueOnce(null);
+    expect((await post('delete', removal)).status).toBe(409);
+    for (const done of [false, true]) {
+      expect((await post('delete', { ...removal, done })).ok).toBe(true);
+      expect(records.findOneAndUpdate).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ...active, done, _id: row._id, title: row.title }),
+        {
+          $set: { done: true, cancelled: true, remindedAt: 0, notifyLead: false },
+          $unset: { next: '', advanceFor: '' },
+        },
+      );
+    }
+    expect(bot.invalidate).toHaveBeenLastCalledWith(row.scope);
   } finally {
     server.close();
   }
