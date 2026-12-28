@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useState } from 'react';
 import DraftsPage from './DraftsPage';
 import { reviewSender } from '../domain/taskReview';
@@ -51,9 +52,10 @@ export function ReviewCenter({ onSaveError }: { onSaveError: (message: string) =
     .sort((a, b) => submittedAt(a) - submittedAt(b) || a.dueDate.localeCompare(b.dueDate));
   const view = params.get('queue');
   const tab = view === 'tasks' || view === 'jobs' || view === 'sheets' ? view : 'drafts';
+  const motion = usePageMotion({ header: ':scope > .view-tabs', fade: ':scope > .grid, :scope > .empty-state', view: tab });
   const active = queue.find((t) => t.id === selected) ?? queue[0];
   return (
-    <div className="space-y-4 text-sm">
+    <div ref={motion} className="space-y-4 text-sm">
       <div role="group" aria-label="เลือกรายการรอตรวจ" className="view-tabs w-fit max-sm:grid max-sm:w-full max-sm:grid-cols-2">
         {(['tasks', 'drafts', 'jobs', 'sheets'] as const).map(key => (
           <button

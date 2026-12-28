@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useState, type CSSProperties, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -52,6 +53,13 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
   const [isDeleting, setIsDeleting] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const motion = usePageMotion({
+    header: '.projects-toolbar',
+    cards: '.project-card, .empty-state',
+    fade: '.projects-table',
+    bars: '.project-progress progress',
+    view: layout,
+  });
 
   if (!currentUser) return null;
   if (isLoading) return <WorkspaceSkeleton label="กำลังโหลดโปรเจค..." />;
@@ -265,7 +273,7 @@ export function ProjectsOverviewPage({ onOpenCreateProject, onOpenEditProject }:
   });
 
   return (
-    <div className="project-overview-page">
+    <div ref={motion} className="project-overview-page">
       <div className="projects-toolbar">
         <div className="view-tabs" role="group" aria-label="มุมมองโปรเจค">
           {views.map(({ label, Icon }) => (

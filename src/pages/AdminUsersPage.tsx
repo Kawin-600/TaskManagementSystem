@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useState } from 'react';
 import { UserPlus, Trash2, AlertTriangle } from 'lucide-react';
 import { canDeleteUser, canModifyUserRole } from '../domain/rbac';
@@ -12,6 +13,7 @@ interface AdminUsersPageProps {
 }
 
 export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
+  const motion = usePageMotion();
   const { currentUser } = useAuth();
   const { users, projects, tasks, updateUserRole, deleteUser, resetSampleData } = useWorkspace();
 
@@ -69,8 +71,8 @@ export function AdminUsersPage({ onOpenCreateUser }: AdminUsersPageProps) {
     : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="surface animate-fade-up overflow-hidden">
+    <div ref={motion} className="space-y-6">
+      <div className="surface overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/40 px-6 py-5">
           <div>
             <h3 className="section-title">

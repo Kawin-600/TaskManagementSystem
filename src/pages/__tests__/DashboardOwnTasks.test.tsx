@@ -99,7 +99,7 @@ describe("DashboardPage counts only the signed-in person's own work", () => {
   it('supervisor: own tasks only, but still sees the team reviews waiting for their approval', async () => {
     // u2 owns only t202 (p2). t104 in p1 (u2 supervises) waits for review; t302 is in p3, which u2 does not supervise.
     await mountDashboard('u2');
-    expect(screen.getByText('รอฉันตรวจ')).toBeVisible();
+    expect(within(screen.getByTestId('kpi-review')).getByRole('heading', { name: /^รอตรวจ/ })).toBeVisible();
     expect(screen.getByText('ภาระงานของทีม')).toBeVisible();
     expect(count('projects')).toBe('2');
     expect(count('tasks')).toBe('1');

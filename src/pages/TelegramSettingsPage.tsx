@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import {Appearance} from '../components/layout/Appearance';
 import { useEffect, useState } from 'react';
 import { Bell, UserRound } from 'lucide-react';
@@ -233,6 +234,7 @@ function TelegramConditionSettings({ userId }: { userId: string }) {
 }
 
 export function TelegramSettingsPage() {
+  const motion = usePageMotion();
   const { currentUser } = useAuth();
   const { users, updateExcelAlias } = useWorkspace();
   const user = users.find((item) => item.id === currentUser?.id);
@@ -240,12 +242,12 @@ export function TelegramSettingsPage() {
   useEffect(() => { setAlias(user?.excelAlias ?? ''); }, [user?.id, user?.excelAlias]);
   if (!currentUser) return null;
   return (
-    <div className="mx-auto max-w-3xl space-y-6 pb-8">
+    <div ref={motion} className="mx-auto max-w-3xl space-y-6 pb-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">ตั้งค่าบัญชีและการแจ้งเตือน</h1>
         <Appearance />
       </header>
-      <section className="animate-fade-up space-y-3" aria-labelledby="account-heading">
+      <section className="space-y-3" aria-labelledby="account-heading">
         <div className="flex items-center gap-2.5"><UserRound size={34} className="rounded-xl bg-indigo-50 p-2 text-indigo-600 ring-1 ring-indigo-100" /><h2 id="account-heading" className="section-title">ข้อมูลบัญชี</h2></div>
         <div className="surface grid items-center divide-y sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           <div className="flex min-w-0 items-center gap-4 p-5">
@@ -258,7 +260,7 @@ export function TelegramSettingsPage() {
           </form>
         </div>
       </section>
-      <section className="animate-fade-up space-y-3" aria-labelledby="notifications-heading">
+      <section className="space-y-3" aria-labelledby="notifications-heading">
         <div><div className="flex items-center gap-2.5"><Bell size={34} className="rounded-xl bg-violet-50 p-2 text-violet-600 ring-1 ring-violet-100" /><h2 id="notifications-heading" className="section-title">การแจ้งเตือน</h2></div><p className="mt-1.5 text-sm text-slate-500">เชื่อมต่อแชตส่วนตัวเพื่อรับการแจ้งเตือนงานของ {currentUser.name}</p></div>
         <div className="grid min-w-0 items-start gap-4">
           <TelegramSettings key={currentUser.id} userId={currentUser.id} />

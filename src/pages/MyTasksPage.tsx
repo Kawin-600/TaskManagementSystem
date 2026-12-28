@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { ProjectOption } from '../components/ui/ProjectOption';
 import { useEffect, useState } from 'react';
 import { submittedBy } from '../domain/taskReview';
@@ -112,6 +113,11 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
   const { visibleTasks, visibleProjects, isLoading, moveTaskStatus, updateTask } = useWorkspace();
   const [params, setParams] = useSearchParams();
   const [view, change] = useState(defaults);
+  const motion = usePageMotion({
+    header: '.inbox-tabs, .inbox-filters',
+    fade: '.inbox-group, .inbox-empty',
+    view: view.layout,
+  });
   const [saved, save] = usePreference<View[]>('inbox.saved', []);
   const [manual, setManual] = usePreference<string[]>('inbox.order', []);
   const [picked, pick] = useState<string[]>([]);
@@ -383,6 +389,7 @@ export function MyTasksPage({ onOpenTaskDetail: open, onOpenCreateTask }: Props)
   const filtering = filter !== 'all' || view.project !== 'all';
   return (
     <div
+      ref={motion}
       className="inbox"
       data-drag-root data-kanban-board
       data-dragging={!!dragging}

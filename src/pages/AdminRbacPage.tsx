@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useState } from 'react';
 import { Check, Minus, X, ShieldCheck } from 'lucide-react';
 
@@ -111,9 +112,10 @@ function Cell({ item }: { item: { type: 'allow' | 'partial' | 'deny'; text: stri
 }
 
 export function AdminRbacPage() {
+  const motion = usePageMotion();
   const [role, setRole] = useState('staff');
   return (
-    <div className="surface animate-fade-up overflow-hidden">
+    <div ref={motion} className="surface overflow-hidden">
       <div className="flex items-center gap-3 border-b border-slate-100 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/40 px-6 py-5">
         <span className="icon-chip bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100"><ShieldCheck className="h-5 w-5" /></span>
         <div>

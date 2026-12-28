@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useState } from 'react';
 import { reviewSender, submittedBy } from '../domain/taskReview';
 import { Link } from 'react-router-dom';
@@ -57,6 +58,11 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
   const [day, setDay] = useState(() => getTodayStr());
   const [allReviews, setAllReviews] = useState(false);
   const [ownOnly, setOwnOnly] = useState(false);
+  const motion = usePageMotion({
+    header: '.dash-greeting',
+    cards: '.dash-stat, .dash-panel',
+    bars: '.team-bar, .dash-project progress',
+  });
   if (!user) return null;
   if (isLoading) return <WorkspaceSkeleton label="กำลังโหลดภาพรวมงาน..." />;
   const today = getTodayStr();
@@ -140,7 +146,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
     );
   }
   return (
-    <div className="dash">
+    <div ref={motion} className="dash">
       <div className="dash-greeting">
         <div>
           <h1>สวัสดี, {user.name.split(' ')[0]}</h1>
@@ -191,7 +197,7 @@ export function DashboardPage({ onOpenTaskDetail: open, onOpenCreateProject }: D
                 <span className="stat-ring" aria-label={`เสร็จแล้ว ${completion}%`} role="img">
                   <svg viewBox="0 0 40 40" aria-hidden>
                     <circle cx="20" cy="20" r="17" stroke="var(--line)" />
-                    <circle cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
+                    <circle data-completion-arc={completion} cx="20" cy="20" r="17" stroke="currentColor" pathLength="100"
                       strokeDasharray={`${completion} 100`} />
                   </svg>
                   {completion}%

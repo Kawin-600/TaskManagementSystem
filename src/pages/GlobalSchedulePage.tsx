@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { ProjectOption } from '../components/ui/ProjectOption';
 import { participatesInTask } from '../domain/rbac';
 import { useMemo, useState } from 'react';
@@ -77,6 +78,11 @@ export function GlobalSchedulePage({
     phase?: number;
   }>({ isOpen: false, milestone: null });
   const [recenter, setRecenter] = useState(0);
+  const motion = usePageMotion({
+    header: ':scope > :first-child, .filter-controls',
+    fade: ':scope > :nth-child(n+3)',
+    view: mode === 'roadmap' ? roadmapView : mode,
+  });
   const [yearMonth, setYearMonth] = useState<string>(getMonthYearStr(todayStr));
   const [zoom, setZoom] = useState<TimelineZoom>('normal');
   const [colorMode, setColorMode] = useState<TimelineColorMode>('project');
@@ -142,7 +148,7 @@ export function GlobalSchedulePage({
   };
 
   return (
-    <div className="space-y-3">
+    <div ref={motion} className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
         {([
           ['calendar', 'ปฏิทิน', CalendarIcon],

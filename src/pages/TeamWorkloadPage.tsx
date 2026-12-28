@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { ProjectOption } from '../components/ui/ProjectOption';
 import { ArrowDownWideNarrow, CalendarDays, Check, ChevronRight, Clock3, FolderClosed, ListChecks, UserRoundMinus, Users, X } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -21,6 +22,12 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
   const [project, setProject] = useState('');
   const [period, setPeriod] = useState(0);
   const [sort, setSort] = useState<'open' | 'late' | 'hours'>('open');
+  const motion = usePageMotion({
+    header: '.team-filters, .team-heading',
+    fade: '.member-row',
+    bars: '.workload-track',
+    view: sort,
+  });
   const [mode, setMode] = useState<keyof typeof taskFilters>('all');
   const taskPanel = useRef<HTMLElement>(null);
   if (!currentUser) return null;
@@ -84,7 +91,7 @@ export function TeamWorkloadPage({ onOpenTaskDetail }: { onOpenTaskDetail?: (id:
   }
 
   return (
-    <div className="team-workload">
+    <div ref={motion} className="team-workload">
       <div className="team-filters">
         <label className="team-field">
           <FolderClosed size={16} aria-hidden />

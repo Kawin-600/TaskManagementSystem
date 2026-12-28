@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useDropZone } from '../components/workspace/useDragPreview';
 import { Modal } from '../components/ui/Modal';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -75,8 +76,13 @@ export function ChecklistPage({ onConvert }: { onConvert?: Convert } = {}) {
 
 function Checklist({ uid, onConvert }: { uid: string; onConvert?: Convert }) {
   const [source, setSource] = useState('ส่วนตัว');
+  const motion = usePageMotion({
+    header: '.notebook-top',
+    fade: '.notebook-head, .notebook-period, .notebook-list',
+    view: source,
+  });
   return (
-    <div className="notebook">
+    <div ref={motion} className="notebook">
       <div className="notebook-top">
         <h1 className="page-title">เช็กลิสต์ของฉัน</h1>
         <div className="view-tabs" role="group" aria-label="แหล่งรายการ">

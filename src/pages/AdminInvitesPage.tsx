@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Ban,
@@ -44,6 +45,7 @@ const STATUS_BADGE: Record<InviteStatus, { label: string; className: string }> =
 };
 
 export function AdminInvitesPage() {
+  const motion = usePageMotion();
   const { currentUser } = useAuth();
   const { showToast } = useToast();
 
@@ -176,7 +178,7 @@ export function AdminInvitesPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div ref={motion} className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">

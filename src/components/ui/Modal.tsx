@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { usePageMotion } from '../../hooks/usePageMotion';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -21,6 +22,7 @@ export function Modal({
   size = 'lg',
   children,
 }: ModalProps) {
+  const motion = usePageMotion({ cards: ':scope > [role="dialog"]', view: isOpen ? 'open' : 'closed' });
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -37,6 +39,7 @@ export function Modal({
   return createPortal(
     <div
       data-testid="modal-backdrop"
+      ref={motion}
       onClick={onClose}
       className="fixed inset-0 z-50 flex animate-fade-in items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
     >
@@ -51,7 +54,7 @@ export function Modal({
             if(form){e.preventDefault();form.requestSubmit();}
           }
         }}
-        className={`relative flex max-h-[90vh] w-full animate-scale-in flex-col overflow-hidden rounded-2xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 ${widthClass}`}
+        className={`relative flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl border border-white/60 bg-white shadow-2xl ring-1 ring-slate-900/5 ${widthClass}`}
       >
         <div
           aria-hidden="true"

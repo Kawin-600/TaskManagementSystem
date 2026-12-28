@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { Bot } from 'lucide-react';
 import { useAuth } from '../state/AuthContext';
 import { requestTelegramSettings } from '../services/telegramSettings';
@@ -21,6 +22,7 @@ const telegramBadges = (member: GroupMember) => <>
 </>;
 
 export function AdminTelegramPage({ pollIntervalMs }: { pollIntervalMs?: number } = {}) {
+  const motion = usePageMotion();
   const { currentUser } = useAuth();
   const userId = currentUser?.id ?? '';
   const { status, command, feedback, setFeedback, busy, savingGroups, connect, saveProjects, removeGroup } = useBotGroups<GroupStatus>(
@@ -31,7 +33,7 @@ export function AdminTelegramPage({ pollIntervalMs }: { pollIntervalMs?: number 
   if (!currentUser) return null;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-8">
+    <div ref={motion} className="mx-auto max-w-4xl space-y-6 pb-8">
       <header className="space-y-1">
         <h1 className="flex items-center gap-2 text-xl font-semibold"><Bot size={22} className="text-indigo-600" />จัดการบอทกลุ่ม</h1>
         <p className="text-sm text-slate-600">เชื่อมกลุ่ม เลือกโครงการที่บอทใช้ตอบ และดูรายชื่อสมาชิก</p>

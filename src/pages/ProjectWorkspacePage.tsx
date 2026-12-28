@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useState, type CSSProperties } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -64,6 +65,12 @@ export function ProjectWorkspacePage({
 
   const todayStr = getTodayStr();
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('kanban');
+  const motion = usePageMotion({
+    header: '.workspace-summary, .workspace-navigation',
+    fade: ':scope > :not(header)',
+    bars: '.workspace-progress progress',
+    view: activeTab,
+  });
   const [recenter, setRecenter] = useState(0);
   const [yearMonth, setYearMonth] = useState<string>(getMonthYearStr(todayStr));
   const [zoom, setZoom] = useState<TimelineZoom>('normal');
@@ -96,7 +103,7 @@ export function ProjectWorkspacePage({
   }
 
   return (
-    <div className="project-workspace" style={{ '--project-color': project.color } as CSSProperties}>
+    <div ref={motion} className="project-workspace" style={{ '--project-color': project.color } as CSSProperties}>
       <header className="workspace-header">
         <div className="workspace-summary">
           <div className="workspace-title">

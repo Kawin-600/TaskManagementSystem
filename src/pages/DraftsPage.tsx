@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useDropZone } from '../components/workspace/useDragPreview';
 import { SuggestionInput } from '../components/ui/SuggestionInput';
 import { useLayoutEffect, useEffect, useRef, useState } from 'react';
@@ -172,6 +173,7 @@ export default function DraftsPage({ onSaveError, initialTab }: DraftProps & { i
   const [list, setList] = useState<Entry[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const motion = usePageMotion({ fade: '.draft-content', view: loading ? 'loading' : tab });
   const [result, setResult] = useState('');
   const [direct, setDirect] = useState(isDirectDraft);
   async function assign(job: PendingJob, owner: string) {
@@ -214,7 +216,7 @@ export default function DraftsPage({ onSaveError, initialTab }: DraftProps & { i
     } else void load();
   }, []);
   return (
-    <div className={isDirectDraft ? 'draft-shell' : 'draft-shell draft-embedded'}>
+    <div ref={motion} className={isDirectDraft ? 'draft-shell' : 'draft-shell draft-embedded'}>
       {isDirectDraft && <header><div className="draft-width"><strong>TaskFlow Pro</strong>
         <ChevronRight size={16} /> โครงการรอตรวจ</div></header>}
       {loading ? (

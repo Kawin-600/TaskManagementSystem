@@ -156,7 +156,7 @@ export function AppShell({
             location.pathname === '/drafts' ? 'pb-3' : 'pb-24'
           }`}
         >
-          <div key={location.pathname} className="page-enter mx-auto w-full max-w-[1600px]">
+          <div key={location.pathname} className="mx-auto w-full max-w-[1600px]">
             {isLoading ? (
               <WorkspaceSkeleton label="กำลังโหลดพื้นที่ทำงาน…" />
             ) : loadFailed ? (

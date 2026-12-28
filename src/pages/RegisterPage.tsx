@@ -1,3 +1,4 @@
+import { usePageMotion } from '../hooks/usePageMotion';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Spinner } from '../components/ui/Loading';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
@@ -21,6 +22,7 @@ const LABEL_CLASS = 'mb-1.5 block text-xs font-semibold text-slate-700';
 const ICON_CLASS = 'pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400';
 
 export function RegisterPage() {
+  const motion = usePageMotion({ header: ':scope > :first-child', cards: 'form > *, :scope > p' });
   const { currentUser, register } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -115,7 +117,7 @@ export function RegisterPage() {
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden p-4 sm:p-8">
       <div className="pointer-events-none absolute right-0 top-0 h-72 w-72 rounded-full bg-indigo-200/40 blur-3xl" />
-      <div className="surface relative w-full max-w-md animate-scale-in p-5 sm:p-9">
+    <div ref={motion} className="surface relative w-full max-w-md p-5 sm:p-9">
         <div className="mb-5 flex flex-col items-center text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-600 text-white">
             <Layers className="h-7 w-7" />

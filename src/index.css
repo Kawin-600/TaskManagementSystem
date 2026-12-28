@@ -62,11 +62,6 @@
 }
 
 @layer components {
-  /* Page entrance used by every routed page. */
-  .page-enter {
-    @apply motion-safe:animate-fade-up;
-  }
-
   .page-hero {
     @apply relative overflow-hidden rounded-2xl bg-indigo-800 p-5 text-white md:p-6;
   }
