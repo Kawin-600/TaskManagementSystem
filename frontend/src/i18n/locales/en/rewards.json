@@ -1,0 +1,58 @@
+{
+  "redeem": "Use points",
+  "notEnoughPoints": "Not enough points",
+  "approve": "Approve",
+  "reject": "Reject",
+  "actions": {
+    "menu": "Actions for {{name}}"
+  },
+  "pointsCost_one": "{{count}} point",
+  "pointsCost_other": "{{count}} points",
+  "tabs": {
+    "store": "Store",
+    "requests": "Requests"
+  },
+  "status": {
+    "pending": "Pending",
+    "approved": "Approved",
+    "rejected": "Rejected"
+  },
+  "delete": {
+    "title": "Delete reward?",
+    "message": "No one will be able to get it anymore."
+  },
+  "redeemConfirm": {
+    "title": "Get this reward?",
+    "message": "Use {{cost}} points for \"{{name}}\"? An admin will need to approve it.",
+    "autoApproveMessage": "Use {{cost}} points for \"{{name}}\"?"
+  },
+  "requests": {
+    "emptyTitle": "No requests yet",
+    "emptyDescription": "When someone asks for a reward, it shows up here."
+  },
+  "modal": {
+    "errorEmptyName": "Enter a name",
+    "errorInvalidCost": "Enter a number above 0",
+    "saveFailedTitle": "Couldn't save reward",
+    "saveFailedMessage": "Try again.",
+    "name": "Name",
+    "description": "Description",
+    "pointsCost": "Points cost",
+    "active": "Available",
+    "autoApprove": "No approval needed",
+    "autoApproveDescription": "Points are used right away.",
+    "editTitle": "Edit Reward",
+    "addTitle": "Add Reward",
+    "saveChanges": "Save Changes",
+    "addReward": "Add Reward"
+  },
+  "view": {
+    "subtitle": "Use your points for something special.",
+    "availableBalance": "Your points",
+    "pointsLabel": "points",
+    "rewardFallbackDescription": "Something to look forward to.",
+    "emptyTitle": "No rewards yet",
+    "emptyDescription": "Add something to save up for, like movie night or a treat.",
+    "createReward": "Create a reward"
+  }
+}

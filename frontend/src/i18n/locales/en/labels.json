@@ -1,0 +1,75 @@
+{
+  "shared": "Shared",
+  "hidden": "Hidden",
+  "hiddenDescription": "This label is hidden on your tasks.",
+  "delete": {
+    "title": "Delete label?",
+    "message": "It will be removed from all tasks."
+  },
+  "loadError": "Couldn't load labels. Try again.",
+  "search": {
+    "placeholder": "Search labels",
+    "noResultsTitle": "No matching labels",
+    "noResultsDescription": "Nothing matches \"{{searchTerm}}\".",
+    "noFilterResultsDescription": "Try showing all labels.",
+    "clear": "Clear search",
+    "showAll": "Show all labels"
+  },
+  "detail": {
+    "taskCount_one": "{{count}} task",
+    "taskCount_other": "{{count}} tasks",
+    "labelActions": "Label actions",
+    "filters": {
+      "all": "All",
+      "overdue": "Overdue",
+      "today": "Today",
+      "undated": "No date"
+    },
+    "noMatchingStatus": "No tasks like that here right now.",
+    "clearFilters": "Show all tasks",
+    "searchPlaceholder": "Search tasks in this label",
+    "emptyTitle": "No tasks with this label",
+    "emptyDescription": "Add \"{{label}}\" to a task and it shows up here.",
+    "browseTasks": "Browse tasks",
+    "noResultsTitle": "No matching tasks",
+    "noResultsDescription": "Nothing matches \"{{searchTerm}}\".",
+    "notFoundTitle": "Label not found",
+    "notFoundDescription": "It may have been deleted, or it's no longer shared with you.",
+    "backToLabels": "Back to labels"
+  },
+  "modal": {
+    "errorEmptyName": "Enter a name",
+    "errorDuplicate": "You already have a label with this name",
+    "errorNoColor": "Choose a color",
+    "saveFailedTitle": "Couldn't save label",
+    "saveFailedMessage": "Try again.",
+    "name": "Name",
+    "systemLabelHelper": "Names starting with _ are hidden on your tasks. You can still search and filter by them.",
+    "editTitle": "Edit Label",
+    "addTitle": "Add Label",
+    "color": "Color",
+    "saveChanges": "Save Changes",
+    "addLabel": "Add Label",
+    "colorAriaSelect": "Select {{color}}"
+  },
+  "selector": {
+    "createNew": "New label"
+  },
+  "picker": {
+    "label": "Labels",
+    "createLabel": "Create label",
+    "labelsCount_one": "{{count}} label",
+    "labelsCount_other": "{{count}} labels"
+  },
+  "view": {
+    "emptyTitle": "No labels yet",
+    "emptyDescription": "Group tasks with labels like \"kitchen\" or \"bills\" and find them in one tap.",
+    "createLabel": "Create a label",
+    "filterTitle": "Show",
+    "sortName": "Name",
+    "sortColor": "Color",
+    "sortRecent": "Recently created",
+    "filterAll": "All labels",
+    "filterMine": "Created by me"
+  }
+}

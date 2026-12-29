@@ -1,0 +1,64 @@
+{
+  "builder": {
+    "errorName": "Give your filter a name",
+    "errorConditions": "Choose at least one condition",
+    "editTitle": "Edit Filter",
+    "newTitle": "New Filter",
+    "addConditions": "Choose a condition to see matches",
+    "save": "Save Filter",
+    "name": "Filter Name",
+    "namePlaceholder": "e.g. Overdue tasks for Alice",
+    "color": "Color",
+    "sharing": "Sharing",
+    "shared": "Shared with your circle",
+    "private": "Only you",
+    "conditions": "Show tasks with",
+    "conditionsHint": "Tasks must match every section you set. Within a section, any choice counts.",
+    "anyValue": "Any"
+  },
+  "nameExists": "You already have a filter with this name",
+  "tasks_one": "{{count}} task",
+  "tasks_other": "{{count}} tasks",
+  "overdue": "{{count}} overdue",
+  "noConditions": "No conditions",
+  "condition_one": "{{count}} condition",
+  "condition_other": "{{count}} conditions",
+  "usedCount": "Used {{count}}x",
+  "delete": {
+    "title": "Delete filter?",
+    "message": "\"{{name}}\" will be gone for good."
+  },
+  "empty": {
+    "title": "No saved filters yet",
+    "description": "Save a view you use often, like \"late and mine\", and open it in one tap.",
+    "createFilter": "Create a filter",
+    "noResultsTitle": "No matching filters",
+    "noResultsWithSearch": "Nothing matches \"{{search}}\".",
+    "noResultsDefault": "Try showing all filters.",
+    "clearSearch": "Clear search",
+    "showAllFilters": "Show all filters"
+  },
+  "header": {
+    "title": "Filters",
+    "subtitle": "Save your favorite filter combinations for quick access. Create custom views to organize and find tasks faster."
+  },
+  "searchPlaceholder": "Search filters",
+  "sort": {
+    "smart": "Smart",
+    "name": "Name",
+    "usage": "Most used",
+    "lastUsed": "Last used",
+    "created": "Date created"
+  },
+  "show": {
+    "title": "Show",
+    "all": "All filters",
+    "pinned": "Pinned",
+    "unpinned": "Not pinned"
+  },
+  "pin": "Pin",
+  "unpin": "Unpin",
+  "selector": {
+    "createNew": "New filter"
+  }
+}
